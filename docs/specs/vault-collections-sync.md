@@ -25,7 +25,7 @@
 
 ## 混用版本限制
 
-共享同一学习库的浏览器应一起升级。目录格式 `5` 将集合恢复数据并入 Markdown，旧版扩展会拒绝连接已升级的目录。旧格式 `4` 的兼容问题见[当时的记录](https://github.com/Kylan3320/peak-distance/blob/bb703a2/docs/specs/vault-collections-sync.md#混用版本限制)。
+生词本从目录格式 `6` 起将恢复数据分行放在文件末尾，让词条和笔记优先显示。仍可读取旧生词本，下次写入时转换；旧版扩展会拒绝连接格式 `6` 的目录。共享同一学习库的浏览器应一起升级。目录格式 `5` 将集合恢复数据并入 Markdown，旧版扩展会拒绝连接已升级的目录。旧格式 `4` 的兼容问题见[当时的记录](https://github.com/Kylan3320/peak-distance/blob/bb703a2/docs/specs/vault-collections-sync.md#混用版本限制)。
 
 ## 连接与读回
 

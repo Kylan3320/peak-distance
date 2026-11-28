@@ -11,6 +11,7 @@
 //   7. 会话 / 材料：LF、CRLF、CR 与 BOM 等价；真实损坏仍失败
 // 运行：npx tsx tools/m11-vault-format-check.ts
 
+import { parseCollection, serializeCollection } from '../lib/vault/collectionFormat';
 import {
   applyVocabToDocument,
   mergeVocabRecord,
@@ -472,6 +473,21 @@ const fullRecord = record({
   check('7 对话 BOM + CRLF 等价', eq(parseChatDocument('\uFEFF' + chat.replace(/\n/g, '\r\n')), parsedChat));
   check('7 材料损坏仍报错', isFormatError(parseMaterialDocument(material.replace('version: 1', 'version: invalid').replace(/\n/g, '\r\n'))));
   check('7 对话损坏仍报错', isFormatError(parseChatDocument(chat.replace('- 引用：{"blockIds":["p1"]}', '- 引用：{"blockIds":null}').replace(/\n/g, '\r\n'))));
+}
+
+{
+  const metadata = JSON.stringify({ vocab: { word: { note: '📖'.repeat(1300) } } });
+  const old = `<!-- peak-distance:collection vocab v5 -->\n<!-- peak-distance:records ${metadata} -->\n# 生词本\n\n<!-- peak-distance:vocab -->\n\`\`\`yaml\nid: word\n\`\`\`\n## 我的笔记\n保留原文\n\n`;
+  const legacy = parseCollection(old, 'vocab');
+  const next = serializeCollection(legacy, 'vocab');
+  const marker = '\n<!-- peak-distance:records\n';
+  const footer = next.slice(next.lastIndexOf(marker) + marker.length);
+  check('生词本正文优先，长恢复数据按 Unicode 字符分行', next.indexOf('保留原文') < next.indexOf(marker) && footer.split('\n').every(line => [...line].length <= 512));
+  const reread = parseCollection(next.replaceAll('\n', '\r\n'), 'vocab');
+  check('旧库升级后笔记、词序和恢复数据可独立读回', eq(reread.documents, legacy.documents) && reread.metadata === metadata);
+  let rejected = false;
+  try { parseCollection(next.slice(0, next.indexOf(marker)), 'vocab'); } catch { rejected = true; }
+  check('缺少末尾恢复块时拒绝写回', rejected);
 }
 
 // ---- 汇总 -----------------------------------------------------------------------

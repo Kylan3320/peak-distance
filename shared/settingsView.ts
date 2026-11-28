@@ -292,15 +292,11 @@ export function mountSettings(root: HTMLElement, videoContext?: VideoSettingsCon
     const request=++vaultRefresh;
     const wasConnected = !!vaultStatus?.connected;
     try{
-      const r=await browser.runtime.sendMessage({type:'vaultStatus'}) as {ok?:boolean;status?:VaultAccessStatus}|null;
+      const r=await browser.runtime.sendMessage({type:'vaultStatus'}) as {ok?:boolean;status?:VaultAccessStatus;error?:string;detail?:string}|null;
       if(request!==vaultRefresh||vaultBusy)return null;
-      const s=r?.status; vaultStatus=s??null;
-      if(!s){
-        showVaultStatus(message('状态读取失败'), 'attention', undefined, wasConnected);
-        retry.hidden=false;
-        showVaultNotice(message('状态读取失败'),true);
-        return null;
-      }
+      if (!r?.ok || !r.status) throw new Error(r?.detail || r?.error || t('后台未返回学习库状态'));
+      const s = r.status;
+      vaultStatus = s;
       const needsAccess=s.connected&&s.permission!=='granted';
       const accessFailed = !!s.accessError || needsAccess;
       const status = message(!s.connected ? '未连接。' : s.accessError ? '访问状态读取失败' :
@@ -321,12 +317,12 @@ export function mountSettings(root: HTMLElement, videoContext?: VideoSettingsCon
       retry.hidden=!(s.accessError||s.connected&&!needsAccess&&(syncFailed||error));
       showVaultNotice(!get('vault-access-page').hidden?vaultFeedback??access??'':access??vaultDiagnosticNotice()??error??vaultFeedback??'',!!s.accessError||s.permission==='denied'||!!vaultFormatDiagnostic||!!error||vaultFeedbackError);
       return s;
-    }catch{
+    }catch(error){
       if(request===vaultRefresh){
         vaultStatus=null;
         showVaultStatus(message('状态读取失败'), 'attention', undefined, wasConnected);
         retry.hidden=false;
-        showVaultNotice(message('状态读取失败，请重试'),true);
+        showVaultNotice(message('无法读取学习库状态：{error}', {error:error instanceof Error ? error.message : String(error)}), true);
       }
       return null;
     }

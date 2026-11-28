@@ -52,6 +52,8 @@ export const UI_MESSAGES: Record<string, readonly [string, string, string, strin
   "文件夹不可用，请确认位置或更换文件夹": ["文件夹不可用，请确认位置或更换文件夹。", "資料夾無法使用，請確認位置或更換資料夾。", "Folder unavailable. Check its location or choose another folder.", "Ordner nicht verfügbar. Speicherort prüfen oder anderen Ordner wählen.", "Dossier indisponible. Vérifiez son emplacement ou choisissez un autre dossier."],
   "请在独立设置页允许文件夹访问": ["请在独立设置页允许文件夹访问。", "請在獨立設定頁允許資料夾存取。", "Allow folder access in the separate settings tab.", "Ordnerzugriff im separaten Einstellungstab erlauben.", "Autorisez l’accès au dossier dans l’onglet des paramètres."],
   "在独立页面授权": ["在独立页面授权", "在獨立頁面授權", "Authorize in settings tab", "Im Einstellungstab autorisieren", "Autoriser dans l’onglet des paramètres"],
+  "后台未返回学习库状态": ["后台未返回学习库状态", "背景服務未傳回學習庫狀態", "The background service returned no library status", "Der Hintergrunddienst lieferte keinen Bibliotheksstatus", "Le service en arrière-plan n’a renvoyé aucun état de bibliothèque"],
+  "无法读取学习库状态：{error}": ["无法读取学习库状态：{error}", "無法讀取學習庫狀態：{error}", "Could not read library status: {error}", "Bibliotheksstatus konnte nicht gelesen werden: {error}", "Impossible de lire l’état de la bibliothèque : {error}"],
   "访问状态读取失败": ["访问状态读取失败", "存取狀態讀取失敗", "Could not check access", "Zugriffsstatus konnte nicht geprüft werden", "Impossible de vérifier l’accès"],
   "访问未获允许": ["访问未获允许", "存取未獲允許", "Access not allowed", "Zugriff nicht erlaubt", "Accès non autorisé"],
   "需要授权": ["需要授权", "需要授權", "Access needed", "Berechtigung erforderlich", "Autorisation requise"],

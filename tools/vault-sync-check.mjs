@@ -250,9 +250,9 @@ try {
     });
     const path = join(directory, '生词本.md');
     const modern = readFileSync(path, 'utf8');
-    const legacyLine = /^<!-- peak-distance:records (.*) -->\r?\n/m;
-    writeFileSync(join(directory, '.peak-distance', 'records.json'), legacyLine.exec(modern)[1]);
-    writeFileSync(path, modern.replace('collection vocab v5', 'collection vocab').replace(legacyLine, ''));
+    const footer = /\n<!-- peak-distance:records\n([^<>]+)\n-->\n$/;
+    writeFileSync(join(directory, '.peak-distance', 'records.json'), footer.exec(modern)[1].replaceAll('\n', ''));
+    writeFileSync(path, modern.replace('collection vocab v6', 'collection vocab').replace(footer, ''));
     await edge.evaluate(() => Vault.syncFromVault());
     assert.equal((await edge.evaluate(key => Vault.db.getEntry(key), key)).note, 'Old note');
     await chrome.evaluate(async key => {
@@ -365,7 +365,7 @@ try {
     mkdirSync(join(directory,'.peak-distance'),{recursive:true});
     writeFileSync(join(directory,'.peak-distance/identity.json'),JSON.stringify({vaultId:'translation-vault',formatVersion:3,createdAt:1}));
     const adopted=await chrome.evaluate(()=>Vault.adoptVault());assert.ok(adopted.ok,JSON.stringify(adopted));
-    assert.equal(JSON.parse(readFileSync(join(directory,'.peak-distance/identity.json'),'utf8')).formatVersion,5);
+    assert.equal(JSON.parse(readFileSync(join(directory,'.peak-distance/identity.json'),'utf8')).formatVersion,6);
     const oldReader=(await build({absWorkingDir:root,stdin:{contents:"export {ensureVault} from './lib/vault/fs';",resolveDir:root},bundle:true,write:false,platform:'browser',format:'iife',globalName:'OldVault',plugins:[{name:'version-3-reader',setup(builder){builder.onLoad({filter:/[/\\]shared[/\\]vault\.ts$/},({path})=>({contents:readFileSync(path,'utf8').replace(/VAULT_FORMAT_VERSION = \d+/, 'VAULT_FORMAT_VERSION = 3'),loader:'ts',resolveDir:root}));}}]})).outputFiles[0].text;
     await chrome.addScriptTag({content:oldReader});
     await assert.rejects(chrome.evaluate(()=>OldVault.ensureVault(__vaultDirectory)),/format: identity/);
@@ -432,7 +432,7 @@ try {
     assert.equal(records.length,1);assert.equal(records[0].body,'Edited body [p1]');assert.equal(records[0].quotes[0].text,'An independently saved quotation.');
     assert.equal(await page.evaluate(()=>Vault.db.getChat('knowledge-chat')),null);
   }
-  assert.equal(JSON.parse(readFileSync(join(directory,'.peak-distance/identity.json'),'utf8')).formatVersion,5);
+  assert.equal(JSON.parse(readFileSync(join(directory,'.peak-distance/identity.json'),'utf8')).formatVersion,6);
   console.log('PASS offline independent knowledge survives original chat deletion, first connection and complete readback in another browser; duplicate saves preserve edits');
   assert.equal((await chrome.evaluate(() => window.Vault.synchronizeVault())).error, void 0);
   for (const page of [chrome, edge]) {

@@ -14,7 +14,19 @@ export interface CollectionDocument {
 const metadataLine = /^<!-- peak-distance:records (.+) -->\n?/m;
 
 export function parseCollection(text: string, kind: CollectionKind): CollectionDocument {
-  const normalized = text.replace(/\r\n?/g, '\n');
+  let normalized = text.replace(/\r\n?/g, '\n');
+  const header = `<!-- peak-distance:collection ${kind}`;
+  const firstLine = normalized.split('\n', 1)[0]!.trimEnd();
+  const hasFooter = kind === 'vocab' && firstLine === header + ' v6 -->';
+  let metadata: string | undefined;
+  if (hasFooter) {
+    const marker = '\n<!-- peak-distance:records\n';
+    const start = normalized.lastIndexOf(marker);
+    const footer = start < 0 ? null : /^([^<>]+)\n-->[ \t]*\n?$/.exec(normalized.slice(start + marker.length));
+    if (!footer) throw new Error(`format: ${COLLECTION_FILES[kind]}`);
+    metadata = footer[1]!.replaceAll('\n', '');
+    normalized = normalized.slice(0, start);
+  }
   const separator = new RegExp(`^<!-- peak-distance:${kind} -->[ \\t]*$`, 'gm');
   const parts: string[] = [];
   let from = 0, marker: RegExpExecArray | null;
@@ -30,10 +42,8 @@ export function parseCollection(text: string, kind: CollectionKind): CollectionD
   }
   parts.push(normalized.slice(from));
   const prefix = parts.shift()!;
-  const header = `<!-- peak-distance:collection ${kind}`;
-  const firstLine = prefix.split('\n', 1)[0]!.trimEnd();
-  const metadata = prefix.match(metadataLine)?.[1];
-  if (firstLine !== header + ' -->' && (firstLine !== header + ' v5 -->' || !metadata)) {
+  if (!hasFooter) metadata = prefix.match(metadataLine)?.[1];
+  if (!hasFooter && firstLine !== header + ' -->' && (firstLine !== header + ' v5 -->' || !metadata)) {
     throw new Error(`format: ${COLLECTION_FILES[kind]}`);
   }
   const checkOrphanRecords = (body: string, hasKnowledgeBody = false) => {
@@ -52,7 +62,7 @@ export function parseCollection(text: string, kind: CollectionKind): CollectionD
     const body = match[2]!.replace(/^(#{2,}) /gm, (_line, hashes: string) => `${hashes.slice(1)} `);
     return `---\n${match[1]}\n---\n${body}`;
   });
-  return { prefix: prefix.replace(metadataLine, ''), documents, metadata };
+  return { prefix: hasFooter ? prefix : prefix.replace(metadataLine, ''), documents, metadata };
 }
 
 export function serializeCollection(collection: CollectionDocument, kind: CollectionKind): string {
@@ -62,6 +72,12 @@ export function serializeCollection(collection: CollectionDocument, kind: Collec
     const body = match[2]!.replace(/^(#+) /gm, (_line, hashes: string) => `#${hashes} `);
     return `<!-- peak-distance:${kind} -->\n\`\`\`yaml\n${match[1]}\n\`\`\`\n${body.trim()}\n`;
   });
+  if (kind === 'vocab' && collection.metadata !== undefined) {
+    const prefix = collection.prefix.replace(/^.+/, '<!-- peak-distance:collection vocab v6 -->');
+    // Split by Unicode code point so a long dictionary result never creates a giant editor line.
+    const lines = collection.metadata.match(/[\s\S]{1,512}/gu) ?? [];
+    return [prefix.trimEnd(), ...parts].join('\n\n') + '\n\n<!-- peak-distance:records\n' + lines.join('\n') + '\n-->\n';
+  }
   const prefix = collection.metadata
     ? collection.prefix.replace(/^.+/, () => `<!-- peak-distance:collection ${kind} v5 -->\n<!-- peak-distance:records ${collection.metadata} -->`)
     : collection.prefix;

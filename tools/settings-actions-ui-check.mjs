@@ -67,7 +67,7 @@ try {
     globalThis.vaultListeners=[];
     const originalSend=chrome.runtime.sendMessage,originalListen=chrome.runtime.onMessage.addListener;
     chrome.runtime.sendMessage=function(...args){
-      if(args[0]?.type==='vaultStatus'){const result={ok:true,status:vaultFixture};if(typeof args[1]==='function'){args[1](result);return;}return Promise.resolve(result);}
+      if(args[0]?.type==='vaultStatus'){const result=globalThis.vaultFailure??{ok:true,status:vaultFixture};if(typeof args[1]==='function'){args[1](result);return;}return Promise.resolve(result);}
       if(args[0]?.type==='vaultFlush')return Promise.resolve({ok:true,committed:0,updated:0,deleted:0});
       return originalSend.apply(this,args);
     };
@@ -82,6 +82,13 @@ try {
   assert.equal(await settings.locator('#vault-connect').getAttribute('data-connection'),'ready');
   assert.equal(await settings.locator('#vault-connect').getAttribute('aria-description'),'已连接');
   assert.equal(await settings.getByText('已连接',{exact:true}).count(),0);
+  await settings.evaluate(()=>{
+    globalThis.vaultFailure={ok:false,error:'io',detail:'IndexedDB read failed'};
+    for(const listener of vaultListeners)listener({type:'vault-changed'}, {},()=>{});
+  });
+  await settings.locator('#vault-state').filter({hasText:'IndexedDB read failed'}).waitFor();
+  await settings.locator('#vault-retry').waitFor();
+  await settings.evaluate(()=>{delete globalThis.vaultFailure;});
   await settings.evaluate(()=>{vaultFixture.pendingCount=0;for(const listener of vaultListeners)listener({type:'vault-changed'}, {},()=>{});});
   await settings.locator('#vault-pending').waitFor({state:'hidden'});
   await settings.locator('summary[data-i18n="查询缓存"]').click();
