@@ -238,7 +238,7 @@ try {
           options.signal.addEventListener('abort',g.abort,{once:true});
           g.start();await g.response;
         }
-        if(globalThis.testFullAction==='fail') return new Response('{}',{status:400});
+        if(globalThis.testFullAction==='fail') return new Response('invalid json',{status:200});
       }
       const blocked=globalThis.gates[blockedTexts.get(text)];
       if(blocked){
@@ -620,7 +620,7 @@ try {
   assert.equal(await playerZh.textContent(),crossLine);
   readings.waiting=await uiReadback();
   assert.deepEqual(readings.waiting.switch.tooltips,['显示逐行译文']);
-  assert.ok(readings.waiting.playerStatus.includes('正在翻译…'));
+  assert.deepEqual(readings.waiting.playerStatus,[]);
   await workspace.locator('.panel').screenshot({path:resolve(output,'line-toggle-waiting.png')});
   await fullToggle.click();
   await gate('full','aborted');await release('full');
@@ -632,14 +632,13 @@ try {
   assert.equal(await fullToggle.getAttribute('aria-pressed'),'true');
   assert.equal(await row(2).locator('.zh').textContent(),crossA);
   assert.equal(await playerZh.textContent(),crossLine);
-  await page.locator('#blc-subs [data-row] .notice').filter({hasText:'翻译暂不可用'}).waitFor().catch(async e=>{throw Error('B error surface '+JSON.stringify(await uiReadback()),{cause:e});});
   readings.failure=await uiReadback();
-  assert.ok(readings.failure.playerStatus.includes('翻译暂不可用，请重试。'));
+  assert.deepEqual(readings.failure.playerStatus,[]);
   assert.match(readings.failure.sidebarStatus,/完整译文暂不可用/);
   await workspace.locator('.panel').screenshot({path:resolve(output,'line-toggle-error.png')});
-  check('failed B keeps the existing complete A and shows local recovery on both surfaces',true);
+  check('failed B keeps the existing complete A and shows recovery only beside the full-translation control',true);
   await worker.evaluate(()=>globalThis.testFullAction='good');
-  await workspace.locator('.translation-feedback button').click();
+  await workspace.locator('.translation-feedback').getByRole('button',{name:'重试',exact:true}).click();
   await row(2).locator('.zh').filter({hasText:new RegExp("^"+crossB+"$")}).waitFor();
   assert.equal(await row(2).locator('.zh').textContent(),crossB);
   assert.equal(await playerZh.textContent(),crossLine);

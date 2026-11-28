@@ -1,5 +1,11 @@
 /** Product copy only. Source keys stay stable across wording changes and saved material labels. */
 export const UI_MESSAGES: Record<string, readonly [string, string, string, string, string]> = {
+  '请检查 AI 翻译设置': ['请检查 AI 翻译设置','請檢查 AI 翻譯設定','Check your AI translation settings','KI-Übersetzungseinstellungen prüfen','Vérifiez les réglages de traduction IA'],
+  '这部分译文超出本屏字数': ['这部分译文超出本屏字数','這部分譯文超出本屏字數','This translation exceeds the screen’s reading limit','Diese Übersetzung ist für die Einblenddauer zu lang','Cette traduction est trop longue pour la durée d’affichage'],
+  '这部分暂无译文': ['这部分暂无译文','這部分暫無譯文','No translation for this part','Für diesen Teil fehlt die Übersetzung','Cette partie n’a pas de traduction'],
+  '翻译服务限流，稍后自动恢复': ['翻译服务限流，稍后自动恢复','翻譯服務限流，稍後自動恢復','Translation rate limit reached. Retrying after the cooldown.','Anfragelimit erreicht. Neuer Versuch nach der Wartezeit.','Limite de traduction atteinte. Reprise après le délai.'],
+  '翻译连接中断，稍后自动重试': ['翻译连接中断，稍后自动重试','翻譯連線中斷，稍後自動重試','Translation interrupted. Retrying shortly.','Übersetzung unterbrochen. Neuer Versuch in Kürze.','Traduction interrompue. Nouvel essai sous peu.'],
+  '本视频改用 AI 翻译': ['本视频改用 AI 翻译','本影片改用 AI 翻譯','Use AI translation for this video','KI-Übersetzung für dieses Video verwenden','Utiliser la traduction IA pour cette vidéo'],
   '显示完整译文': ['显示完整译文','顯示完整譯文','Show full translation','Vollständige Übersetzung anzeigen','Afficher la traduction intégrale'],
   '部分完整译文暂不可用': ['部分完整译文暂不可用','部分完整譯文暫不可用','Some full translations are unavailable','Einige vollständige Übersetzungen sind nicht verfügbar','Certaines traductions intégrales sont indisponibles'],
   '显示逐行译文': ['显示逐行译文','顯示逐行譯文','Show line translations','Zeilenübersetzungen anzeigen','Afficher la traduction par ligne'],

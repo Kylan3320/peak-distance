@@ -45,6 +45,20 @@ export function joinSubtitleLines(lines: readonly string[], targetLang: string):
   return lines.join(/^(zh|ja)(-|$)/i.test(targetLang) ? '' : ' ');
 }
 
+// Lines arrive per sentence, sometimes in different batches. Charge their actual
+// lengths against this display interval only, including reused rolling parts.
+export function fitScreenLines(unit: DisplayUnit, target: string, getLine: (cue:number, part:number) => string | undefined) {
+  let remaining = readingBudget(unit.dur, target);
+  return unit.parts.map(({cue,part}) => {
+    const text = getLine(cue,part);
+    if (!text) return {cue};
+    const length = lineLength(text,target);
+    if (length > remaining) return {cue, overflow:true};
+    remaining -= length;
+    return {cue,text};
+  });
+}
+
 interface TextRange { from: number; to: number }
 
 // The semantic transcript can contain several thousand sentences; rolled
@@ -161,7 +175,7 @@ export function buildSubtitleUnits(blocks: SourceFragment[], blockRanges: TextRa
       const text = raw.trim();
       if (!text) continue;
       const from = edges[n-1]! + raw.length - raw.trimStart().length;
-      parts.push({from,to:from+text.length,text,unitText:'',start:0,dur:0,blockIndex:-1,unitIndex:-1,budget:Infinity});
+      parts.push({from,to:from+text.length,text,unitText:'',start:0,dur:0,blockIndex:-1,unitIndex:-1,budget:0});
     }
     return parts;
   });
@@ -179,19 +193,13 @@ export function buildSubtitleUnits(blocks: SourceFragment[], blockRanges: TextRa
     });
     if (unit.dur === 0) return;
     const budget = readingBudget(unit.dur,targetLang);
-    const count = unit.parts.length;
-    unit.parts.forEach(({cue,part},i) => {
+    unit.parts.forEach(({cue,part}) => {
       const record = partsByCue[cue]![part]!;
-      // A reused line must fit every screen on which it appears.
-      record.budget = Math.min(record.budget,Math.floor(budget/count) + (i < budget%count ? 1 : 0));
+      // A rolling part may fit a later, longer screen. Each screen charges
+      // the accepted text separately in fitScreenLines.
+      record.budget = Math.max(record.budget,budget);
     });
   }));
-  // A simultaneous manual event can be completely superseded by its
-  // successor. Retain its text in the request with no readable time instead
-  // of returning a seemingly successful partial translation of the sentence.
-  for (const parts of partsByCue) for (const part of parts) {
-    if (part.dur === 0) part.budget = 0;
-  }
   return {unitsByBlock,partsByCue};
 }
 

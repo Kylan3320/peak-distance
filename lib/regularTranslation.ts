@@ -10,7 +10,7 @@ import { isLanguageTag, normalizeLangTag } from '@/shared/languages';
 import { cached, cacheGet } from './onlineCache';
 import type { TranslationService } from '@/shared/translationService';
 import { requestNativeTranslation } from './nativeTranslation';
-import { TRANSLATION_TIMEOUT_MS } from './translationDeadline';
+import { retryAfter, TRANSLATION_TIMEOUT_MS } from './translationDeadline';
 
 export function translationCacheKey(text: string, source: string, target: string, service: TranslationService = 'google-gtx'): string {
   return JSON.stringify(['translation', service, 'v2', source === 'und' ? 'auto' : source, target, text.trim()]);
@@ -24,7 +24,7 @@ export function queryTranslation(text: string, source: string, target: string, s
   return routeTranslation(text, {source, target}, signal, fresh);
 }
 
-function routeTranslation(text: string, langs: TranslationLangs, signal?: AbortSignal, fresh = false, subtitle?: {key:string; accepts:(text:string)=>boolean}) {
+function routeTranslation(text: string, langs: TranslationLangs, signal?: AbortSignal, fresh = false, subtitle?: {key:string; invalidReason:(text:string)=>string | undefined}) {
   const source = !langs.source || langs.source === 'und' ? 'auto' : langs.source;
   const target = langs.target;
   const key = (service: TranslationService) => subtitle
@@ -35,10 +35,10 @@ function routeTranslation(text: string, langs: TranslationLangs, signal?: AbortS
     const native = await requestNativeTranslation(text, {source, target}, requestSignal);
     requestSignal.throwIfAborted();
     // Reject an unusable provider result before the coalescer caches success.
-    const checked = (result: RegularTranslationResult): RegularTranslationResult =>
-      result.ok && subtitle && !subtitle.accepts(result.text)
-        ? {ok:false, source:result.source, error:'bad-response', detail:'subtitle-format-or-budget'}
-        : result;
+    const checked = (result: RegularTranslationResult): RegularTranslationResult => {
+      const detail = result.ok && subtitle?.invalidReason(result.text);
+      return detail ? {ok:false, source:result.source, error:'bad-response', detail} : result;
+    };
     if (native.ok || native.error === 'aborted' || native.error === 'extension-context-invalidated') return checked(native);
     const google = await translateRegularText(text, requestSignal, {source:native.detectedLang ?? source, target});
     return checked(native.detectedLang ? {...google, detectedLang:native.detectedLang} : google);
@@ -51,7 +51,6 @@ export type RegularTranslationResult =
 
 type TranslationFailure = Extract<RegularTranslationResult, {ok:false}>;
 const ACCESS_STORE = 'google-translation-restriction';
-const DEFAULT_COOLDOWN_MS = 60_000;
 let restriction: TranslationFailure | undefined;
 let accessReady: Promise<void> | undefined;
 let requestTail = Promise.resolve();
@@ -67,11 +66,7 @@ async function loadRestriction(): Promise<void> {
 }
 
 function restrict(response: Response): TranslationFailure {
-  const now = Date.now(), header = response.headers.get('retry-after')?.trim();
-  const seconds = header ? Number(header) : NaN;
-  const date = header ? Date.parse(header) : NaN;
-  const retryAt = Number.isFinite(seconds) && seconds >= 0 ? now + seconds * 1000
-    : Number.isFinite(date) && date > now ? date : now + DEFAULT_COOLDOWN_MS;
+  const retryAt = retryAfter(response);
   restriction = {ok:false, source:'google-gtx', error:'restricted', httpStatus:response.status,
     detail:`http ${response.status}`, retryAt};
   if (typeof browser !== 'undefined') {
@@ -160,6 +155,6 @@ async function requestGoogle(input: string, sl: string, tl: string, signal?: Abo
 
 /** Subtitle service calls have their own session cache, scoped to the exact timed input. */
 export function querySubtitleText(text: string, langs: TranslationLangs, signal: AbortSignal, identity: string,
-  accepts: (text:string)=>boolean) {
-  return routeTranslation(text, langs, signal, false, {key:identity, accepts});
+  invalidReason: (text:string)=>string | undefined) {
+  return routeTranslation(text, langs, signal, false, {key:identity, invalidReason});
 }

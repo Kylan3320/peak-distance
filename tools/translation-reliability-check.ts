@@ -196,6 +196,8 @@ for (const invalid of [
   const before:number=calls;
   const r=await api.translateSentences(aiConfig,one,'A',langs);
   assert.equal(r.ok,false);assert.equal(r.error,'bad-response');assert.equal(calls-before,2);
+  if (Array.isArray(invalid) && invalid[0] && 'lines' in invalid[0] && invalid[0].lines[0] === '字'.repeat(33))
+    assert.equal(r.failures[19].detail,'line-budget');
 }
 output([{id:19,lines:['一'],full:'完整'}]);
 assert.equal((await api.translateSentences(aiConfig,one,'B',langs)).ok,false);
@@ -229,7 +231,9 @@ console.log('PASS regular B reuses exact part results and obtains a distinct ful
 api=reset();
 let attempts=0;
 respond=async()=>Response.json([[[attempts++ ? '短' : '超'.repeat(33)]],null,'en']);
-assert.equal((await api.translateSubtitleBatch(scope,one,signal())).ok,false);
+const tooLong = await api.translateSubtitleBatch(scope,one,signal());
+assert.equal(tooLong.ok,false);
+assert.equal(tooLong.failures[one[0]!.id].detail,'line-budget');
 assert.equal((await api.translateSubtitleBatch(scope,one,signal())).translations[0].lines[0],'短');
 assert.equal(attempts,2);
-console.log('PASS an over-budget ordinary line remains retryable and never enters the provider cache');
+console.log('PASS over-budget replies keep their cue-specific reason and never enter the provider cache');

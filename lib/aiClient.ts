@@ -1,3 +1,4 @@
+import { retryAfter } from './translationDeadline';
 import type { AiConfig } from '@/shared/aiConfig';
 import { parseAiResponse, parseAiStreamEvent, requestAi } from './aiTransport';
 import { parseFormsLine } from '@/shared/vocab';
@@ -36,6 +37,8 @@ function definitionSystemPrompt(source: string, target: string): string {
 const SYSTEM_PROMPT = definitionSystemPrompt('en', 'zh-Hans');
 
 interface ChatError {
+  retryAt?: number;
+  httpStatus?: number;
   ok: false;
   error: 'auth' | 'rate-limit' | 'http' | 'bad-response' | ReturnType<typeof requestError>;
   detail?: string;
@@ -72,10 +75,10 @@ async function chatOnce(
     return { error: { ok: false, error: 'auth', detail: `http ${res.status}` } };
   }
   if (res.status === 429) {
-    return { error: { ok: false, error: 'rate-limit' } };
+    return { error: { ok: false, error: 'rate-limit', retryAt: retryAfter(res) } };
   }
   if (!res.ok) {
-    return { error: { ok: false, error: 'http', detail: `http ${res.status}` } };
+    return { error: { ok: false, error: 'http', httpStatus: res.status, detail: `http ${res.status}` } };
   }
   let json: any;
   try {
@@ -196,7 +199,7 @@ export function fitsSubtitleLine(value: unknown, budget: number, target: string)
   return cleanSubtitleText(value) && !/[\r\n]/u.test(value) && lineLength(value, target) <= budget;
 }
 
-function readSubtitleRows(content: string, items: SubtitleTranslationItem[], variant: SubtitleVariant, target: string) {
+function readSubtitleRows(content: string, items: SubtitleTranslationItem[], variant: SubtitleVariant, target: string, overBudget: Set<number>) {
   let rows: unknown;
   try { rows = JSON.parse(content); } catch { return []; }
   if (!Array.isArray(rows) || rows.length !== items.length) return [];
@@ -212,7 +215,11 @@ function readSubtitleRows(content: string, items: SubtitleTranslationItem[], var
       if (fields.length !== 3 || !cleanSubtitleText(row.full) || fields.indexOf('full') > fields.indexOf('lines')) continue;
     } else if (fields.length !== 2 || 'full' in row) continue;
     if (!Array.isArray(row.lines) || row.lines.length !== item.parts.length ||
-        !item.parts.every((part,i) => fitsSubtitleLine(row.lines[i], part.budget, target))) continue;
+        !row.lines.every((line:unknown) => cleanSubtitleText(line) && !/[\r\n]/u.test(line))) continue;
+    if (!item.parts.every((part,i) => fitsSubtitleLine(row.lines[i],part.budget,target))) {
+      overBudget.add(item.id);
+      continue;
+    }
     const lines: string[] = row.lines.map((line: string) => line.trim());
     accepted.push({id:item.id, lines, lineSources:lines.map(() => 'ai'),
       ...(variant === 'B' && { full:row.full.trim(), fullSource:'ai' as const })});
@@ -229,15 +236,18 @@ export async function translateSentences(config: AiConfig, items: SubtitleTransl
     variant === 'B'
       ? '按 {"id":数字,"full":"完整译文","lines":["短行",…]} 顺序输出。先把完整原句翻译为 full。然后仅从这份 full 改写、压缩出各行，parts 仅用于对准画面时序。不要对这些片段再独立翻译。改写数量和比较时保留 full 中的计量对象、数值、比较方向及上下限，优先沿用原译的量词短语。耗时、速度和产量不能互换。需要缩短时先删重复话语，可以把同一命题分在相邻行。输出前把整组短行与 full 逐项核对。'
       : '输出 {"id":数字,"lines":["短行",…]}。结合整句上下文翻译各 part，按顺序连接应成为自然的完整译文。',
-    '每个非空 part 对应一条非空短行，不能超过 budget 指定的非空白字素数。允许换序、压缩重复，保留人物、动作、否定、数量、条件、因果。不要加入提示标记、换行、代码或解释。',
+    '每个非空 part 对应一条非空短行。budget 是该屏的非空白字素上限；同屏片段共享它。aim 是按原文占比估算的建议长度，可借用同屏其他行的余量。允许换序、压缩重复，保留人物、动作、否定、数量、条件、因果。不要加入提示标记、换行、代码或解释。',
   ].join(' ');
   const translations: SubtitleTranslationRecord[] = [];
   let pending = items;
+  const overBudget = new Set<number>();
   let failure: {ok:false;error:string;detail?:string} = {ok:false,error:'bad-response'};
   for (let attempt = 0; attempt < 2 && pending.length; attempt++) {
     signal?.throwIfAborted();
+    overBudget.clear();
     const input = JSON.stringify({items:pending.map(item => ({id:item.id, text:item.text,
-      parts:item.parts.map(({text,start,dur,budget}) => ({text,start,dur,budget}))}))});
+      parts:item.parts.map(({text,unitText,start,dur,budget}) => ({text,start,dur,budget,
+        aim:Math.max(1,Math.round(budget * lineLength(text) / lineLength(unitText)))}))}))});
     const instruction = attempt ? system + ' 上次输出未通过字段、ID、行数或预算校验；逐条核对后只返回请求中的 ID。' : system;
     const reply = await chatOnce(config, instruction, input, attempt ? RETRY_TOKENS_CAP : MAX_TOKENS_TRANSLATE, signal, onDispatch);
     if ('error' in reply) {
@@ -247,12 +257,14 @@ export async function translateSentences(config: AiConfig, items: SubtitleTransl
     }
     const {content,finishReason} = reply.parts;
     if (!content || ['length','max_tokens','MAX_TOKENS'].includes(finishReason ?? '')) continue;
-    const valid = readSubtitleRows(content,pending,variant,langs.target);
+    const valid = readSubtitleRows(content,pending,variant,langs.target,overBudget);
     translations.push(...valid);
     const done = new Set(valid.map(row => row.id));
     pending = pending.filter(item => !done.has(item.id));
   }
-  return translations.length ? {ok:true,translations,...(pending.length && {failure})} : failure;
+  const failures = Object.fromEntries(pending.map(item => [item.id,overBudget.has(item.id)
+    ? {ok:false as const,error:'bad-response',detail:'line-budget'} : failure]));
+  return translations.length ? {ok:true,translations,...(pending.length && {failure,failures})} : {...failure,failures};
 }
 
 // ---- M5 问答流式调用（多轮、SSE） ----------------------------------------------

@@ -176,7 +176,7 @@ try {
   await changeSettings({defaultComprehensionLang:'pl'});
   await video.waitForFunction(n=>window.translationRequests.length>n,recoveryIndex);
   await reply(recoveryIndex,'');
-  await video.locator('#blc-subs .notice').filter({hasText:'翻译暂不可用'}).waitFor();
+  await video.locator('#blc-subs .notice').filter({hasText:'稍后自动重试'}).waitFor();
   assert.equal(await worker.evaluate(()=>globalThis.attemptedFallback.length),1);
   await worker.evaluate(()=>{globalThis.rejectFallback=false;});
   const recovered=await waitForState(s=>s.cues.every(c=>c.zh===`Recovered ${c.text}`),'Transient failure must keep every eligible subtitle pending');
@@ -206,6 +206,73 @@ try {
   await waitForState(s=>s.cues[0].zh==='New platform direction'&&s.cues[1].zh==='New Google direction','Direction change preserves the new platform result and routes remaining rows');
   assert.equal((await requests()).length,switchIndex+2);
   console.log('PASS early batch failure preserves unattempted work and late Google replies cannot overwrite the new direction');
+
+  const zoomEn = ['that.', 'And what about zoom?', 'I prefer to zoom in the camera quite a bit and not'];
+  const zoomZh = ['像这样。', '那变焦呢？', '我更喜欢用相机把画面拉近很多，而不是'];
+  await changeSettings({ defaultComprehensionLang:'zh-Hans' });
+  await waitForState(s=>s.translationLang==='zh-Hans','Restore Chinese for the shared-screen fixture');
+  async function zoomScreen(revision, mode) {
+    const before = (await requests()).length;
+    await worker.evaluate(({zoomEn,zoomZh,mode})=>{
+      globalThis.zoomCalls = [];
+      globalThis.fetch = async url => {
+        const request = new URL(url);
+        if (request.hostname !== 'translate.googleapis.com') return new Response('',{status:404});
+        const query = request.searchParams.get('q');
+        const id = zoomEn.indexOf(query);
+        if (id < 0) throw Error('Unexpected subtitle request: '+query);
+        globalThis.zoomCalls.push(id);
+        if (id === 1 && mode === 'format') return new Response('invalid json');
+        if (id === 2 && mode === 'limit' && zoomCalls.filter(i=>i===2).length === 1)
+          return new Response('',{status:429,headers:{'retry-after':'2'}});
+        return Response.json([[[id === 2 && mode === 'overflow' ? '长'.repeat(25) : zoomZh[id]]],null,'en']);
+      };
+    },{zoomEn,zoomZh,mode});
+    await video.evaluate(({zoomEn,revision})=>{
+      const text = zoomEn.join(' '), block = {start:0,dur:4000,lastOff:0,text};
+      const cues = zoomEn.map(s=>({...block,text:s,from:text.indexOf(s),to:text.indexOf(s)+s.length,
+        firstFragment:0,lastFragment:0,firstOffset:text.indexOf(s),lastOffset:text.indexOf(s)+s.length}));
+      postMessage({source:'blc-inject',type:'cues',nonce:window.currentNonce,videoId:'abcdefghijk',
+        trackId:'zoom-en',trackLang:'en',trackKind:'manual',revision,seen:1,blocks:[block],fragments:[block],
+        blockRanges:[{from:0,to:text.length}],cues},'*');
+    },{zoomEn,revision});
+    await video.waitForFunction(i=>window.translationRequests.length>i,before);
+    await reply((await requests()).length-1,'');
+  }
+  const screen = video.locator('#blc-subs [data-row]');
+  const caption = screen.locator('.zh-text');
+  await zoomScreen('zoom-complete','ok');
+  await caption.filter({hasText:zoomZh.join('')}).waitFor();
+  assert.equal(await screen.locator('.en').innerText(),zoomEn.join(' '));
+  assert.equal(await screen.locator('.notice,.gap,button').count(),0);
+  if (process.env.PD_SUBTITLE_CHECK_OUTPUT) await screen.screenshot({path:join(process.env.PD_SUBTITLE_CHECK_OUTPUT,'zoom-complete.png')});
+  await zoomScreen('zoom-overflow','overflow');
+  const budgetGap = screen.getByRole('button',{name:'这部分译文超出本屏字数'});
+  await budgetGap.focus();
+  assert.equal(await caption.textContent(),zoomZh.slice(0,2).join('')+'…');
+  assert.equal(await screen.locator('.notice').count(),0);
+  assert.equal(await screen.locator('.gap-detail').getByRole('button',{name:'重试',exact:true}).count(),0);
+  await screen.locator('.gap-detail').getByRole('button',{name:'本视频改用 AI 翻译'}).waitFor();
+  await budgetGap.press('Escape');
+  assert.equal(await screen.locator('.gap-detail').count(),0);
+  if (process.env.PD_SUBTITLE_CHECK_OUTPUT) await screen.screenshot({path:join(process.env.PD_SUBTITLE_CHECK_OUTPUT,'zoom-partial.png')});
+  await zoomScreen('zoom-format','format');
+  const retryGap = screen.getByRole('button',{name:'翻译暂不可用，请重试。'});
+  await retryGap.focus();
+  assert.equal(await caption.textContent(),zoomZh[0]+'…'+zoomZh[2]);
+  await worker.evaluate(text=>{globalThis.fetch=async url=>{
+    if(new URL(url).searchParams.get('q')!=='And what about zoom?') throw Error('Unexpected retry');
+    return Response.json([[[text]],null,'en']);
+  };},zoomZh[1]);
+  await screen.locator('.gap-detail').getByRole('button',{name:'重试',exact:true}).click();
+  await caption.filter({hasText:zoomZh.join('')}).waitFor();
+  await zoomScreen('zoom-limited','limit');
+  const cooldownGap = screen.getByRole('button',{name:'翻译服务限流，稍后自动恢复'});
+  await cooldownGap.focus();
+  assert.equal(await screen.locator('.gap-detail button').count(),0);
+  await caption.filter({hasText:zoomZh.join('')}).waitFor();
+  assert.deepEqual(await worker.evaluate(()=>zoomCalls),[0,1,2,2]);
+  console.log('PASS screenshot fixture: 4+5+18 fits 32; excess, failed middle part and rate limit have distinct recovery');
 
 } finally {
   await context?.close();

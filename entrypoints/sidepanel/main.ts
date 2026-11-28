@@ -712,7 +712,7 @@ let subsLibraryAt=0;
 let subsLibraryRequest: { tabId: number; videoId: string; vaultId: string | null } | null = null;
 const SUBS_LIBRARY_INTERVAL_MS=5000;
 let subsSignatureCached='';
-const subsSignature=(s:SubViewState)=>JSON.stringify([s.videoId,s.trackId,s.generation,s.cues,s.currentIndex,s.notice,s.chineseVisible!==false,s.fullTranslation,s.translationBusy,s.translationFailed,s.degradedFull]);
+const subsSignature=(s:SubViewState)=>JSON.stringify([s.videoId,s.trackId,s.generation,s.cues,s.currentIndex,s.notice,s.chineseVisible!==false,s.fullTranslation,s.translationBusy,s.translationIssue,s.translationRetryable,s.degradedFull]);
 function rebuildCachedVideo(state:SubViewState,library?:{cues?:WorkspaceState['cues'];statuses:WorkspaceState['statuses'];sentences:WorkspaceState['sentences']}):WorkspaceState{
   const cues=library?.cues??(cachedVideo&&cachedVideo.generation===state.generation&&cachedVideo.cues.length===state.cues.length
     ?cachedVideo.cues
@@ -726,7 +726,7 @@ function rebuildCachedVideo(state:SubViewState,library?:{cues?:WorkspaceState['c
     savedCount:videoCollection?.videoId===state.videoId
       ? videoCollection.entries.length+videoCollection.sentences.length+videoCollection.knowledge.length : 0,
     fullTranslation: !!state.fullTranslation, translationBusy: !!state.translationBusy,
-    translationFailed: !!state.translationFailed, degradedFull: !!state.degradedFull,
+    translationIssue: state.translationIssue, translationRetryable: state.translationRetryable, degradedFull: !!state.degradedFull,
     translationSources: stableWorkspaceMap(cachedVideo?.translationSources,
       new Map(state.cues.filter(c=>c.translationSource).map(c=>[c.id,c.translationSource!]))),
     notice:state.notice,chinese:state.chineseVisible!==false};
@@ -770,6 +770,7 @@ const videoWorkspace=createYoutubeWorkspace({
   retrySubtitles:()=>void control('retrySubtitles'),
   fullTranslation:enabled=>control('fullTranslation', undefined, enabled),
   retryTranslation:()=>void control('retryTranslation'),
+  openAiSettings:()=>{switchView('settings');settingsView.showAi(true);},
   bindWords:host=>{
     const events=host.shadowRoot!;
     let selectedAt=0;

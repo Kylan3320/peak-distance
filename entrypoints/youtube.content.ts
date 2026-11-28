@@ -44,8 +44,9 @@ import {
   type SourceFragment,
 } from '@/shared/protocol';
 import { blockPauseOffsets, cueIndexAt, fmtClock, DISPLAY_CUE_VERSION } from '@/shared/cues';
-import { buildSubtitleUnits, joinSubtitleLines, platformLineForPart, type DisplayUnit } from '@/shared/subtitleLines';
+import { buildSubtitleUnits, fitScreenLines, joinSubtitleLines, platformLineForPart, type DisplayUnit } from '@/shared/subtitleLines';
 import type { SubtitleTranslationItem, SubtitleTranslationRecord, SubtitleTranslationReply } from '@/shared/messages';
+import { subtitleIssue, subtitleIssueLabel, type SubtitleIssue } from '@/shared/subtitleRecovery';
 import { subtitleFontSize } from '@/shared/youtubeWorkspace';
 import { createLookupPopup } from '@/shared/lookupPopup';
 import {
@@ -211,7 +212,24 @@ export default defineContentScript({
     let platformRequest: { id: string; cacheKey: string; targetLang: string } | null = null;
     let platformState: 'idle' | 'waiting' | 'done' = 'idle';
     let platformTimer: ReturnType<typeof setTimeout> | null = null;
-    const failedCues = new Set<number>();
+    const failedCues = new Map<number, SubtitleIssue>();
+    let deferredIssue: SubtitleIssue = 'cooldown';
+    const retriedTransient = new Set<number>();
+
+    function issueAt(index: number) {
+      return failedCues.get(index) ?? (pendingCues.has(index) && fallbackRetryAt > Date.now() ? deferredIssue : undefined);
+    }
+
+    function retryCues(indices: Iterable<number>) {
+      for (const id of indices) {
+        if (failedCues.get(id) !== 'retry') continue;
+        failedCues.delete(id);
+        retriedTransient.delete(id);
+        pendingCues.add(id);
+      }
+      scheduleTranslate();
+      queueRender();
+    }
     const pendingCues = new Set<number>();
     let queuedBlock = -1;
 
@@ -591,6 +609,10 @@ export default defineContentScript({
           .zh-text { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; cursor:pointer; user-select:text; }
           .zh[aria-expanded=true] .zh-text { position:absolute; inset-inline:0; inset-block-start:0; z-index:2; display:block; overflow:visible; border-radius:4px; background:#151719; }
           .zh[data-up] .zh-text { inset-block-start:auto; inset-block-end:0; }
+          .zh .gap { color:inherit; font:inherit; line-height:1; padding:0 3px; margin:0; background:transparent; border:0; cursor:help; }
+          .zh .gap:focus-visible { outline:2px solid #8ab4f8; }
+          .gap-detail { position:absolute; inset-block-end:100%; inset-inline-start:50%; transform:translateX(-50%); z-index:3;
+            width:max-content; max-width:100%; border-radius:5px; padding:4px 8px; background:#222529; color:#eee; font:14px/1.4 system-ui; }
           .zh:focus-visible { outline:2px solid #8ab4f8; border-radius:4px; }
           .w[data-pause]::before { content:'… '; opacity:.7; }
           .notice { color:#b7bdc7; font-size:14px; } .w { cursor:pointer; border-radius:3px; } .w:hover { background:#454d58; }
@@ -676,6 +698,17 @@ export default defineContentScript({
       const text = document.createElement('span');
       text.className = 'zh-text';
       slot.append(text);
+      const dismissDetail = () => slot.querySelector('.gap-detail')?.remove();
+      slot.addEventListener('focusout', () => queueMicrotask(() => {
+        if (!slot.matches(':focus-within')) dismissDetail();
+      }));
+      slot.addEventListener('pointerleave', () => { if (!slot.matches(':focus-within')) dismissDetail(); });
+      slot.addEventListener('keydown', e => {
+        if (e.key === 'Escape') {
+          if ((e.target as Element).closest('.gap-detail')) slot.focus();
+          dismissDetail();
+        }
+      });
       let pinned = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
       const collapse = () => {
@@ -691,6 +724,7 @@ export default defineContentScript({
       const escape = (e: KeyboardEvent) => {
         if (e.key !== 'Escape') return;
         e.stopPropagation();
+        if (slot.querySelector('.gap-detail')) { slot.focus(); dismissDetail(); }
         collapse();
       };
       function expand() {
@@ -713,7 +747,7 @@ export default defineContentScript({
       slot.addEventListener('pointerdown', () => clearTimeout(timer));
       slot.addEventListener('pointerleave', () => { clearTimeout(timer); if (!pinned) collapse(); });
       const pin = (e: Event) => {
-        if (selected()) return;
+        if (selected() || (e.target as Element).closest('button,.gap-detail')) return;
         e.preventDefault(); e.stopPropagation(); clearTimeout(timer);
         expand();
         pinned = true;
@@ -968,35 +1002,65 @@ export default defineContentScript({
       });
       const eligible = indices.filter(i => !cues[i]!.segmentationFallback);
       let z = row.querySelector<HTMLElement>('.zh');
-      const texts = showTranslation() ? unit.parts.map(ref => recordAt(ref.cue)?.lines[ref.part]).filter((v): v is string => !!v) : [];
-      if (texts.length) {
+      const lines = showTranslation() ? fitScreenLines(unit,targetLangOf(),(cue,part) => recordAt(cue)?.lines[part]) : [];
+      const issueFor = (cue: number) => settingsFailed ? 'reload' : issueAt(cue);
+      const hasText = lines.some(line => line.text);
+      if (hasText) {
         if (!z) { z = createPlayerTranslation(); row.append(z); }
-        const full = joinSubtitleLines(texts, targetLangOf());
-        if (z.firstChild!.textContent !== full) z.firstChild!.textContent = full;
+        const signature = JSON.stringify([translationMode,targetLangOf(),lines.map(line =>
+          [line.cue,line.text,line.overflow,issueFor(line.cue)])]);
+        if (z.dataset.lines !== signature) {
+          const text = z.firstElementChild!;
+          text.replaceChildren();
+          z.querySelector('.gap-detail')?.remove();
+          const gaps = lines.some(line => !line.text);
+          z.setAttribute('role', gaps ? 'group' : 'button');
+          const separator = joinSubtitleLines(['',''],targetLangOf());
+          lines.forEach((line,i) => {
+            if (i) text.append(separator);
+            if (line.text) { text.append(line.text); return; }
+            const issue = line.overflow ? 'budget' : issueFor(line.cue);
+            const label = message(issue ? subtitleIssueLabel(issue) : '这部分暂无译文');
+            const gap = document.createElement('button');
+            gap.className = 'gap'; gap.textContent = '…';
+            setLocalizedAttribute(gap,'aria-label',label);
+            const reveal = () => {
+              z!.querySelector('.gap-detail')?.remove();
+              const detail = document.createElement('span');
+              detail.className = 'gap-detail'; setText(detail,label);
+              if (issue) recoveryActions(detail,issue,[line.cue]);
+              z!.append(detail);
+            };
+            gap.onpointerenter = gap.onfocus = gap.onclick = reveal;
+            text.append(gap);
+          });
+          z.dataset.lines = signature;
+        }
       } else if (z) {
         collapsePlayerTranslation?.();
         z.remove();
       }
-      if (showTranslation() && eligible.some(i => !records[variant].has(i))) {
-        if (settingsFailed) {
-          const error = document.createElement('div'); error.className = 'notice'; setText(error, message('无法连接扩展，请刷新页面')); row.appendChild(error);
-          const reload = document.createElement('button'); setText(reload, message('刷新页面')); reload.addEventListener('click', () => location.reload()); row.appendChild(reload);
-        } else if (eligible.some(i => failedCues.has(i) || fallbackRetryAt > Date.now() && pendingCues.has(i))) {
-          const error = document.createElement('div'); error.className = 'notice'; setText(error, message('翻译暂不可用')); row.appendChild(error);
-          const ai = document.createElement('button'); setText(ai, message('用 AI 翻译')); ai.addEventListener('click', () => void setTranslationMode('ai')); row.appendChild(ai);
-          const retry = document.createElement('button'); setText(retry, message('重试')); retry.addEventListener('click', () => {
-            fallbackRetryAt = 0;
-            for (const i of eligible) {
-              failedCues.delete(i);
-              if (!records[variant].has(i)) pendingCues.add(i);
-            }
-            scheduleTranslate(); renderBar();
-          }); row.appendChild(retry);
-        } else {
-          const pending = document.createElement('div'); pending.className = 'notice'; pending.setAttribute('role', 'status');
-          setText(pending, !settingsReady ? message('正在读取翻译设置…') : platformState === 'waiting' ? message('正在获取{language}译文…',{language:langDisplayName(targetLangOf())}) : message('正在翻译…'));
-          row.appendChild(pending);
-        }
+      if (!hasText && showTranslation() && eligible.length) {
+        const issue = eligible.map(issueFor).find(Boolean) ?? (lines.some(line => line.overflow) ? 'budget' : undefined);
+        const status = document.createElement('div');
+        status.className = 'notice'; status.setAttribute('role','status');
+        setText(status, issue ? message(subtitleIssueLabel(issue)) : !settingsReady ? message('正在读取翻译设置…')
+          : platformState === 'waiting' ? message('正在获取{language}译文…',{language:langDisplayName(targetLangOf())}) : message('正在翻译…'));
+        row.append(status);
+        if (issue) recoveryActions(status,issue,eligible);
+      }
+    }
+
+    function recoveryActions(parent: HTMLElement, issue: SubtitleIssue, indices: number[]) {
+      function action(label: string, run: () => void) {
+        const button = document.createElement('button');
+        setText(button,message(label)); button.onclick = run; parent.append(button);
+      }
+      if (issue === 'setup') action('AI 设置',() => void send({type:'openSettings',ai:true}));
+      if (issue === 'reload') action('刷新页面',() => location.reload());
+      if (issue === 'retry') action('重试',() => retryCues(indices));
+      if (translationMode === 'regular' && ['retry','budget','unavailable'].includes(issue)) {
+        action('本视频改用 AI 翻译',() => void setTranslationMode('ai'));
       }
     }
 
@@ -1342,6 +1406,7 @@ export default defineContentScript({
       fallbackEpoch++;
       if (requestId) void send({ type: 'cancelOnline', requestId });
       requestId = null; translating = false;
+      retriedTransient.clear();
       fallbackRetryAt = 0;
     }
 
@@ -1492,7 +1557,7 @@ export default defineContentScript({
         if (!pendingCues.has(id)) continue;
         const cue = cues[id]!;
         const parts = layout.partsByCue[id] ?? [];
-        if (!parts.length) { failedCues.add(id); pendingCues.delete(id); continue; }
+        if (!parts.length) { failedCues.set(id,'unavailable'); pendingCues.delete(id); continue; }
         items.push({id, text: cue.text, from: cue.from, to: cue.to, parts: parts.map(part => {
           const platformText = translationMode === 'regular' ? platformLineForPart(part, blocks, platformBlocks) : undefined;
           return platformText ? {...part, platformText} : part;
@@ -1514,8 +1579,24 @@ export default defineContentScript({
         const deferred = new Set(r?.deferred);
         if (deferred.size) {
           const failure = r.ok ? r.failure : r;
-          fallbackRetryAt = failure?.error === 'extension-context-invalidated' ? Infinity
-            : Math.max(Date.now() + 1_000, failure?.retryAt ?? Date.now() + 5_000);
+          deferredIssue = subtitleIssue(failure);
+          const first = deferred.values().next().value!;
+          if (deferredIssue === 'retry' && retriedTransient.has(first)) {
+            // A second transport failure needs an explicit retry. Keep its scope
+            // to the attempted batch and do not clear unrelated failures.
+            for (const id of deferred) {
+              failedCues.set(id,'retry');
+              pendingCues.delete(id);
+            }
+            fallbackRetryAt = 0;
+          } else {
+            if (deferredIssue === 'retry') {
+              deferredIssue = 'reconnecting';
+              retriedTransient.add(first);
+            }
+            fallbackRetryAt = deferredIssue === 'reload' ? Infinity
+              : Math.max(Date.now() + 1_000, failure?.retryAt ?? Date.now() + (deferredIssue === 'cooldown' ? 60_000 : 5_000));
+          }
         } else fallbackRetryAt = 0;
         const results = new Map(r?.ok ? r.translations.map(result => [result.id, result] as const) : []);
         for (const {id} of items) {
@@ -1525,7 +1606,8 @@ export default defineContentScript({
           if (translated) {
             records[variant].set(id, translated);
             failedCues.delete(id);
-          } else failedCues.add(id);
+            retriedTransient.delete(id);
+          } else failedCues.set(id,subtitleIssue(r?.failures?.[id] ?? (r?.ok ? r.failure : r)));
         }
         queueRender();
         scheduleTranslate();
@@ -1618,7 +1700,8 @@ export default defineContentScript({
           const v = getVideo();
           const relevant = [...(blockCueIndices[currentBlock] ?? []), ...visibleSubtitleIndices()];
           const waiting = relevant.some(i => pendingCues.has(i));
-          const failed = relevant.some(i => failedCues.has(i));
+          const issues = relevant.map(issueAt);
+          const retryable = issues.includes('retry');
           const state: SubViewState = {
             type: 'blc-sub-state',
             videoId: currentVideoId,
@@ -1641,7 +1724,8 @@ export default defineContentScript({
             })),
             fullTranslation: variant === 'B',
             translationBusy: translationDemand() && waiting && fallbackRetryAt <= Date.now(),
-            translationFailed: failed || (fallbackRetryAt > Date.now() && waiting),
+            translationIssue: retryable ? 'retry' : issues.find(Boolean),
+            translationRetryable: retryable,
             degradedFull: variant === 'B' && translationMode === 'regular',
             chineseVisible: showTranslation(),
             currentIndex: currentIdx,
@@ -1665,7 +1749,7 @@ export default defineContentScript({
             return true;
           }
           if (c.action === 'retryTranslation') {
-            stopTranslation(); failedCues.clear(); scheduleTranslate(); queueRender();
+            retryCues([...(blockCueIndices[currentBlock] ?? []), ...visibleSubtitleIndices()]);
             sendResponse({ok:true}); return true;
           }
           const v = getVideo();

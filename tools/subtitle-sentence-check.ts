@@ -5,7 +5,7 @@ import {
   buildSegmentedSubtitleViews, buildSubtitleViews, cueIndexAt, fmtClock, normalizeAsrCues, parseJson3,
 } from '../shared/cues';
 import type { SourceFragment } from '../shared/protocol';
-import { buildSubtitleUnits, joinSubtitleLines, lineLength, platformLineForPart, readingBudget } from '../shared/subtitleLines';
+import { buildSubtitleUnits, fitScreenLines, joinSubtitleLines, lineLength, platformLineForPart, readingBudget } from '../shared/subtitleLines';
 import { matchSentenceBookmarks, sentenceId, type SavedSentence, type VideoRef } from '../shared/vocab';
 import { parseSentenceDocument, serializeSentenceRecord } from '../lib/vault/format';
 import { sentenceToVaultRecord } from '../lib/vault/records';
@@ -35,10 +35,10 @@ async function subtitleUnitChecks(check: (name:string, pass:boolean) => void) {
 
   const unanchored = buildSubtitleViews([{...raw[0]!,anchors:undefined}],'manual','en');
   const unsplit = build(unanchored);
-  check('没有词时的块即使跨句也保留整条，同屏两句均分一份预算',
+  check('没有词时的块即使跨句也保留整条，同屏两句可共用整屏预算',
     unsplit.unitsByBlock[0]!.length === 1 && unsplit.unitsByBlock[0]![0]!.start === 1000 &&
     unsplit.unitsByBlock[0]![0]!.parts.length === 2 &&
-    unsplit.partsByCue.every(parts => parts[0]!.budget === 16 && parts[0]!.unitText === raw[0]!.text) &&
+    unsplit.partsByCue.every(parts => parts[0]!.budget === 32 && parts[0]!.unitText === raw[0]!.text) &&
     !platformLineForPart(unsplit.partsByCue[0]![0]!,unanchored.blocks,timed));
   const oneSentence = buildSubtitleViews([{...raw[0]!,text:'One full sentence.',anchors:undefined}],'manual','en');
   for (const offset of [10,11]) {
@@ -72,7 +72,11 @@ async function subtitleUnitChecks(check: (name:string, pass:boolean) => void) {
     parts.map(p=>p.text).join(' ') === 'We learn languages.' && parts.length === 2 &&
     JSON.stringify(rolled.unitsByBlock.map(units=>units[0]!.parts.map(p=>p.part))) === '[[0],[0,1]]' &&
     parts[0]!.start === 0 && parts[0]!.dur === 2000 && parts[1]!.start === 2000 &&
-    parts[0]!.budget === 16 && parts[1]!.budget === 16);
+    parts[0]!.budget === 32 && parts[1]!.budget === 32);
+  const rollingLines = ['字'.repeat(20),'新'];
+  check('重叠字幕在短屏超限但可在长屏完整显示',
+    fitScreenLines(rolled.unitsByBlock[0]![0]!,'zh',(_,part)=>rollingLines[part])[0]!.overflow === true &&
+    fitScreenLines(rolled.unitsByBlock[1]![0]!,'zh',(_,part)=>rollingLines[part]).map(row=>row.text).join('') === rollingLines.join(''));
   for (const anchor of [{offset:11,time:3800},{offset:10,time:99000},{offset:10,time:1500}]) {
     // Only the actual word start (offset 10) at a valid readable onset can cut.
     const block = {...raw[0]!,anchors:[anchor]};

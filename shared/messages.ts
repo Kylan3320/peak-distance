@@ -183,7 +183,7 @@ export interface SubtitleTranslationFailure {
 export type SubtitleTranslationReply = (
   | SubtitleTranslationFailure
   | {ok: true; translations: SubtitleTranslationRecord[]; failure?: SubtitleTranslationFailure}
-) & {deferred?: number[]; aiRequests?: number};
+) & {failures?: Record<number, SubtitleTranslationFailure>; deferred?: number[]; aiRequests?: number};
 
 export interface ContextView {
   id: number;
@@ -349,7 +349,8 @@ export interface SubtitleReaderDemand {
 export interface SubViewState {
   fullTranslation?: boolean;
   translationBusy?: boolean;
-  translationFailed?: boolean;
+  translationIssue?: import('./subtitleRecovery').SubtitleIssue;
+  translationRetryable?: boolean;
   degradedFull?: boolean;
   chineseVisible?: boolean;
   /** M11：当前译文语言（原文轨道 → 理解语言）；缺省视为中文（迁移前兼容） */

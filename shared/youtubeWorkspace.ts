@@ -11,6 +11,8 @@ import { normalizeExpressionInLanguage } from './languages';
 import { shadowSelection } from './selection';
 import { readingIcon, readingIconStyles, animateBookmark, type ReadingIcon } from './readingIcons';
 
+import { subtitleIssueLabel, type SubtitleIssue } from './subtitleRecovery';
+
 export interface WorkspaceState {
   videoId: string;
   generation: string;
@@ -26,7 +28,8 @@ export interface WorkspaceState {
   chinese: boolean;
   fullTranslation?: boolean;
   translationBusy?: boolean;
-  translationFailed?: boolean;
+  translationIssue?: SubtitleIssue;
+  translationRetryable?: boolean;
   degradedFull?: boolean;
   translationSources?: Map<number,string>;
   /** 当前轨道语言（词次分词与查词边界用；缺省按英文兼容） */
@@ -85,6 +88,7 @@ export function createYoutubeWorkspace(actions: {
   retrySubtitles?: () => void;
   fullTranslation: (enabled:boolean) => Promise<void>;
   retryTranslation: () => void;
+  openAiSettings: () => void;
   bindWords: (host: HTMLElement) => () => void;
   words: (parent: HTMLDivElement, text: string) => void;
   control: (action: 'prev' | 'next' | 'replay') => void;
@@ -215,6 +219,7 @@ export function createYoutubeWorkspace(actions: {
   const failureLabel = document.createElement('span');
   feedback.append(failureLabel);
   const retryLines = button(feedback,message('重试'),()=>actions.retryTranslation());
+  const aiSettings = button(feedback,message('AI 设置'),()=>actions.openAiSettings());
   controls.insertBefore(feedback,toggle);
   const recovery = document.createElement('div');
   recovery.hidden = true;
@@ -267,10 +272,11 @@ export function createYoutubeWorkspace(actions: {
     setLocalizedAttribute(toggle,'title',toggleLabel);
     toggle.setAttribute('aria-pressed', String(!!state.fullTranslation));
     toggle.setAttribute('aria-busy', String(!!state.translationBusy));
-    feedback.hidden = !state.chinese || (!state.translationFailed && !state.translationBusy);
-    retryLines.hidden = !state.translationFailed;
-    const feedbackText = state.translationFailed
-      ? message(state.fullTranslation ? '部分完整译文暂不可用' : '翻译暂不可用')
+    feedback.hidden = !state.chinese || (!state.translationIssue && !state.translationBusy);
+    retryLines.hidden = !state.translationRetryable;
+    aiSettings.hidden = state.translationIssue !== 'setup';
+    const feedbackText = state.translationIssue
+      ? message(state.fullTranslation && state.translationIssue === 'retry' ? '部分完整译文暂不可用' : subtitleIssueLabel(state.translationIssue))
       : message('正在翻译…');
     setText(failureLabel,feedbackText);
 

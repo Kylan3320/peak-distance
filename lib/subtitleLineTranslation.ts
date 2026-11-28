@@ -1,5 +1,5 @@
 import { aiCacheScope, type AiConfig } from '@/shared/aiConfig';
-import type { SubtitleTranslationItem, SubtitleTranslationRecord, SubtitleTranslationReply, SubtitleVariant } from '@/shared/messages';
+import type { SubtitleTranslationFailure, SubtitleTranslationItem, SubtitleTranslationRecord, SubtitleTranslationReply, SubtitleVariant } from '@/shared/messages';
 import { cleanSubtitleText, fitsSubtitleLine, translateSentences } from './aiClient';
 import { cached, cacheGet, cachePut } from './onlineCache';
 import { querySubtitleText } from './regularTranslation';
@@ -14,7 +14,7 @@ export interface SubtitleRequestScope {
 }
 
 const FORMAT = 'subtitle-lines-v1';
-const PROMPT_VERSION = 2;
+const PROMPT_VERSION = 3;
 
 function itemKey(scope: SubtitleRequestScope, item: SubtitleTranslationItem, provider: string) {
   return JSON.stringify([FORMAT, PROMPT_VERSION, scope.variant, provider, scope.videoId, scope.trackId,
@@ -57,13 +57,15 @@ async function regularSentence(scope: SubtitleRequestScope, item: SubtitleTransl
     const partKey = JSON.stringify([FORMAT, 'line', PROMPT_VERSION, scope.videoId, scope.trackId, scope.revision,
       item.from,item.to,i,part.from,part.to,part.start,part.dur,part.unitText,part.budget,part.blockIndex,part.unitIndex]);
     const result = await querySubtitleText(part.text,scope,signal,partKey,
-      text => fitsSubtitleLine(text,part.budget,scope.target));
+      text => !cleanSubtitleText(text) || /[\r\n]/u.test(text) ? 'line-format'
+        : fitsSubtitleLine(text,part.budget,scope.target) ? undefined : 'line-budget');
     if (!result.ok) return result;
     lines.push(result.text); lineSources.push(result.source);
   }
   const record: SubtitleTranslationRecord = {id:item.id,lines,lineSources};
   if (scope.variant === 'B') {
-    const full = await querySubtitleText(item.text,scope,signal,JSON.stringify([key,'full']),cleanSubtitleText);
+    const full = await querySubtitleText(item.text,scope,signal,JSON.stringify([key,'full']),
+      text => cleanSubtitleText(text) ? undefined : 'line-format');
     if (!full.ok) return full;
     record.full = full.text; record.fullSource = full.source;
   }
@@ -84,6 +86,7 @@ export async function translateSubtitleBatch(scope: SubtitleRequestScope, items:
   if (!missing.length) return {ok:true,translations,aiRequests:0};
   let aiRequests = 0;
   let failure: Extract<SubtitleTranslationReply,{ok:false}> | undefined;
+  const failures: Record<number, SubtitleTranslationFailure> = {};
   let deferred: number[] | undefined;
   if (ai) {
     const key = JSON.stringify([FORMAT,'batch',missing.map(item => keys.get(item.id))]);
@@ -93,6 +96,7 @@ export async function translateSubtitleBatch(scope: SubtitleRequestScope, items:
       const r = await translateSentences(ai, missing, scope.variant, scope, requestSignal, () => { aiRequests++; });
       return {ok:r.ok && !r.failure,reply:r};
     },signal);
+    Object.assign(failures,reply.reply.failures);
     if (reply.reply.ok) {
       translations.push(...reply.reply.translations);
       failure = reply.reply.failure;
@@ -103,6 +107,7 @@ export async function translateSubtitleBatch(scope: SubtitleRequestScope, items:
       if (r.ok) translations.push(...r.translations);
       else {
         failure = r;
+        failures[item.id] = r;
         if (r.error === 'restricted' || r.error === 'network' || r.error === 'aborted' ||
             r.error === 'extension-context-invalidated' || (r.httpStatus ?? 0) >= 500) {
           deferred = missing.slice(index).map(it => it.id);
@@ -116,6 +121,10 @@ export async function translateSubtitleBatch(scope: SubtitleRequestScope, items:
   for (const row of translations) if (newIds.has(row.id)) {
     await cachePut(keys.get(row.id)!,row,() => !signal.aborted);
   }
-  if (!translations.length && failure) return {...failure,deferred,aiRequests};
-  return {ok:true,translations,aiRequests,...(failure && {failure}),...(deferred && {deferred})};
+  if (ai && failure?.error === 'rate-limit') {
+    const done = new Set(translations.map(row => row.id));
+    deferred = missing.filter(item => !done.has(item.id)).map(item => item.id);
+  }
+  if (!translations.length && failure) return {...failure,failures,deferred,aiRequests};
+  return {ok:true,translations,aiRequests,...(failure && {failure,failures}),...(deferred && {deferred})};
 }
