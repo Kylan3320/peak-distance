@@ -183,7 +183,7 @@ try {
   assert.equal(await web.locator('#blc-lookup-popup .save.is-saved').getAttribute('aria-label'), 'Gespeichert · Eintrag öffnen');
   await options.locator('#displayLanguage').selectOption('fr');
   await web.waitForFunction(()=>document.querySelector('#blc-lookup-popup')?.shadowRoot?.querySelector('.save.is-saved')?.getAttribute('aria-label')==='Enregistré · Voir la fiche');
-  assert.equal(await web.locator('#blc-lookup-popup .ctx').innerText(),'Learning makes reading easier.');
+  assert.equal(await web.locator('#blc-lookup-popup #blc-details').innerText(),'Sens et exemples');
   assert.equal(await web.locator('html').getAttribute('lang'),'en');
   await web.locator('#blc-lookup-popup[data-pd-theme=classic]').waitFor();
   await options.locator('#appearanceTheme').selectOption('minimal');

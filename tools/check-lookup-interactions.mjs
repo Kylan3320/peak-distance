@@ -71,10 +71,12 @@ try {
   await bookmark.click();
   await card.locator('.save.is-saved:enabled').waitFor();
   await openWord('fit');
+  await card.locator('#blc-more').click();
   await card.locator('.usage[aria-pressed=true]:enabled').click();
   await card.locator('.usage[aria-pressed=false]:enabled').waitFor();
   assert.equal(await card.locator('.save.is-saved').count(),1);
   await openWord('fit');
+  await card.locator('#blc-more').click();
   await card.locator('.usage[aria-pressed=false]:enabled').waitFor();
   assert.equal(await card.locator('.save.is-saved').count(),1);
   const entry = await control.evaluate(() => chrome.runtime.sendMessage({type:'getEntry',key:'en::fit'}));
@@ -116,6 +118,7 @@ try {
   const dictionary = card.locator('#blc-dictionary-trigger');
   const menu = card.locator('#blc-dictionary-menu');
   await card.getByText('稳定的', {exact:true}).waitFor();
+  await card.locator('#blc-details').click();
   assert.equal(await dictionary.innerText(), '剑桥英汉');
   assert.equal(await dictionary.evaluate(node=>getComputedStyle(node).borderTopWidth), '0px');
   await dictionary.click();
@@ -126,15 +129,19 @@ try {
   assert.equal(await dictionary.innerText(),'有道');
   assert.equal(await worker.evaluate(() => aiCalls),initialAiCalls);
   assert.equal(await card.locator('#blc-explanation').isVisible(),false);
-  assert.equal(await card.locator('.actions > button').count(),4);
+  await card.locator('#blc-back').click();
+  await card.locator('#blc-more').click();
   await card.getByRole('button',{name:'解释原句',exact:true}).click();
   const explanation=card.locator('#blc-explanation');
   await explanation.getByText('保持健康的能力',{exact:false}).waitFor();
   assert.equal(await explanation.evaluate(node=>node.previousElementSibling.matches('.ctx')),true);
+  await card.locator('#blc-more').click();
   await card.getByRole('button',{name:'收起原句解释'}).click();
+  await card.locator('#blc-more').click();
   await card.getByRole('button',{name:'查看原句解释'}).press('Enter');
   await explanation.waitFor();
   assert.equal(await worker.evaluate(() => aiCalls),initialAiCalls+1);
+  await card.locator('#blc-more').click();
   await card.getByRole('button',{name:'带原句提问'}).click();
   const chat=page.frameLocator('#pd-floating-panel iframe');
   await chat.locator('#chat-attachment-summary').filter({hasText:'steady'}).waitFor();
@@ -147,6 +154,7 @@ try {
 
   await openWord('steady');
   await card.getByText('稳定的',{exact:true}).waitFor();
+  await card.locator('#blc-details').click();
   assert.deepEqual(errors, []);
   await control.evaluate(() => { setTimeout(() => chrome.runtime.reload(), 0); });
   // Runtime reload invalidates an already-open card. Waiting for that boundary is intentional.

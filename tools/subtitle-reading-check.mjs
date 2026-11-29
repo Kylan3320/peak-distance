@@ -290,6 +290,7 @@ try {
     el.dispatchEvent(new MouseEvent('mouseup',{bubbles:true,composed:true}));
   });
   await page.locator('#pd-phrase-actions #lookup').click();
+  await playerCard.locator('#blc-more').click();
   await playerCard.locator('.usage[aria-pressed=true]:enabled').click();
   await playerCard.locator('.save.is-saved:enabled').waitFor();
   await playerCard.locator('.close').click();

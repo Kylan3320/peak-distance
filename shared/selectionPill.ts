@@ -38,6 +38,7 @@ export interface PillSelectionInfo {
   sourceLang?: string;
   lookupLang: string;
   rect: DOMRect | null;
+  range: Range;
 }
 
 export interface SelectionPillDeps {
@@ -139,7 +140,7 @@ export function createSelectionPill(deps: SelectionPillDeps) {
       blockText: blockText.slice(0, 600),
       source: deps.buildSource(),
       sourceLang, lookupLang: lang,
-      rect,
+      rect, range: range.cloneRange(),
     };
   }
 
@@ -372,6 +373,7 @@ export function createSelectionPill(deps: SelectionPillDeps) {
     const expression = info.expression ?? info.raw;
     void send({ type: 'selectionSnapshot', snapshot: { text: info.raw, url: info.source?.url ?? location.href, title: info.source?.title ?? document.title, source:info.source ?? undefined, sourceLang:info.sourceLang, languageEvidence:info.sourceLang ? 'element' : undefined } });
     lookup.open({
+      range: info.range,
       sourceMissing: !info.source,
       snapshot: {
         source: 'web',

@@ -849,7 +849,7 @@ export default defineContentScript({
       host.style.left=Math.max(8,Math.min(info.rect?.left??24,innerWidth-box.width-8))+'px';
       host.style.top=Math.max(8,below+box.height<=innerHeight-8?below:(info.rect?.top??innerHeight)-box.height-6)+'px';
       const rect = info.rect ?? undefined;
-      root.querySelector('#lookup')!.addEventListener('click',()=>{closeSelectionActions?.();openLookup(info.expression ?? info.raw, info.cueIndex);});
+      root.querySelector('#lookup')!.addEventListener('click',()=>{closeSelectionActions?.();openLookup(info.expression ?? info.raw, info.cueIndex, undefined, false, info.range);});
       const selectedCue = cues[info.cueIndex];
       const translationSnapshot = {text:info.raw,url:videoContextUrl(currentVideoId,selectedCue?.start??0),title:document.title,source:buildVideoSource()??undefined,sourceLang:lastTrackLang||undefined,languageEvidence:'track' as const,
         position:{videoId:currentVideoId,trackId:lastTrackId,trackKind:lastTrack==='asr'?'asr' as const:'manual' as const,trackLang:lastTrackLang||'und',startMs:selectedCue?.start??0,endMs:(selectedCue?.start??0)+(selectedCue?.dur??0)}};
@@ -1307,7 +1307,7 @@ export default defineContentScript({
       return parts.join(' / ').slice(0, 300);
     }
 
-    function openLookup(expression: string, index: number, anchor?: HTMLElement, compact = false): void {
+    function openLookup(expression: string, index: number, anchor?: HTMLElement, compact = false, range?: Range): void {
       externalLookupToken='';
       const cue = cues[index], source = buildVideoSource();
       if (!cue || !source?.video || pendingTrack) return;
@@ -1336,7 +1336,7 @@ export default defineContentScript({
       };
       activeWord = anchor ?? null;
       popup.open({
-        snapshot, anchor, compact,
+        snapshot, anchor, compact, range,
         subLine: `YouTube · ${fmtClock(cue.start)} · ${lastTrackLang}${lastTrack === 'asr' ? `(${tr('自动')})` : `(${tr('人工')})`}`,
         onContinueAsk: (ctx) => {
           if (lookupGeneration === generation && !pendingTrack && currentVideoId === videoIdFromLocation()) {

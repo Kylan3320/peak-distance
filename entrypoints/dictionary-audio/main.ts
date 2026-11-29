@@ -1,27 +1,39 @@
-import { initDisplayLanguage, localize, onDisplayLanguageChange } from '@/shared/i18n';
-import './style.css';
+import { initDisplayLanguage, localize, message, onDisplayLanguageChange, setLocalizedAttribute, setText } from '@/shared/i18n';
 import { isDictionaryAudioUrl } from '@/shared/dictionaryAudio';
+import { uiIcon } from '@/shared/uiControls';
+import './style.css';
 
 const audio = document.querySelector('audio')!;
-const failure = document.querySelector<HTMLDivElement>('#failure')!;
-const retry = document.querySelector('button')!;
-const src = new URLSearchParams(location.search).get('src') ?? '';
-// Measure content, not the iframe viewport, so hidden errors reserve no space.
-new ResizeObserver(() => {
-  parent.postMessage({type:'pd-audio-size', height:Math.ceil(document.body.getBoundingClientRect().height)}, '*');
-}).observe(document.body);
-// This web-accessible page only plays the dictionary's own media, never arbitrary URLs.
+const button = document.querySelector('button')!;
+const status = document.querySelector<HTMLElement>('[role=status]')!;
+const src = new URLSearchParams(location.search).get('src');
+
+function update() {
+  const failed = !!audio.error || button.dataset.failed === 'true';
+  const playing = !audio.paused && !audio.ended;
+  const label = message(failed ? '重试' : '词典发音');
+  button.innerHTML = uiIcon(failed ? 'reset' : playing ? 'stop' : 'speaker');
+  setLocalizedAttribute(button, 'aria-label', label);
+  setLocalizedAttribute(button, 'title', label);
+  setText(status, failed ? message('音频加载失败') : '');
+  button.setAttribute('aria-pressed', String(playing));
+}
+
 if (isDictionaryAudioUrl(src)) audio.src = src;
-else { failure.hidden = false; retry.hidden = true; }
-audio.addEventListener('error', () => { failure.hidden = false; });
-audio.addEventListener('playing', () => { failure.hidden = true; });
-retry.addEventListener('click', () => {
-  failure.hidden = true;
-  audio.load();
-  void audio.play().catch(() => { failure.hidden = false; });
+else { button.disabled = true; button.dataset.failed = 'true'; }
+button.onclick = async () => {
+  if (!audio.paused) { audio.pause(); return; }
+  if (audio.error || button.dataset.failed === 'true') audio.load();
+  delete button.dataset.failed;
+  audio.currentTime = 0;
+  try { await audio.play(); }
+  catch { button.dataset.failed = 'true'; }
+  update();
+};
+for (const event of ['playing','pause','ended','error']) audio.addEventListener(event, update);
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') { event.preventDefault(); parent.postMessage({type:'pd-audio-close'}, '*'); }
 });
-document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { e.preventDefault(); parent.postMessage({type:'pd-audio-close'}, '*'); }
-}, true);
+update();
 onDisplayLanguageChange(() => localize(document));
 void initDisplayLanguage();

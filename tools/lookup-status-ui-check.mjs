@@ -46,11 +46,17 @@ try {
   const card=page.locator('#blc-lookup-popup .card');
   const status=card.locator('.save.is-saved');
   await status.waitFor();
+  assert.equal(await card.locator('.ctx,.example').count(),0);
+  await card.locator('#blc-details').click();
   await card.locator('.example').waitFor();
+  await card.locator('#blc-sense-1').click();
+  assert.equal(await card.locator('.example').count(),0);
+  await card.locator('#blc-back').click();
+  assert.match(await card.locator('.gloss').innerText(),/实际的/);
   assert.ok(await status.evaluate(el=>el.closest('.actions').querySelector('button')===el));
   assert.equal(await card.locator('.save-complete').count(),0);
   assert.equal(await status.getAttribute('aria-label'),'已收藏，查看词条');
-  assert.equal(await card.locator('.actions .ui-action-menu').count(),0);
+  assert.ok(await card.locator('.usage').isHidden());
   assert.equal(await status.isEnabled(),true);
   for(const width of [800,320]) {
     await page.setViewportSize({width,height:800});
@@ -64,11 +70,11 @@ try {
   const open=sentence=>page.evaluate(sentence=>window.lookup.open({snapshot:{source:'web',expression:'pragmatic',sentence,url:'https://example.com',title:'Example',lang:'en'},onContinueAsk:()=>{}}),sentence);
   await page.evaluate(()=>{window.lookupEntry.status='known';});
   await open('A new pragmatic approach.');
-  await card.locator('.example').waitFor();
+  await card.locator('#blc-more').click();
   const usage=card.locator('.usage');
   assert.equal(await status.count(),1);
   assert.equal(await usage.getAttribute('aria-pressed'),'false');
-  assert.ok(await usage.evaluate(el=>el.previousElementSibling?.classList.contains('save')));
+  assert.ok(await usage.evaluate(el=>el.parentElement.firstElementChild===el));
   await page.evaluate(()=>{window.failSave=true;});
   await usage.click();
   await card.getByRole('button',{name:'保存失败，请重试。'}).waitFor();
@@ -81,6 +87,7 @@ try {
   assert.deepEqual(await page.evaluate(()=>window.statusWrites),[]);
   await page.evaluate(()=>window.lookup.close());
   await open('A new pragmatic approach.');
+  await card.locator('#blc-more').click();
   await card.locator('.usage[aria-pressed=true]').waitFor();
   await page.evaluate(()=>{window.failRemove=true;});
   await usage.click();
