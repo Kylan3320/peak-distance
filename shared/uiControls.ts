@@ -2,6 +2,7 @@ import { message, setLocalizedAttribute, setText, type UiText } from './i18n';
 import { visibleVocabStatus, VOCAB_STATUS_LABEL, type VocabStatus } from './vocab';
 
 const paths = {
+  speaker:'<path d="M11 5 6 9H3v6h3l5 4zM15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>',
   paragraph:'<path d="M4 5h16M4 10h16M4 15h16M4 20h10"/>',
   keyboard:'<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M5 9h1m3 0h1m3 0h1m3 0h1M5 12h1m3 0h1m3 0h1m3 0h1M8 15h8"/>',
   more:'<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',

@@ -1,5 +1,6 @@
 import { SUBTITLE_READER_PORT, type SubtitleReaderDemand } from '@/shared/messages';
 import { applyAppearance } from '@/shared/appearance';
+import { isDictionaryAudioUrl } from '@/shared/dictionaryAudio';
 import { t as tr, localize, onDisplayLanguageChange, initDisplayLanguage, getDisplayLocale , message, setText, setLocalizedAttribute, languageLabel, type UiText } from '@/shared/i18n';
 import '@/shared/theme.css';
 import { mountSettings, openVaultPage } from '@/shared/settingsView';
@@ -417,6 +418,31 @@ function meaningSource(result: LearningResult): UiText {
   return message('{source} · {text}', {source: message('一般释义参考'), text: message(source)});
 }
 
+let stopPronunciation: (() => void) | undefined;
+
+function playPronunciation(url: string, button: HTMLButtonElement, notice: HTMLElement) {
+  stopPronunciation?.();
+  const audio = new Audio(url);
+  const stop = () => {
+    if (stopPronunciation !== stop) return;
+    stopPronunciation = undefined;
+    audio.onended = audio.onerror = null;
+    audio.pause();
+    button.classList.remove('playing');
+  };
+  const fail = () => {
+    if (stopPronunciation !== stop) return;
+    stop();
+    setText(notice, message('音频加载失败'));
+  };
+  stopPronunciation = stop;
+  setText(notice, '');
+  button.classList.add('playing');
+  audio.onended = stop;
+  audio.onerror = fail;
+  void audio.play().catch(fail);
+}
+
 function renderEntry(entry: EntryView, vaultId: string | null, scoped = false, inVideo = false): HTMLElement {
   const card = el('article', 'entry');
   card.dataset.key = entry.key;
@@ -444,6 +470,18 @@ function renderEntry(entry: EntryView, vaultId: string | null, scoped = false, i
   word.onclick = expand.onclick = () => toggle(detail.hidden);
   const statusNotice = el('p','hint entry-status-notice');
   statusNotice.setAttribute('role','status');
+  if (!scoped) {
+    for (const { result } of entry.contexts) {
+      if (result?.kind !== 'dictionary' || result.entry.source !== 'cambridge') continue;
+      const url = result.entry.audioUrl;
+      if (!isDictionaryAudioUrl(url)) continue;
+      const speaker = iconButton('speaker', message('播放 {word} 的发音', {word:entry.expression}));
+      speaker.classList.add('entry-speaker');
+      speaker.onclick = () => playPronunciation(url, speaker, statusNotice);
+      title.append(speaker);
+      break;
+    }
+  }
   const status = learningStatus(entry.expression,entry.status,async value=>{
     const result=await send<{ok:boolean}>({type:'setStatus',key:entry.key,status:value,vaultId});
     setText(statusNotice,result?.ok ? '' : message('保存失败，请重试'));

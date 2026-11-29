@@ -54,6 +54,7 @@ export const UI_MESSAGES: Record<string, readonly [string, string, string, strin
   '撤销': ['撤销', '復原', 'Undo', 'Rückgängig', 'Annuler'],
   '撤销失败，请在设置中检查浮条状态': ['撤销失败，请在设置中检查浮条状态。', '復原失敗，請在設定中檢查浮動工具列狀態。', 'Could not undo. Check the toolbar in Settings.', 'Rückgängig fehlgeschlagen. Leiste in den Einstellungen prüfen.', 'Annulation impossible. Vérifiez la barre dans les paramètres.'],
   '词典发音': ['词典发音', '詞典發音', 'Dictionary pronunciation', 'Wörterbuchaussprache', 'Prononciation du dictionnaire'],
+  '播放 {word} 的发音': ['播放 {word} 的发音', '播放 {word} 的發音', 'Play pronunciation of {word}', 'Aussprache von {word} abspielen', 'Écouter la prononciation de {word}'],
   '音频加载失败': ['音频加载失败', '音訊載入失敗', 'Audio could not load', 'Audio konnte nicht geladen werden', 'Impossible de charger l’audio'],
   '本范围内暂无待复习的词条': ['本范围内暂无待复习的词条。', '本範圍內暫無待複習的詞條。', 'No words to review in this scope.', 'Keine Wörter in diesem Bereich zu wiederholen.', 'Aucun mot à réviser dans ce périmètre.'],
   "参与复习": ["参与复习", "參與複習", "In review", "In Wiederholung", "En révision"],
