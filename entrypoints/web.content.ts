@@ -55,7 +55,7 @@ export default defineContentScript({
       translation,
       buildSource: buildSelectionSource,
       toast: pageToast,
-      onContinueAsk: (ctx) => void continueAskFromPage(ctx),
+      onContinueAsk: continueAskFromPage,
     });
 
     // ---- M3 标记 ---------------------------------------------------------------
@@ -259,6 +259,7 @@ export default defineContentScript({
 
     /** 词卡「继续问」：附加当前词卡表达与可靠原句（可带已有释义），不发新查询。 */
     async function continueAskFromPage(ctx: {
+      anchor:DOMRect;
       snapshot: { expression: string; sentence?: string };
       definition: string | null;
     }): Promise<void> {
@@ -293,10 +294,7 @@ export default defineContentScript({
       });
       popup.close();
       if (!r?.ok) { pageToast(message('附加失败，请重试')); return; }
-      if (!r.panelOpened) {
-        // Chrome 不总允许从内容脚本消息代开侧栏：引用已保存，点扩展图标即续
-        pageToast(message('已带入引用：点浏览器工具栏的扩展图标打开侧栏继续'));
-      }
+      if (!r.panelOpened) pill.offerChat(ctx.anchor);
     }
 
     // 网页引用定位：找包含保存原文前缀的文本块（通用块检测，覆盖 div 结构

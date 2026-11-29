@@ -52,7 +52,7 @@ export function mountSettings(root: HTMLElement, videoContext?: VideoSettingsCon
     <section class="settings-section vault-section"><div class="vault-head"><h2 id="vault-heading" data-i18n="学习库"></h2><div class="vault-tools">
       <button id="vault-authorize" class="primary" data-i18n="允许访问" hidden></button>
       <button id="vault-connect" class="ui-icon-button" type="button" data-i18n-title="连接学习文件夹" data-i18n-aria-label="连接学习文件夹">${uiIcon('folder')}</button>
-      <button id="vault-retry" type="button" data-i18n="重试" hidden></button>
+      <button id="vault-retry" class="ui-icon-button" type="button" data-i18n-title="立即同步" data-i18n-aria-label="立即同步" hidden>${uiIcon('sync')}</button>
       <button id="vault-disconnect" class="ui-icon-button" data-i18n-title="断开" data-i18n-aria-label="断开" hidden>${uiIcon('disconnect')}</button>
     </div></div>
     <div id="vault-summary" class="vault-summary" hidden><span id="vault-folder" class="hint" hidden></span><span id="vault-pending" class="hint" hidden></span></div>
@@ -314,7 +314,9 @@ export function mountSettings(root: HTMLElement, videoContext?: VideoSettingsCon
       get('vault-disconnect').hidden=!s.connected;
       const access=s.accessError?message('访问状态读取失败'):
         s.connected&&s.permission==='denied'?message('访问未获允许'):null;
-      retry.hidden=!(s.accessError||s.connected&&!needsAccess&&(syncFailed||error));
+      const retryLabel=message(s.accessError||syncFailed||error?'重试':'立即同步');
+      setLocalizedAttribute(retry,'title',retryLabel);setLocalizedAttribute(retry,'aria-label',retryLabel);
+      retry.hidden=!(s.accessError||s.connected&&!needsAccess&&(syncFailed||error||s.pendingCount>0));
       showVaultNotice(!get('vault-access-page').hidden?vaultFeedback??access??'':access??vaultDiagnosticNotice()??error??vaultFeedback??'',!!s.accessError||s.permission==='denied'||!!vaultFormatDiagnostic||!!error||vaultFeedbackError);
       return s;
     }catch(error){
@@ -340,7 +342,7 @@ export function mountSettings(root: HTMLElement, videoContext?: VideoSettingsCon
     vaultFeedbackError=reason!=='no-permission';
     vaultFeedback=reason==='no-permission'?null:pageRequired?message('请在独立设置页允许文件夹访问'):name==='NotAllowedError'?message('访问未获允许'):name==='NotFoundError'?message('文件夹不可用，请确认位置或更换文件夹'):vaultErrors[reason]?message(vaultErrors[reason]!):message('文件夹操作失败：{error}',{error:reason});
   }
-  async function flushVault(quiet=false) {
+  async function flushVault() {
     let r: (VaultMutationResult&{committed?:number;updated?:number;deleted?:number})|null;
     try {
       r=await browser.runtime.sendMessage({type:'vaultFlush'});
@@ -349,8 +351,7 @@ export function mountSettings(root: HTMLElement, videoContext?: VideoSettingsCon
     }catch(error){syncFailed=true;throw error;}
     syncFailed=false;
     vaultFeedbackError=false;get('vault-access-page').hidden=true;
-    const { committed = 0, updated = 0, deleted = 0 } = r;
-    vaultFeedback=quiet||!(committed||updated||deleted)?null:message('同步完成：写入 {written} 项，读回 {read} 项，移除 {deleted} 项',{written:committed,read:updated,deleted});
+    vaultFeedback=null;
   }
   get('vault-connect').addEventListener('click',async()=>{
     if(vaultBusy)return;
@@ -382,7 +383,7 @@ export function mountSettings(root: HTMLElement, videoContext?: VideoSettingsCon
     finally{setVaultBusy(false);await refreshVault();}
   };
   get('vault-authorize').onclick=()=>void authorizeAndSync();
-  retry.onclick=()=>void syncOnActivity(true);
+  retry.onclick=()=>void syncOnActivity();
   get('vault-disconnect').addEventListener('click',async()=>{
     if(vaultBusy)return;
     setVaultBusy(true);
@@ -394,7 +395,7 @@ export function mountSettings(root: HTMLElement, videoContext?: VideoSettingsCon
     if((msg as {type?:string})?.type==='vault-changed')void refreshVault();
   });
   let activitySync = false;
-  async function syncOnActivity(explicit=false):Promise<void> {
+  async function syncOnActivity():Promise<void> {
     if(activitySync||vaultBusy||document.visibilityState==='hidden'||!root.checkVisibility())return;
     activitySync=true;
     let ownsBusy=false;
@@ -402,7 +403,7 @@ export function mountSettings(root: HTMLElement, videoContext?: VideoSettingsCon
       const status=await refreshVault();
       if(!status?.connected||status.permission!=='granted'||vaultBusy)return;
       setVaultBusy(true);ownsBusy=true;
-      await flushVault(!explicit);
+      await flushVault();
     }catch(error){accessFailure(error);}
     finally{activitySync=false;if(ownsBusy)setVaultBusy(false);await refreshVault();}
   }

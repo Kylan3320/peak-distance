@@ -1,5 +1,9 @@
 /** Product copy only. Source keys stay stable across wording changes and saved material labels. */
 export const UI_MESSAGES: Record<string, readonly [string, string, string, string, string]> = {
+  '重试翻译': ['重试翻译','重試翻譯','Retry translation','Übersetzung erneut versuchen','Réessayer la traduction'],
+  '查看知识点': ['查看知识点','查看知識點','View saved note','Gespeicherte Notiz öffnen','Ouvrir la fiche'],
+  '重试保存': ['重试保存','重試儲存','Retry save','Speichern erneut versuchen','Réessayer d’enregistrer'],
+  '打开对话': ['打开对话','開啟對話','Open chat','Chat öffnen','Ouvrir la conversation'],
   '暂无收藏': ['暂无收藏','暫無收藏','Nothing saved yet','Noch nichts gespeichert','Aucun favori'],
   '无匹配结果': ['无匹配结果','無符合結果','No matches','Keine Treffer','Aucun résultat'],
   '读取失败': ['读取失败','讀取失敗','Could not load','Laden fehlgeschlagen','Lecture impossible'],

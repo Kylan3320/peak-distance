@@ -1,6 +1,6 @@
-import { iconButton, actionMenu, uiIcon } from '@/shared/uiControls';
+import { iconButton, actionMenu, labelIcon, uiIcon } from '@/shared/uiControls';
 import { t as tr, localize, onDisplayLanguageChange , message, setText, setLocalizedAttribute, materialLabel, scopeLabel, type UiText } from '@/shared/i18n';
-import { knowledgeFromAnswer } from '@/shared/knowledge';
+import { knowledgeFromAnswer, type KnowledgeRecord } from '@/shared/knowledge';
 import { knowledgeEditor } from './knowledgeView';
 import {
   CHAT_MATERIAL_BUDGET_CHARS,
@@ -872,20 +872,39 @@ function updateStreamingMessage(msg: ChatMessageRecord): boolean {
   return true;
 }
 
-async function refreshKnowledgePending(state: HTMLElement) {
-  const { pendingKnowledge: id, pendingVault: vaultId } = state.dataset;
-  if (!id || !vaultId) return;
-  const result = await send<{ ok: boolean; pending: boolean }>({type:'knowledgeWritePending', id, vaultId});
-  if (result?.ok && !result.pending && state.dataset.pendingKnowledge === id && state.dataset.pendingVault === vaultId) {
-    delete state.dataset.pendingKnowledge;
-    delete state.dataset.pendingVault;
-    setText(state, '');
+let knowledgeRead = 0;
+let knowledgeDirty=true;
+function setKnowledgeAction(button:HTMLButtonElement,id:string) {
+  button.dataset.record=id;
+  labelIcon(button,id?'library':'save',message(id?'查看知识点':'保存知识点'));
+}
+
+async function refreshKnowledgeButtons() {
+  const nodes=[...document.querySelectorAll<HTMLElement>('#chat-list .knowledge-save')];
+  if(!nodes.length||deps?.getActiveView()!=='chat')return;
+  knowledgeDirty=false;
+  const version=++knowledgeRead;
+  const result=await send<{ok:boolean;vaultId:string|null;records:KnowledgeRecord[]}>({type:'listKnowledge'});
+  if(version!==knowledgeRead || deps?.getActiveView()!=='chat')return;
+  const records=new Map<string,string>();
+  if(result?.ok)for(const record of result.records){
+    if('chatId' in record.origin)records.set(JSON.stringify([record.origin.chatId,record.origin.messageId]),record.id);
+  }
+  for(const node of nodes){
+    if(!node.isConnected)continue;
+    const button=node.querySelector<HTMLButtonElement>(':scope > button')!;
+    if(!result?.ok || node.dataset.owner!==(result.vaultId??'')){
+      delete button.dataset.record;
+      labelIcon(button,'reset',message('重试'));button.disabled=false;continue;
+    }
+    setKnowledgeAction(button,records.get(node.dataset.origin!)??'');button.disabled=false;
   }
 }
 
 function renderMessages(): void {
   if (!deps || deps.getActiveView() !== 'chat') return;
   const list = document.getElementById('chat-list')!;
+  let hasNewKnowledgeButtons=false;
   const knowledgeTools = new Map([...list.querySelectorAll<HTMLElement>('.knowledge-save')].map(node => [node.dataset.origin, node]));
   list.textContent = '';
   document.getElementById('view-chat')!.classList.toggle('is-empty', !chatRecord?.messages.length);
@@ -971,43 +990,36 @@ function renderMessages(): void {
       item.append(answerTools);
       const content = chatRecord && knowledgeFromAnswer(chatRecord, m.id);
       if (content && chatRecord) {
-        const origin=`${chatRecord.id}:${m.id}`;
+        const origin=JSON.stringify([chatRecord.id,m.id]);
         const previous=knowledgeTools.get(origin);
-        if(previous){answerTools.append(previous);list.appendChild(item);continue;}
+        if(previous && previous.dataset.owner===(chatRecord.vaultId??'')){answerTools.append(previous);list.appendChild(item);continue;}
         const tools=el('div','knowledge-save');tools.dataset.origin=origin;
         const savedChatId = chatRecord.id, vaultId = chatRecord.vaultId ?? null;
-        const save = iconButton('save',message('保存知识点'));
-        const state = el('p', 'hint'); state.setAttribute('role', 'status');
-        const announcement = el('span', 'ui-sr-only'); announcement.setAttribute('role', 'status');
-        let confirmed: ReturnType<typeof setTimeout>;
-        save.onclick = () => {
-          if (tools.querySelector('.knowledge-editor')) return;
+        tools.dataset.owner=vaultId??'';hasNewKnowledgeButtons=true;
+        const save=iconButton('save',message('保存知识点'));save.disabled=true;
+        save.onclick = async () => {
+          if(tools.querySelector('.knowledge-editor'))return;
+          const id=save.dataset.record;
+          if(id===undefined){void refreshKnowledgeButtons();return;}
+          if(id){
+            await browser.storage.session.set({[`knowledge-focus:${chatWindowId}`]:{id,vaultId}});
+            if(tools.isConnected && deps?.getActiveView()==='chat')deps.switchView('knowledge');
+            return;
+          }
           knowledgeEditor(tools, content, async (title, body) => {
             const result = await send<{ ok: boolean; record: {id:string}; existing: boolean }>({ type: 'saveKnowledge', chatId: savedChatId, messageId: m.id, title, body, vaultId });
             if (!result?.ok) return false;
-            delete state.dataset.pendingKnowledge;
-            delete state.dataset.pendingVault;
-            if (result.existing) setText(state, message('已保存此回答，保留现有修改'));
-            else if (vaultId) {
-              state.dataset.pendingKnowledge = result.record.id;
-              state.dataset.pendingVault = vaultId;
-              setText(state, message('已保存在本机，待写入学习库'));
-              void refreshKnowledgePending(state);
-            } else {
-              setText(state, '');
-              setText(announcement, message('已保存在本机'));
-            }
-            clearTimeout(confirmed);
-            save.innerHTML = uiIcon('check');
-            confirmed = setTimeout(() => { save.innerHTML = uiIcon('save'); setText(announcement, ''); }, 1600);
+            setKnowledgeAction(save,result.record.id);
+            void refreshKnowledgeButtons();
             return true;
           });
         };
-        tools.append(save, state, announcement);answerTools.append(tools);
+        tools.append(save);answerTools.append(tools);
       }
     }
     list.appendChild(item);
   }
+  if(hasNewKnowledgeButtons||knowledgeDirty)void refreshKnowledgeButtons();
   const listEl = document.getElementById('chat-list')!;
   listEl.scrollTop = autoScroll ? listEl.scrollHeight : messageScrollTop;
 }
@@ -1148,8 +1160,8 @@ async function refreshAttachMenu(): Promise<void> {
 export function initChatView(d: ChatViewDeps): void {
   deps = d;
   browser.runtime.onMessage.addListener((event: unknown) => {
-    if ((event as {type?: string})?.type !== 'vault-changed') return;
-    for (const state of document.querySelectorAll<HTMLElement>('#chat-list [data-pending-knowledge]')) void refreshKnowledgePending(state);
+    const type=(event as {type?:string})?.type;
+    if(type==='knowledge-changed'||type==='vault-changed'){knowledgeDirty=true;void refreshKnowledgeButtons();}
   });
   for (const [id, label] of [['chat-stop','停止'],['chat-attachment-remove','移除材料']] as const) {
     const button = document.getElementById(id)!;

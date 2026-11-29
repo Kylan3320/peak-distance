@@ -168,6 +168,12 @@ try {
  assert.equal(await aiChannel.getAttribute('aria-pressed'),'true');
  await popup().locator('#save').click();
  await popup().locator('#view:not([hidden])').waitFor();
+ assert.equal(await popup().locator('#save-state').innerText(),'');
+ const folder=popup().getByRole('button',{name:'文件共享',exact:true});
+ assert.equal(await folder.innerText(),'');
+ const settingsPage=context.waitForEvent('page');await folder.click();
+ const vaultPage=await settingsPage;await vaultPage.waitForURL('**/options.html#vault-heading');
+ await vaultPage.locator('#vault-heading').waitFor();await vaultPage.close();
  assert.ok((await send({type:'listKnowledge'})).records.some(record=>record.origin.service==='ai:deepseek' && record.origin.translation==='整段 AI 译文'));
  await popup().locator('#more').click();
  await popup().locator('#channel-regular').click();

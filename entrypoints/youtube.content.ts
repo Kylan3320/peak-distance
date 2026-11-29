@@ -7,7 +7,7 @@ import { shadowSelection, classifyRangeIn, clampRangeToElement } from '@/shared/
 import { applyAppearance, initAppearance } from '@/shared/appearance';
 import { brandTokens, brandControls, sharedControls, CHAT_ADD_ICON } from '@/shared/brand';
 import selectionActionStyles from '@/shared/selectionActions.css?inline';
-import { uiIcon } from '@/shared/uiControls';
+import { iconButton, uiIcon } from '@/shared/uiControls';
 import { detectTextLanguage } from '@/shared/tokenize';
 import { sendRuntime } from '@/shared/runtime';
 import { createSelectionPill } from '@/shared/selectionPill';
@@ -615,6 +615,7 @@ export default defineContentScript({
             width:max-content; max-width:100%; border-radius:5px; padding:4px 8px; background:#222529; color:#eee; font:14px/1.4 system-ui; }
           .zh:focus-visible { outline:2px solid #8ab4f8; border-radius:4px; }
           .w[data-pause]::before { content:'… '; opacity:.7; }
+          button.ui-icon-button svg {width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;vertical-align:middle}
           .notice { color:#b7bdc7; font-size:14px; } .w { cursor:pointer; border-radius:3px; } .w:hover { background:#454d58; }
           .w:focus-visible { outline:2px solid #8ab4f8; } .saved,.known { border-bottom:2px solid color-mix(in srgb,var(--pd-blue),white 62%); }
           button { cursor:pointer; margin:6px; padding:4px 10px; border:1px solid #555; border-radius:5px; background:#292b30; color:#eee; font:14px system-ui; }
@@ -811,7 +812,7 @@ export default defineContentScript({
     }
 
     /** 直接附加到当前聊天并打开面板；不先查词、不自动发送。 */
-    async function attachSubtitleSelection(info: SubtitleSelectionInfo): Promise<void> {
+    async function attachSubtitleSelection(info: SubtitleSelectionInfo,anchor:DOMRect): Promise<void> {
       const source = buildVideoSource();
       const candidate = subtitleCandidate(info);
       const built = candidate ? materialFromCandidate(candidate) : null;
@@ -820,7 +821,7 @@ export default defineContentScript({
         type: 'chatEnsure', source, material: built.material, quote: built.quote, openPanel: true,
       });
       if (!r?.ok) { playerToast(message('附加失败，请重试')); return; }
-      if (!r.panelOpened) playerToast(message('已附加到当前对话：点扩展图标打开侧栏继续'));
+      if (!r.panelOpened && currentVideoId===source.video?.videoId) selectionPill.offerChat(anchor);
     }
 
     let closeSelectionActions: (() => void) | null = null;
@@ -853,7 +854,8 @@ export default defineContentScript({
       const translationSnapshot = {text:info.raw,url:videoContextUrl(currentVideoId,selectedCue?.start??0),title:document.title,source:buildVideoSource()??undefined,sourceLang:lastTrackLang||undefined,languageEvidence:'track' as const,
         position:{videoId:currentVideoId,trackId:lastTrackId,trackKind:lastTrack==='asr'?'asr' as const:'manual' as const,trackLang:lastTrackLang||'und',startMs:selectedCue?.start??0,endMs:(selectedCue?.start??0)+(selectedCue?.dur??0)}};
       root.querySelector('#translate')!.addEventListener('click',()=>{closeSelectionActions?.();popup.close();translationPopup.open(translationSnapshot,rect);});
-      root.querySelector('#chat')!.addEventListener('click',()=>{closeSelectionActions?.();popup.close();void attachSubtitleSelection(info);});
+      const chatButton=root.querySelector<HTMLButtonElement>('#chat')!;
+      chatButton.onclick=()=>{const anchor=chatButton.getBoundingClientRect();closeSelectionActions?.();popup.close();void attachSubtitleSelection(info,anchor);};
       host.addEventListener('mousedown',e=>e.preventDefault());
       // 选区形成即固定候选（面板进入/字幕重绘不清空）
       const candidate = subtitleCandidate(info);
@@ -944,8 +946,7 @@ export default defineContentScript({
         setText(n,message(notice || '正在获取字幕…'));
         bar.appendChild(n);
         if (notice) {
-          const retry = document.createElement('button');
-          setText(retry, message('重试字幕'));
+          const retry=iconButton('reset',message('重试字幕'));
           retry.addEventListener('click', retrySubtitleSource);
           bar.appendChild(retry);
         }
@@ -957,8 +958,7 @@ export default defineContentScript({
         n.className = 'notice';
         setText(n,message(notice));
         if (notice === SUBTITLE_FALLBACK_NOTICE) {
-          const retry = document.createElement('button');
-          setText(retry, message('重试字幕'));
+          const retry=iconButton('reset',message('重试字幕'));
           retry.onclick = retrySubtitleSource;
           n.append(retry);
         }
@@ -1058,7 +1058,7 @@ export default defineContentScript({
       }
       if (issue === 'setup') action('AI 设置',() => void send({type:'openSettings',ai:true}));
       if (issue === 'reload') action('刷新页面',() => location.reload());
-      if (issue === 'retry') action('重试',() => retryCues(indices));
+      if (issue === 'retry') {const retry=iconButton('reset',message('重试'));retry.onclick=()=>retryCues(indices);parent.append(retry);}
       if (translationMode === 'regular' && ['retry','budget','unavailable'].includes(issue)) {
         action('本视频改用 AI 翻译',() => void setTranslationMode('ai'));
       }
@@ -1104,7 +1104,7 @@ export default defineContentScript({
       translation: translationPopup,
       buildSource: buildPageArticleSource,
       toast: playerToast,
-      onContinueAsk: (ctx) => void continueAskFromPageBody(ctx),
+      onContinueAsk: continueAskFromPageBody,
       skipSelection: (sel) => {
         // 字幕栏 / 字幕选区操作条 / 词卡 / 翻译卡都在 Shadow DOM 内：
         // 选区根节点不是 document 就属于插件自身 UI，页面浮条不介入
@@ -1231,6 +1231,7 @@ export default defineContentScript({
 
     /** 词卡「继续问」：附加词卡表达与可靠原字幕（可带已有释义），不发新查询。 */
     async function continueAskFromVideo(source: SourceDescriptor, cue: Cue, index: number, ctx: {
+      anchor:DOMRect;
       snapshot: { expression: string };
       definition: string | null;
     }): Promise<void> {
@@ -1258,15 +1259,12 @@ export default defineContentScript({
       });
       popup.close(); // 沿用弹窗关闭后的播放恢复规则
       if (!r?.ok) { playerToast(message('附加失败，请重试')); return; }
-      if (!r.panelOpened) {
-        // Chrome 不总允许从内容脚本消息代开侧栏；全屏时同样如此。
-        // 引用已保存，退出全屏点扩展图标即可续上。
-        playerToast(message('已带入引用：点浏览器工具栏的扩展图标打开侧栏继续'));
-      }
+      if (!r.panelOpened) selectionPill.offerChat(ctx.anchor);
     }
 
     /** 词卡「继续问」（页面正文）：附加表达与可靠原句（可带已有释义），按 article 源入对话。 */
     async function continueAskFromPageBody(ctx: {
+      anchor:DOMRect;
       snapshot: { expression: string; sentence?: string };
       definition: string | null;
     }): Promise<void> {
@@ -1297,9 +1295,7 @@ export default defineContentScript({
       });
       popup.close();
       if (!r?.ok) { playerToast(message('附加失败，请重试')); return; }
-      if (!r.panelOpened) {
-        playerToast(message('已带入引用：点浏览器工具栏的扩展图标打开侧栏继续'));
-      }
+      if (!r.panelOpened) selectionPill.offerChat(ctx.anchor);
     }
 
     function neighborsText(items: Cue[], index: number): string {
@@ -1344,7 +1340,7 @@ export default defineContentScript({
         subLine: `YouTube · ${fmtClock(cue.start)} · ${lastTrackLang}${lastTrack === 'asr' ? `(${tr('自动')})` : `(${tr('人工')})`}`,
         onContinueAsk: (ctx) => {
           if (lookupGeneration === generation && !pendingTrack && currentVideoId === videoIdFromLocation()) {
-            void continueAskFromVideo(source, cue, index, ctx);
+            return continueAskFromVideo(source, cue, index, ctx);
           }
         },
         onClose: () => {

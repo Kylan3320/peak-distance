@@ -8,7 +8,7 @@ import { localize, onDisplayLanguageChange, message, setText, setLocalizedAttrib
 // （YouTube 用它排除字幕栏等自身 UI 内的选区）。
 import { brandTokens, sharedControls, CHAT_ADD_ICON } from './brand';
 import selectionActionStyles from './selectionActions.css?inline';
-import { actionMenu, iconButton } from './uiControls';
+import { actionMenu, iconButton, labelIcon } from './uiControls';
 import { detectTextLanguage } from './tokenize';
 import { classifyRangeIn, inlineRunContainer, readingText } from './selection';
 import { materialFromCandidate, type SelectionCandidate, type SourceDescriptor } from './chat';
@@ -19,9 +19,9 @@ import type { PillVisibilityChoice, PillVisibilityUndo } from './selectionVisibi
 
 export const PILL_ID = 'blc-lookup-pill';
 const visibilityOptions = {
-  page: ['本页不再显示', '本页已隐藏浮条'],
-  hour: ['暂停 1 小时', '所有网页已暂停 1 小时'],
-  day: ['暂停 1 天', '所有网页已暂停 1 天'],
+  page:'本页不再显示',
+  hour:'暂停 1 小时',
+  day:'暂停 1 天',
 } as const;
 
 export interface PillSelectionInfo {
@@ -49,7 +49,7 @@ export interface SelectionPillDeps {
   /** 页面内轻提示（网页与播放器样式不同，由调用方提供）。 */
   toast: (text: string | UiText) => void;
   /** 词卡「继续问」：附加词卡表达与可靠原句（可带已有释义），不发新查询。 */
-  onContinueAsk?: (ctx: { snapshot: { expression: string; sentence?: string }; definition: string | null }) => void;
+  onContinueAsk?: (ctx: { anchor:DOMRect; snapshot: { expression: string; sentence?: string }; definition: string | null }) => void | Promise<void>;
   /** 额外跳过条件：自身其它 UI（如字幕栏、选区操作条、词卡）内的选区不产生入口。 */
   skipSelection?: (sel: Selection) => boolean;
 }
@@ -201,17 +201,19 @@ export function createSelectionPill(deps: SelectionPillDeps) {
         const option = document.createElement('button');
         option.type = 'button';
         option.value = choice;
-        setText(option, message(visibilityOptions[choice][0]));
-        if (choice !== 'page') setLocalizedAttribute(option, 'aria-label', message('所有网页：{action}', { action: message(visibilityOptions[choice][0]) }));
+        if(choice==='page')labelIcon(option,'hide',message('本页不再显示'));
+        else setText(option,message(visibilityOptions[choice]));
+        if (choice !== 'page') setLocalizedAttribute(option, 'aria-label', message('所有网页：{action}', { action: message(visibilityOptions[choice]) }));
         option.onclick = async event => {
           if (menu.hasAttribute('aria-busy')) return;
           const url = location.href;
+          const anchor = trigger.getBoundingClientRect();
           menu.setAttribute('aria-busy', 'true');
           const result = await send<{ok: boolean; undo?: PillVisibilityUndo}>({type:'selectionVisibilitySet', choice, url});
           menu.removeAttribute('aria-busy');
           if (!result?.ok || !result.undo) { deps.toast(message('保存失败，请重试')); return; }
           if (menu.isConnected) dismissSelection();
-          if (location.href === url) showVisibilityNotice(choice, url, result.undo, event.detail === 0);
+          if (location.href === url) showVisibilityNotice(choice, url, result.undo, event.detail === 0,anchor);
         };
         menu.append(option);
       }
@@ -219,7 +221,7 @@ export function createSelectionPill(deps: SelectionPillDeps) {
       localize(root);
       chat.addEventListener('click', () => {
         const info = evaluate() ?? currentInfo;
-        if (info) void attach(info);
+        if (info) void attach(info,chat.getBoundingClientRect());
       });
       // mousedown 阻止默认，避免点击入口时选区被清除
       host.addEventListener('mousedown', (e) => e.preventDefault());
@@ -237,31 +239,20 @@ export function createSelectionPill(deps: SelectionPillDeps) {
     notice = undefined;
   }
 
-  function showVisibilityNotice(choice: PillVisibilityChoice, url: string, undo: PillVisibilityUndo, focus: boolean): void {
+  function showAction(id:string,button:HTMLButtonElement,anchor:DOMRect,focus:boolean) {
     clearNotice();
-    const host = document.createElement('div');
-    host.id = 'pd-selection-visibility-notice';
-    applyAppearance(host);
-    const root = host.attachShadow({ mode: 'open' });
-    root.innerHTML = `<style>${brandTokens}
-      :host {position:fixed;inset:auto 12px 32px;z-index:2147483647;display:flex;justify-content:center;pointer-events:none}
-      div {display:flex;align-items:center;gap:12px;max-width:100%;padding:6px 8px 6px 12px;pointer-events:auto;
-        border-radius:8px;background:var(--pd-surface);color:var(--pd-ink);box-shadow:var(--pd-menu-shadow);font:13px/1.5 var(--pd-font-ui)}
-      button {min-height:34px;border:0;border-radius:6px;padding:0 8px;background:transparent;color:var(--pd-blue);font:inherit;cursor:pointer}
-      button:hover {background:var(--pd-hover)}
-      button:focus-visible {outline:2px solid var(--pd-blue)}
-    </style><div><span role="status"></span><button type="button"></button></div>`;
-    const button = root.querySelector('button')!;
-    setText(root.querySelector('span')!, message(visibilityOptions[choice][1]));
-    setText(button, message('撤销'));
-    button.onclick = async () => {
-      button.disabled = true;
-      const result = await send<{ok: boolean}>({type:'selectionVisibilityRestore', url:choice === 'page' ? url : undefined, undo});
-      if (notice === host) clearNotice();
-      if (!result?.ok) deps.toast(message('撤销失败，请在设置中检查浮条状态'));
-    };
-    notice = host;
-    document.documentElement.prepend(host);
+    const host=document.createElement('div');host.id=id;applyAppearance(host);
+    host.style.cssText='position:fixed;z-index:2147483647';
+    host.style.left=Math.max(0,Math.min(innerWidth-42,anchor.left-4))+'px';
+    host.style.top=Math.max(0,Math.min(innerHeight-42,anchor.top-4))+'px';
+    const root=host.attachShadow({mode:'open'});
+    root.innerHTML=`<style>${brandTokens}${selectionActionStyles}</style><div class="selection-actions"></div>`;
+    root.querySelector('div')!.append(button);
+    host.addEventListener('mousedown',event=>event.preventDefault());
+    host.addEventListener('keydown',event=>{if(event.key==='Escape')clearNotice();});
+    notice=host;
+    (document.fullscreenElement??document.documentElement).append(host);
+    if (id==='pd-open-attached-chat'){if(focus)button.focus({preventScroll:true});return host;}
     const expire = () => {
       clearTimeout(noticeTimer);
       if (!host.matches(':hover') && !root.activeElement) noticeTimer = setTimeout(clearNotice, 8000);
@@ -272,6 +263,31 @@ export function createSelectionPill(deps: SelectionPillDeps) {
     host.addEventListener('focusout', expire);
     if (focus) button.focus({ preventScroll: true });
     expire();
+    return host;
+  }
+
+  function showVisibilityNotice(choice:PillVisibilityChoice,url:string,undo:PillVisibilityUndo,focus:boolean,anchor:DOMRect) {
+    const button=iconButton('undo',message('撤销'));
+    const host=showAction('pd-selection-visibility-notice',button,anchor,focus);
+    button.onclick=async()=>{
+      button.disabled=true;
+      const result=await send<{ok:boolean}>({type:'selectionVisibilityRestore',url:choice==='page'?url:undefined,undo});
+      if(notice!==host)return;
+      if(result?.ok){clearNotice();dismissedRange=null;dismissedText='';void refresh();}
+      else {button.disabled=false;deps.toast(message('撤销失败，请在设置中检查浮条状态'));}
+    };
+  }
+
+  function offerChat(anchor:DOMRect,focus=false) {
+    const button=iconButton('chat',message('打开对话'));
+    const host=showAction('pd-open-attached-chat',button,anchor,focus);
+    button.onclick=async()=>{
+      button.disabled=true;
+      const result=await send<{ok:boolean}>({type:'panelOpen',view:'chat',fullscreen:!!document.fullscreenElement});
+      if(notice!==host)return;
+      if(result?.ok)clearNotice();
+      else {button.disabled=false;deps.toast(message('请点击扩展按钮打开固定侧栏，当前内容已保留'));}
+    };
   }
 
   function show(info: PillSelectionInfo): void {
@@ -319,7 +335,7 @@ export function createSelectionPill(deps: SelectionPillDeps) {
   }
 
   /** 点击「添加到对话」：直接附加并进入当前聊天；不先查词、不自动发送。 */
-  async function attach(info: PillSelectionInfo): Promise<void> {
+  async function attach(info: PillSelectionInfo, anchor:DOMRect): Promise<void> {
     const candidate = candidateOf(info);
     if (!candidate || !info.source) {
       deps.toast(message('当前选区无法附加，请重新选择'));
@@ -327,6 +343,9 @@ export function createSelectionPill(deps: SelectionPillDeps) {
     }
     const built = materialFromCandidate(candidate);
     if (!built) { deps.toast(message('当前选区无法附加，请重新选择')); return; }
+    const url=location.href;
+    const focus=!!document.getElementById(PILL_ID)?.shadowRoot?.activeElement;
+    dismissSelection();
     const r = await send<{ ok: boolean; panelOpened?: boolean }>({
       type: 'chatEnsure',
       source: info.source,
@@ -334,10 +353,10 @@ export function createSelectionPill(deps: SelectionPillDeps) {
       quote: built.quote,
       openPanel: true,
     });
-    remove();
+    if(url!==location.href)return;
     // 材料附加成功与面板打开成功分别判断；写入失败不提示已附加
     if (!r?.ok) { deps.toast(message('附加失败，请重试')); return; }
-    if (!r.panelOpened) deps.toast(message('已附加到当前对话：点扩展图标打开侧栏继续'));
+    if (!r.panelOpened) offerChat(anchor,focus);
   }
 
   function remove(): void {
@@ -400,6 +419,8 @@ export function createSelectionPill(deps: SelectionPillDeps) {
   };
   const onPointerDown = (event: PointerEvent): void => {
     if (!event.isPrimary || event.button !== 0) return;
+    if(notice && event.composedPath().includes(notice))return;
+    if(notice?.id==='pd-open-attached-chat')clearNotice();
     const host = document.getElementById(PILL_ID);
     if (host && event.composedPath().includes(host)) return;
     selecting = true;
@@ -411,6 +432,7 @@ export function createSelectionPill(deps: SelectionPillDeps) {
     onMaybeSelection();
   };
   const onEscape = (event: KeyboardEvent): void => {
+    if(event.key==='Escape'&&notice)clearNotice();
     const root = document.getElementById(PILL_ID)?.shadowRoot;
     if (event.key === 'Escape' && root && !root.querySelector(':popover-open')) dismissSelection();
   };
@@ -431,6 +453,7 @@ export function createSelectionPill(deps: SelectionPillDeps) {
     /** 当前选区信息（供外部即时读取）。 */
     evaluate,
     remove,
+    offerChat,
     /** 站内导航（SPA）后清理旧浮条与候选去重键。 */
     reset() {
       remove();

@@ -34,19 +34,20 @@ export function createTranslationPopup(send: <T>(msg: unknown) => Promise<T>) {
       main{overflow:auto;overscroll-behavior:contain;padding:0 20px;min-height:0}p{white-space:pre-wrap;overflow-wrap:anywhere}#language-toggle{display:flex;align-items:center;gap:6px;max-width:100%;padding:3px 0;border:0;background:transparent;color:var(--pd-muted);font-size:12px;text-align:start}#language-toggle:hover{color:var(--pd-blue)}#language-toggle span{min-width:0;overflow-wrap:anywhere}#language-toggle svg{width:12px;height:12px}#language-toggle[aria-expanded=true] svg{transform:rotate(180deg)}
       .languages{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin:8px 0 12px}.languages label{min-width:0;font-size:11px;color:var(--pd-muted)}.languages select{width:100%;min-width:0;margin-top:2px;padding:4px 0;border:0;border-radius:4px;color:var(--pd-ink);background:transparent;font-size:13px}.languages select:hover,.languages select:open{background:var(--pd-nav)}
       #original{margin:12px 0 0;font-size:14px;line-height:1.6;color:var(--pd-muted)}#result{margin:12px 0 0;font-size:14px;line-height:1.6;color:var(--pd-ink)}#result:empty{display:none}#query-state{margin:12px 0 0;font-size:13px;color:var(--pd-muted)}#query-state:empty{display:none}.query-feedback{display:flex;flex-wrap:wrap;align-items:center;gap:8px}#retry-inline,#configure-ai{flex-shrink:0;border:0;background:transparent;padding:2px 0;color:var(--pd-blue);font-size:13px}
+      #retry-inline svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5}button#retry-inline{width:34px;height:34px}
       main{padding-bottom:20px}footer{flex-shrink:0;padding:8px 12px 8px 20px;border-top:1px solid var(--pd-line)}.actions{display:flex;justify-content:flex-end;align-items:center;gap:2px}.actions button{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;min-height:34px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--pd-muted)}.actions button:hover{background:var(--pd-selected);color:var(--pd-ink)}.actions button:disabled{color:#91979a}#view{color:var(--pd-blue)}#view svg{fill:currentColor;stroke:currentColor}#save[aria-busy=true] svg{opacity:.5}#copy.copied{color:var(--pd-blue)}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}#save-state,#channel-error{display:block;margin:4px 0;font-size:12px;color:var(--pd-muted);overflow-wrap:anywhere}#save-state:empty,#channel-error:empty{display:none}
       #more{anchor-name:--translation-more}#more[aria-expanded=true]{background:var(--pd-hover);color:var(--pd-ink)}
       #more-panel{position-anchor:--translation-more;inline-size:max-content;min-inline-size:0}#more-panel:popover-open{display:grid}
       #more-panel button{width:auto;min-height:var(--pd-control-size);justify-content:space-between;gap:12px;font-size:13px}
       #more-panel hr{margin:4px;border:0;border-top:1px solid var(--pd-line)}
       @media(max-width:360px){.languages{grid-template-columns:minmax(0,1fr)}header{padding-left:16px}main{padding:0 16px}footer{padding:10px 12px}}@media(prefers-reduced-motion:reduce){button{transition:none}}
-    </style><section class="card" role="dialog"><header tabindex="0"><strong data-i18n="翻译"></strong><button id="pin" class="icon" aria-pressed="false" data-i18n-title="保持展开" data-i18n-aria-label="保持展开">${icon('<path d="m16 3 5 5-4 1-3 5-1 4-3-3-6 6 6-6-3-3 4-1 5-3z"/>')}</button><button id="more" class="icon" aria-expanded="false" aria-controls="more-panel" data-i18n-title="更多翻译操作" data-i18n-aria-label="更多翻译操作">${uiIcon('more')}</button><button id="close" class="icon" data-i18n-title="关闭翻译" data-i18n-aria-label="关闭翻译">${uiIcon('close')}</button></header>
+    </style><section class="card" role="dialog"><header tabindex="0"><strong data-i18n="翻译"></strong><button id="vault-status" class="icon" hidden data-i18n-title="学习库" data-i18n-aria-label="学习库">${uiIcon('folder')}</button><button id="pin" class="icon" aria-pressed="false" data-i18n-title="保持展开" data-i18n-aria-label="保持展开">${icon('<path d="m16 3 5 5-4 1-3 5-1 4-3-3-6 6 6-6-3-3 4-1 5-3z"/>')}</button><button id="more" class="icon" aria-expanded="false" aria-controls="more-panel" data-i18n-title="更多翻译操作" data-i18n-aria-label="更多翻译操作">${uiIcon('more')}</button><button id="close" class="icon" data-i18n-title="关闭翻译" data-i18n-aria-label="关闭翻译">${uiIcon('close')}</button></header>
       <div id="more-panel" class="ui-action-menu" popover="auto" role="group" data-i18n-aria-label="更多翻译操作">
         <button id="channel-regular" type="button" aria-pressed="false" disabled><span data-i18n="选区常规翻译"></span>${uiIcon('check')}</button>
         <button id="channel-ai" type="button" aria-pressed="false" disabled><span data-i18n="选区 AI 翻译"></span>${uiIcon('check')}</button>
         <hr><button id="retry" type="button" data-i18n="重新翻译" disabled></button>
       </div>
-      <main><button id="language-toggle" aria-expanded="false" aria-controls="languages" data-i18n-title="调整本次翻译语言"><span id="direction"></span>${uiIcon('expand')}</button><div id="languages" class="languages" hidden><label><span data-i18n="原文语言"></span><select id="from"></select></label><label><span data-i18n="目标语言"></span><select id="to"></select></label></div><p id="original"></p><p id="result"></p><div class="query-feedback"><p id="query-state" role="status" data-i18n="正在加载…"></p><button id="retry-inline" data-i18n="重试" hidden></button><button id="configure-ai" data-i18n="打开设置填写 API key" hidden></button></div><small id="channel-error" role="status"></small></main>
+      <main><button id="language-toggle" aria-expanded="false" aria-controls="languages" data-i18n-title="调整本次翻译语言"><span id="direction"></span>${uiIcon('expand')}</button><div id="languages" class="languages" hidden><label><span data-i18n="原文语言"></span><select id="from"></select></label><label><span data-i18n="目标语言"></span><select id="to"></select></label></div><p id="original"></p><p id="result"></p><div class="query-feedback"><p id="query-state" role="status" data-i18n="正在加载…"></p><button id="retry-inline" data-i18n-aria-label="重试" data-i18n-title="重试" hidden>${uiIcon('reset')}</button><button id="configure-ai" data-i18n="打开设置填写 API key" hidden></button></div><small id="channel-error" role="status"></small></main>
       <footer><div class="actions"><button id="copy" class="quiet" disabled>${uiIcon('copy')}<span class="sr-only" id="copy-label" role="status" data-i18n="复制译文"></span></button><button id="save" class="primary" disabled>${uiIcon('bookmark')}<span class="sr-only" id="save-label" data-i18n="收藏原文"></span></button><button id="view" class="primary" data-i18n-title="查看收藏" data-i18n-aria-label="查看收藏" hidden>${uiIcon('saved')}<span class="sr-only" data-i18n="查看收藏"></span></button></div><small id="save-state" role="status"></small></footer></section>`;
     const card = root.querySelector<HTMLElement>('.card')!, header = root.querySelector<HTMLElement>('header')!;
     const node = (id: string) => root.getElementById(id)!;
@@ -137,8 +138,9 @@ export function createTranslationPopup(send: <T>(msg: unknown) => Promise<T>) {
       if (!ownerReady) { owner = r.vaultId; ownerReady = true; }
       libraryChanged = !!r.changed;
       if (libraryChanged) { setText(node('save-state'), message('学习库已切换，请重新打开翻译卡')); saveControls(); return; }
+      button('vault-status').hidden=!(r.connected||owner);
       savedId = r.id ?? '';
-      setText(node('save-state'), savedId && !r.written && (r.connected || owner) ? message('已保存在本机，待写入学习库') : '');
+      setText(node('save-state'), '');
       setLocalizedAttribute(button('view'), 'title', r.written ? message('{source} · {text}', {source:message('查看收藏'),text:message('已写入学习库')}) : message('查看收藏'));
       saveControls();
     }
@@ -175,10 +177,15 @@ export function createTranslationPopup(send: <T>(msg: unknown) => Promise<T>) {
           : r?.error === 'http' && r.httpStatus ? message('翻译服务返回错误（HTTP {status}）。原文已保留。', {status:r.httpStatus})
           : r?.error === 'empty' || r?.error === 'bad-response' ? message('翻译服务未返回有效译文。原文已保留。')
           : message('翻译暂不可用，请重试。原文已保留。');
-        setText(node('query-state'), translated ? message('更新失败，保留上次译文。{reason}', {reason}) : reason);
+        const ordinary=!aiReason && !['http','restricted'].includes(r?.error??'');
+        setText(node('query-state'),ordinary?'':reason);
+        const retryLabel=message('重试翻译');
+        setLocalizedAttribute(button('retry-inline'),'aria-label',retryLabel);
+        setLocalizedAttribute(button('retry-inline'),'title',reason);
       }
       button('copy').disabled = !translated; saveControls(); constrain();
     }
+    button('vault-status').onclick=()=>void send({type:'openVaultStatus'});
     button('close').onclick = () => close();
     button('pin').onclick = () => { state.pinned = !state.pinned; button('pin').setAttribute('aria-pressed', String(state.pinned)); };
     function setChannelSource(option: HTMLButtonElement, label: ReturnType<typeof materialLabel>) {

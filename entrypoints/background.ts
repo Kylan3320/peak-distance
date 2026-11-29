@@ -611,6 +611,9 @@ async function handle(
       broadcastVaultChanges(!!(r.updated || r.deleted));
       return { ...r, ok: !r.error && !r.conflicts, error: r.error ?? (r.conflicts ? 'conflict' : undefined) };
     }
+    case 'openVaultStatus': {
+      await browser.tabs.create({url:browser.runtime.getURL('/options.html')+'#vault-heading'});return {ok:true};
+    }
     case 'openSettings': {
       return handlePanelMessage({type:'panelOpen',view:'settings',settingsAi:m.ai===true},sender,nativeOpen);
     }

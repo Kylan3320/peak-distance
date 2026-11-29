@@ -52,7 +52,7 @@ try {
       return range.getBoundingClientRect().width;
     }));
     const width = menu.getBoundingClientRect().width;
-    return rows.map(row => row.textContent).join('|') === '本页不再显示|暂停 1 小时|暂停 1 天' &&
+    return rows.map(row => row.value==='page'?row.getAttribute('aria-label'):row.textContent).join('|') === '本页不再显示|暂停 1 小时|暂停 1 天' &&
       rows.every(row => row.getBoundingClientRect().height === 34) && Math.abs(width - longest - 34) < 1;
   }));
   await page.keyboard.press('Escape');
@@ -66,7 +66,7 @@ try {
   await selectText('#p1', learnAt, learnAt + 8);
   await openVisibilityMenu();
   await visibilityMenu.locator('[value="page"]').click();
-  await page.locator('#pd-selection-visibility-notice').getByText('本页已隐藏浮条').waitFor({ timeout: 5000 });
+  await page.locator('#pd-selection-visibility-notice').getByRole('button',{name:'撤销',exact:true}).waitFor({ timeout: 5000 });
   await page.reload();
   await selectText('#p1', learnAt, learnAt + 7);
   const articleTabId = await sw.evaluate(async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0].id);
@@ -103,7 +103,7 @@ try {
   await openVisibilityMenu();
   await visibilityMenu.locator('[value="hour"]').click();
   const pauseNotice = page.locator('#pd-selection-visibility-notice');
-  await pauseNotice.getByText('所有网页已暂停 1 小时').waitFor({ timeout: 5000 });
+  await pauseNotice.getByRole('button',{name:'撤销',exact:true}).waitFor({ timeout: 5000 });
   await otherTab.locator('#blc-lookup-pill').waitFor({ state: 'hidden', timeout: 5000 });
   const expiresIn = () => sw.evaluate(async () => (await chrome.storage.local.get('selectionPillPause')).selectionPillPause.until - Date.now());
   check('暂停 1 小时立即关闭其他标签页浮条', Math.abs(await expiresIn() - 3600000) < 10000);
@@ -116,7 +116,7 @@ try {
   await selectText('#p1', learnAt, learnAt + 8);
   await openVisibilityMenu();
   await visibilityMenu.locator('[value="day"]').click();
-  await pauseNotice.getByText('所有网页已暂停 1 天').waitFor({ timeout: 5000 });
+  await pauseNotice.getByRole('button',{name:'撤销',exact:true}).waitFor({ timeout: 5000 });
   check('暂停 1 天以 24 小时计', Math.abs(await expiresIn() - 86400000) < 10000);
   await revealRules();
   await rules.getByRole('button', { name: '恢复显示' }).click();

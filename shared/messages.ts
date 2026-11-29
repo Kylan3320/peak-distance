@@ -133,6 +133,7 @@ export type BgcRequest =
   | { type: 'vaultStatus' }
   | { type: 'vaultFlush' } // 立即尝试提交待写入队列并读回
   | { type: 'vaultSync' } // 只读回（打开面板/焦点恢复触发）
+  | { type: 'openVaultStatus' }
   | { type: 'openSettings'; ai?: boolean }
   // ---- 选区候选（选区查词 spec） ----
   | SelectionCandidateSetMessage

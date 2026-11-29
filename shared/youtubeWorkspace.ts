@@ -218,7 +218,7 @@ export function createYoutubeWorkspace(actions: {
   feedback.setAttribute('role','status');
   const failureLabel = document.createElement('span');
   feedback.append(failureLabel);
-  const retryLines = button(feedback,message('重试'),()=>actions.retryTranslation());
+  const retryLines = icon(feedback,'reset',message('重试'),()=>actions.retryTranslation());
   const aiSettings = button(feedback,message('AI 设置'),()=>actions.openAiSettings());
   controls.insertBefore(feedback,toggle);
   const recovery = document.createElement('div');
@@ -226,7 +226,7 @@ export function createYoutubeWorkspace(actions: {
   const explanation = document.createElement('span');
   setText(explanation,message(SUBTITLE_FALLBACK_NOTICE));
   recovery.append(explanation,' ');
-  button(recovery,message('重试字幕'),()=>actions.retrySubtitles?.());
+  icon(recovery,'reset',message('重试字幕'),()=>actions.retrySubtitles?.());
   body.before(recovery);
   body.addEventListener('scroll', () => {
     if(expectedScrollTop!==null&&Math.abs(body.scrollTop-expectedScrollTop)<1){expectedScrollTop=null;return;}

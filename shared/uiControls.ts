@@ -7,6 +7,8 @@ const paths = {
   keyboard:'<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M5 9h1m3 0h1m3 0h1m3 0h1M5 12h1m3 0h1m3 0h1m3 0h1M8 15h8"/>',
   more:'<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   new:'<path d="M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M16 3l5 5-9 9-5 1 1-5z"/>',
+  hide:'<path d="m3 3 18 18M10 5a11 11 0 0 1 12 7 16 16 0 0 1-3 4M6 6a16 16 0 0 0-4 6s4 7 10 7c2 0 4-.5 5-1.5M10 10a3 3 0 0 0 4 4"/>',
+  undo:'<path d="m8 4-5 5 5 5M3 9h10a7 7 0 0 1 7 7v3"/>',
   history:'<path d="M3 11a9 9 0 1 1 2 7M3 4v7h7M12 7v5l3 2"/>',
   bookmark:'<path d="M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16l-6-4z"/>',
   saved:'<path fill="currentColor" stroke="none" d="M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16l-6-4z"/>',
@@ -51,10 +53,14 @@ export const uiIcon = (icon: keyof typeof paths) => `<svg viewBox="0 0 24 24" ar
 export function iconButton(icon: keyof typeof paths, label: UiText): HTMLButtonElement {
   const button = document.createElement('button');
   button.type = 'button'; button.className = 'ui-icon-button';
+  labelIcon(button,icon,label);
+  return button;
+}
+
+export function labelIcon(button: HTMLElement, icon: keyof typeof paths, label: UiText) {
   button.innerHTML = uiIcon(icon);
   setLocalizedAttribute(button, 'title', label);
   setLocalizedAttribute(button, 'aria-label', label);
-  return button;
 }
 
 /** The invoker supplies anchoring, Escape, light dismiss and focus restoration. */

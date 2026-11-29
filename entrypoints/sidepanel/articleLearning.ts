@@ -120,7 +120,7 @@ export function createArticleLearning(mount: HTMLElement, actions: {
       const text = document.createElement('p');
       const filtered = captured.language !== 'all' && (captured.category === 'vocab' ? allEntries.length : allKnowledge.length) > 0;
       setText(text, message(filtered ? '没有匹配的学习记录' : captured.category === 'vocab' ? '在本篇查词后收藏表达，即可在此查看。' : '附加本篇材料提问后，可将回答保存为独立知识点。')); empty.append(text);
-      if (filtered) { const clear = document.createElement('button'); setText(clear,message('清除语言筛选')); clear.onclick = () => { state.language = 'all'; signature = ''; void update(source,selection); actions.changed(); }; empty.append(clear); }
+      if (filtered) { const clear = iconButton('close',message('清除语言筛选')); clear.onclick = () => { state.language = 'all'; signature = ''; void update(source,selection); actions.changed(); }; empty.append(clear); }
       mount.append(empty);
     }
   }

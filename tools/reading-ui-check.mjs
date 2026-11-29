@@ -33,9 +33,9 @@ try {
   assert.equal((await send({type:'listEntries'})).entries[0].note,'用于描述令人发笑的情境。');
   await row.getByRole('button',{name:'编辑笔记',exact:true}).click();await row.locator('textarea').fill('自己的新理解');
   await panel.evaluate(()=>{globalThis.originalSend=chrome.runtime.sendMessage;chrome.runtime.sendMessage=function(...args){if(args[0]?.type==='setNote'){args[1]({ok:false});return;}return originalSend.apply(this,args);};});
-  await row.getByRole('button',{name:'保存笔记',exact:true}).click();await row.locator('[data-i18n="保存失败，请重试"]').waitFor();assert.equal(await row.locator('textarea').inputValue(),'自己的新理解');
+  await row.getByRole('button',{name:'保存笔记',exact:true}).click();await row.getByRole('button',{name:'重试保存'}).waitFor();assert.equal(await row.locator('textarea').inputValue(),'自己的新理解');
   await panel.evaluate(()=>{chrome.runtime.sendMessage=originalSend;});
-  await row.getByRole('button',{name:'保存笔记',exact:true}).click();await row.locator('.note-text').filter({hasText:'自己的新理解'}).waitFor();
+  await row.getByRole('button',{name:'重试保存',exact:true}).click();await row.locator('.note-text').filter({hasText:'自己的新理解'}).waitFor();
   assert.equal((await send({type:'listEntries'})).entries[0].note,'自己的新理解');
   assert.equal(await row.locator('.context').evaluate(n=>n.firstElementChild.className),'sentence');
   const picker=row.locator('.learning-status');

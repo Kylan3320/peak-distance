@@ -395,7 +395,7 @@ const yt = await browser.newPage({ viewport: { width: 720, height: 420 } });
 await yt.goto(`http://127.0.0.1:${ytPort}/watch?v=testvid1`);
 await yt.evaluate(() => {
   if (!crypto.randomUUID) crypto.randomUUID = () => `stub-${Math.random()}`;
-  window.__chat = [];
+  window.__chat = [];window.__opens = [];
   window.__candidates = [];
   window.__listeners = [];
   window.browser = {
@@ -405,7 +405,8 @@ await yt.evaluate(() => {
       id: 'sel-check',
       getURL: () => 'data:,',
       sendMessage: async (msg) => {
-        if (msg.type === 'chatEnsure') { window.__chat.push(msg); return { ok: true, chat: null, panelOpened: true }; }
+        if (msg.type === 'chatEnsure') { window.__chat.push(msg); return { ok:true,chat:null,panelOpened:false }; }
+        else if(msg.type==='panelOpen'){window.__opens.push(msg.view);return {ok:true};}
         else if (msg.type === 'selectionCandidateSet') { window.__candidates.push(msg.candidate); return { ok: true }; }
         else if (msg.type === 'subtitleMode') return { ok: true, mode: 'regular', autoPause: false };
         else if (msg.type === 'getSettings') return { ok: true, settings: { displayLanguage:'zh-Hans', defaultComprehensionLang:'zh-Hans', markingEnabled: false, translationMode: 'regular', chineseVisible: true, bilingualEnabled: true } };
@@ -556,6 +557,9 @@ await barSelect(0, 8); // one wen → one went
 await yt.waitForSelector('#pd-phrase-actions');
 await yt.locator('#pd-phrase-actions').getByRole('button', { name: '加入对话', exact: true }).click();
 await yt.waitForFunction(() => window.__chat.length >= 1, null, { timeout: 5000 });
+const chatLink=yt.locator('#pd-open-attached-chat').getByRole('button',{name:'打开对话'});
+await chatLink.click();
+check('打开字幕引用不重复附加材料',await yt.evaluate(()=>__opens.join()==='chat' && __chat.length===1));
 const ytAttach = await yt.evaluate(() => {
   const m = window.__chat.at(-1);
   return {
@@ -647,6 +651,9 @@ await pageSelect('#desc', practiceAt, practiceAt + 8);
 await yt.waitForSelector('#blc-lookup-pill');
 await yt.locator('#blc-lookup-pill').getByRole('button', { name: '加入对话', exact: true }).click();
 await yt.waitForFunction(() => window.__chat.some((m) => m?.source?.sourceType === 'article'), null, { timeout: 5000 });
+const attachedCount=await yt.evaluate(()=>__chat.length);
+await chatLink.click();
+check('网页选区只打开现有对话',await yt.evaluate(n=>__chat.length===n&&__opens.at(-1)==='chat',attachedCount));
 const bodyAttach = await yt.evaluate(() => {
   const m = window.__chat.filter((x) => x?.source?.sourceType === 'article').at(-1);
   return {

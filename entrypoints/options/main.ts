@@ -8,3 +8,4 @@ const updateLanguage = () => {document.documentElement.lang=getDisplayLocale();d
 updateLanguage();
 onDisplayLanguageChange(updateLanguage);
 mountSettings(document.getElementById('settings-body')!);
+if(location.hash==='#vault-heading')document.getElementById('vault-heading')?.scrollIntoView();

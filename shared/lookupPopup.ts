@@ -45,10 +45,11 @@ export interface PopupOpenArgs {
   onClose?: () => void;
   /** M5「继续问」：转入侧栏问答并带入引用（提供时才显示该按钮）。 */
   onContinueAsk?: (ctx: {
+    anchor:DOMRect;
     snapshot: LookupSnapshot;
     definition: string | null;
     subLine?: string;
-  }) => void;
+  }) => void | Promise<void>;
 }
 
 export interface LookupPopup {
@@ -73,6 +74,7 @@ interface PinnedState {
   vaultId?: string | null;
   checkingSaved: boolean;
   saving?: boolean;
+  asking?: boolean;
   saveError?: boolean;
   definition: string | null;
   result?: LearningResult;
@@ -366,13 +368,14 @@ export function createLookupPopup(opts: {
       const label = message(hasSentence ? '带原句提问' : '继续问');
       setLocalizedAttribute(ask, 'title', label);
       setLocalizedAttribute(ask, 'aria-label', label);
-      ask.addEventListener('click', () => {
-        if (!pinned) return;
-        p.onContinueAsk!({
-          snapshot: p.snapshot,
-          definition: p.explanation?.text ?? p.definition,
-          subLine: p.subLine,
-        });
+      ask.disabled=!!p.asking;
+      ask.addEventListener('click', async () => {
+        if (pinned!==p || p.asking) return;
+        p.asking=true;ask.disabled=true;
+        try {
+          await p.onContinueAsk!({anchor:ask.getBoundingClientRect(),snapshot:p.snapshot,
+            definition:p.explanation?.text ?? p.definition,subLine:p.subLine});
+        } finally {p.asking=false;if(pinned===p)renderPopup();}
       });
       row.appendChild(ask);
     }

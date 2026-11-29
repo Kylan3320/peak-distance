@@ -1,4 +1,4 @@
-import { iconButton, uiIcon } from '@/shared/uiControls';
+import { iconButton, labelIcon, uiIcon } from '@/shared/uiControls';
 import { message, setText, setLocalizedAttribute } from '@/shared/i18n';
 import type { KnowledgeRecord } from '@/shared/knowledge';
 
@@ -10,18 +10,26 @@ export function knowledgeEditor(parent: HTMLElement, initial: { title: string; b
   setLocalizedAttribute(body, 'aria-label', message('知识点正文'));
   const titleLabel = document.createElement('label'),titleCaption=document.createElement('span'); setText(titleCaption, message('知识点标题')); titleLabel.append(titleCaption,title);
   const bodyLabel = document.createElement('label'),bodyCaption=document.createElement('span'); setText(bodyCaption, message('知识点正文')); bodyLabel.append(bodyCaption,body);
-  const save = document.createElement('button'); save.type = 'submit'; save.className = 'primary'; setText(save, message('保存知识点'));
-  const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'ghost'; setText(cancel, message('取消'));
+  const save=iconButton('check',message('保存知识点'));save.type='submit';
+  const cancel=iconButton('close',message('取消'));
   const state = document.createElement('p'); state.className = 'hint'; state.setAttribute('role', 'status');
   cancel.onclick = () => form.remove();
   form.onsubmit = async e => {
     e.preventDefault();
-    if (!title.value.trim() || !body.value.trim()) { setText(state, message('标题和正文不能为空')); return; }
+    if (save.disabled) return;
+    if (!title.value.trim() || !body.value.trim()) { state.className='hint'; setText(state, message('标题和正文不能为空')); return; }
     save.disabled = true; cancel.disabled = true;
-    try { if (await commit(title.value, body.value)) form.remove(); else setText(state, message('保存失败，请重试')); }
-    finally { save.disabled = false; cancel.disabled = false; }
+    title.readOnly=body.readOnly=true;setText(state,'');save.setAttribute('aria-busy','true');
+    try {
+      if(await commit(title.value,body.value)) form.remove();
+      else {
+        state.className='ui-sr-only';setText(state,message('保存失败，请重试'));
+        labelIcon(save,'reset',message('重试保存'));save.classList.add('ui-danger');
+      }
+    }
+    finally {title.readOnly=body.readOnly=false;save.disabled=cancel.disabled=false;save.removeAttribute('aria-busy');if(form.isConnected)save.focus();}
   };
-  form.append(titleLabel, bodyLabel, save, cancel, state); parent.append(form); title.focus();
+  form.append(titleLabel, bodyLabel, cancel, save, state); parent.append(form); title.focus();
   return form;
 }
 

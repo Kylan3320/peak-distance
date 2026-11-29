@@ -19,7 +19,7 @@ import { CHAT_ADD_ICON } from '@/shared/brand';
 // 数据全部来自 background 的 IndexedDB；vocab-changed 广播后刷新。
 // 字幕控制消息经 tabs.sendMessage 直达当前标签页，携带 videoId 防串页。
 
-import { actionMenu, choiceMenu, iconButton, learningStatus, uiIcon } from '@/shared/uiControls';
+import { actionMenu, choiceMenu, iconButton, labelIcon, learningStatus, uiIcon } from '@/shared/uiControls';
 import type { EntryView, SubViewState, ChatSourceInfo, SubtitleRowAction, SubtitleRowOperation, SubtitleRowRef } from '@/shared/messages';
 import { videoContextUrl, reviewExpressionParts, generalMeaning, VOCAB_STATUS_LABEL, visibleVocabStatus, type LearningResult, type SavedSentence, type VideoRef, type VocabStatus } from '@/shared/vocab';
 import { buildReviewQueue, refreshQueue, scopeEntries, type LearningScope, type ReviewItem } from '@/shared/review';
@@ -213,12 +213,6 @@ function switchView(view: string): void {
   if (view === 'review') {if(reviewQueue.length||knowledgeQueue.length){renderReview();void refreshReviewQueue();}else void startReview();}
   if (view === 'settings')void settingsView.refresh();
   void persistPanel();
-}
-
-function labelIcon(button: HTMLElement, icon: Parameters<typeof uiIcon>[0], label: UiText) {
-  button.innerHTML = uiIcon(icon);
-  setLocalizedAttribute(button,'title',label);
-  setLocalizedAttribute(button,'aria-label',label);
 }
 
 const workspaceTitle = document.getElementById('workspace-title')!;
@@ -521,7 +515,7 @@ function renderEntry(entry: EntryView, vaultId: string | null, scoped = false, i
   const noteArea = el('textarea'); noteArea.rows = 2;
   setLocalizedAttribute(noteArea, 'placeholder', message('写下自己的理解'));
   setLocalizedAttribute(noteArea, 'aria-label', message('{expression} 我的笔记', {expression:entry.expression}));
-  const noteState = el('p', 'hint'); noteState.setAttribute('role', 'status');
+  const noteState = el('p', 'ui-sr-only'); noteState.setAttribute('role', 'status');
   const noteSave = iconButton('check', message('保存笔记')); noteSave.classList.add('note-save');
   const noteCancel = iconButton('close', message('取消'));
   const noteRow = el('div', 'note-actions'); noteRow.append(noteState, noteCancel, noteSave);
@@ -545,6 +539,7 @@ function renderEntry(entry: EntryView, vaultId: string | null, scoped = false, i
     noteBox.hidden = false;
     noteEditor.hidden = false; noteEditor.classList.add('note-editor');
     noteEdit.setAttribute('aria-expanded','true');
+    labelIcon(noteSave,'check',message('保存笔记')); noteSave.classList.remove('ui-danger');
     setText(noteState, ''); sizeNote(); noteArea.focus();
   };
   noteEdit.onclick = editNote;
@@ -552,12 +547,13 @@ function renderEntry(entry: EntryView, vaultId: string | null, scoped = false, i
   noteSave.onclick = async () => {
     noteSave.disabled = true; noteCancel.disabled = true; noteEdit.disabled = true;
     noteSave.setAttribute('aria-busy','true');
-    setText(noteState, message('正在保存…'));
+    setText(noteState, '');noteArea.readOnly=true;
     const note = noteArea.value.trim();
     const r = await send<{ok:boolean}>({type:'setNote', key:entry.key, note, vaultId});
     noteSave.disabled = false; noteCancel.disabled = false; noteEdit.disabled = false;
     noteSave.setAttribute('aria-busy','false');
-    if (!r?.ok) { setText(noteState, message('保存失败，请重试')); return; }
+    noteArea.readOnly=false;
+    if (!r?.ok) {labelIcon(noteSave,'reset',message('重试保存'));noteSave.classList.add('ui-danger');setText(noteState,message('保存失败，请重试'));noteSave.focus();return;}
     savedNote = note; showNote(); noteEdit.focus();
   };
   showNote(); noteBox.append(noteReading, noteEditor);
@@ -622,7 +618,7 @@ function matchingKnowledge(rows: KnowledgeRecord[], query: string, filter: strin
 function searchReadError() {
   const row=el('div','search-read-error');
   row.append(el('span',undefined,message('读取失败')));
-  const retry=el('button','quiet',message('重试'));
+  const retry=iconButton('reset',message('重试'));
   retry.onclick=()=>void refresh(); row.append(retry);return row;
 }
 async function showSearchAlternatives(body: HTMLElement, view: string, query: string, vaultId: string|null, generation: number) {
@@ -706,7 +702,7 @@ async function refresh(): Promise<void> {
     if(q){await showSearchAlternatives(list,'list',q.trim().toLocaleLowerCase(),r.vaultId,generation);return;}
     const empty = el('div', 'empty', message(filter !== 'all' ? '该语言暂无词条' : '暂无收藏'));
     if (filter!=='all') {
-      const clear=el('button',undefined,message('清除语言筛选'));clear.onclick=clearSearch;empty.append(clear);
+      const clear=iconButton('close',message('清除语言筛选'));clear.onclick=clearSearch;empty.append(clear);
     }
     list.append(empty);
     return;
@@ -752,7 +748,7 @@ async function refreshKnowledge(): Promise<void> {
     if(query){await showSearchAlternatives(target,'knowledge',query,r.vaultId,generation);return;}
     const empty=el('div','empty',message(filter!=='all' ? '没有匹配的学习记录' : '暂无收藏'));
     if (filter!=='all') {
-      const clear=el('button',undefined,message('清除语言筛选'));clear.onclick=clearSearch;empty.append(clear);
+      const clear=iconButton('close',message('清除语言筛选'));clear.onclick=clearSearch;empty.append(clear);
     }
     target.append(empty);
   }
@@ -1341,7 +1337,7 @@ function renderReview(): void {
   if (reviewIdx >= length) {
     body.appendChild(el('div', 'empty', message('本轮复习完成 🎉')));
     const row = el('div', 'review-actions');
-    const again = el('button', undefined, message('再来一轮'));
+    const again = iconButton('reset',message('再来一轮'));
     again.addEventListener('click', () => void startReview());
     row.appendChild(again);
     body.appendChild(row);

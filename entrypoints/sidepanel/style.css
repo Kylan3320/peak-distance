@@ -209,6 +209,7 @@ main {min-height:0;min-width:0;overflow:auto;padding:16px var(--content-inset);f
 .note-box textarea:focus-visible {outline:none;border-bottom-color:var(--pd-blue);box-shadow:0 1px 0 var(--pd-blue);caret-color:var(--pd-blue)}
 .note-actions {display:flex;align-items:center;justify-content:flex-end;gap:2px;margin-top:4px}
 .note-actions button {padding:0;flex:none}.note-actions .note-save {color:var(--pd-blue)}
+.note-actions .note-save.ui-danger,.knowledge-editor .ui-danger {color:var(--pd-danger)}
 .note-actions .hint {margin:0;flex:1;font-size:12px}
 #chat-head .ui-icon-button[aria-expanded=true] {background:var(--pd-selected);color:var(--pd-blue)}
 

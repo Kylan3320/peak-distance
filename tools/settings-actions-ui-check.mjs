@@ -68,7 +68,7 @@ try {
     const originalSend=chrome.runtime.sendMessage,originalListen=chrome.runtime.onMessage.addListener;
     chrome.runtime.sendMessage=function(...args){
       if(args[0]?.type==='vaultStatus'){const result=globalThis.vaultFailure??{ok:true,status:vaultFixture};if(typeof args[1]==='function'){args[1](result);return;}return Promise.resolve(result);}
-      if(args[0]?.type==='vaultFlush')return Promise.resolve({ok:true,committed:0,updated:0,deleted:0});
+      if(args[0]?.type==='vaultFlush'){const committed=globalThis.allowFlush?vaultFixture.pendingCount:0;vaultFixture.pendingCount-=committed;return Promise.resolve({ok:true,committed,updated:0,deleted:0});}
       return originalSend.apply(this,args);
     };
     chrome.runtime.onMessage.addListener=function(listener){vaultListeners.push(listener);return originalListen.call(this,listener);};
@@ -77,7 +77,12 @@ try {
   assert.equal(await settings.locator('#vault-connect').getAttribute('aria-label'),'更换文件夹');
   assert.equal(await settings.locator('#vault-connect').innerText(),'');
   assert.equal(await settings.locator('#vault-state').isVisible(),false);
-  assert.equal(await settings.locator('#vault-retry').isVisible(),false);await settings.locator('#vault-disconnect').waitFor();
+  const sync=settings.getByRole('button',{name:'立即同步',exact:true});
+  assert.equal(await sync.innerText(),'');assert.equal(await sync.locator('svg').count(),1);
+  await settings.evaluate(()=>globalThis.allowFlush=true);await sync.click();
+  await settings.locator('#vault-pending').waitFor({state:'hidden'});
+  assert.equal(await settings.locator('#vault-state').isVisible(),false);
+  await settings.locator('#vault-disconnect').waitFor();
   assert.match(await settings.locator('#vault-connect').getAttribute('title'),/上次同步/);
   assert.equal(await settings.locator('#vault-connect').getAttribute('data-connection'),'ready');
   assert.equal(await settings.locator('#vault-connect').getAttribute('aria-description'),'已连接');
