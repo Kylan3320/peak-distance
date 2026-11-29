@@ -37,6 +37,7 @@ import {
 } from '@/shared/vault';
 import { validSetting } from '@/shared/settings';
 import type { KnowledgeRecord } from '@/shared/knowledge';
+import type { MaterialSnapshotRecord } from '@/shared/chat';
 import { parseKnowledge, serializeKnowledge } from './knowledgeFormat';
 import { COLLECTION_FILES, emptyCollection, parseCollection, serializeCollection, type CollectionKind, type CollectionDocument } from './collectionFormat';
 
@@ -167,28 +168,53 @@ async function readDeletedChats(dir: DirHandle): Promise<{ ids: string[]; source
   return { ids, source: read.text };
 }
 
+function unchangedMaterial(text: string, chatId: string, base: MaterialSnapshotRecord, file: MaterialSnapshotRecord): boolean {
+  const normalize = (markdown: string) => markdown.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  // The shared base sorts object keys. Keep the file's source key order when comparing its Markdown.
+  const expected = normalize(serializeMaterialSnapshot(chatId, { ...base, source: file.source }));
+  const actual = normalize(text);
+  return actual === expected && vaultRecordJson(base.source) === vaultRecordJson(file.source);
+}
+
 export async function deleteChatFromVault(dir: DirHandle, chatId: string, base: VaultChatRecord | null): Promise<{ conflict: { path: string; text: string }[] } | null> {
   const index = await readIndex(dir);
   const files: { path: string; text: string }[] = [];
   const expected = base ? parseChatDocument(serializeChatRecord(base)) : null;
+  const materials = new Map(base?.snapshots.map(snapshot => [snapshot.version, snapshot]));
+  const indexedPaths = new Set(Object.entries(index)
+    .filter(([id]) => id === chatId || id.startsWith(`${chatId}::v`)).map(([, path]) => path));
+  let changed = false;
   for (const path of await listFilesRecursive(dir)) {
     if (!path.endsWith('.md') || !/^(对话|材料)\//.test(path)) continue;
     const read = await readTextFile(dir, path.split('/'));
     if ('failed' in read) throw new Error(`io: ${path}`);
     if (!('text' in read)) continue;
     const parsed = path.startsWith('对话/') ? parseChatDocument(read.text) : parseMaterialDocument(read.text);
-    if ('error' in parsed && path === index[chatId]) throw new Error(`format: ${path}`);
-    if ('error' in parsed || ('chatId' in parsed ? parsed.chatId : parsed.id) !== chatId) continue;
+    if ('error' in parsed || ('chatId' in parsed ? parsed.chatId : parsed.id) !== chatId) {
+      if (!indexedPaths.has(path)) continue;
+      changed = true;
+    } else if ('chatId' in parsed) {
+      const snapshot = materials.get(parsed.version);
+      if (!snapshot || !unchangedMaterial(read.text, chatId, snapshot, parsed.snapshot)) changed = true;
+    } else if (vaultRecordJson(parsed) !== vaultRecordJson(expected)) {
+      changed = true;
+    }
     files.push({ path, text: read.text });
-    if (path.startsWith('对话/') && vaultRecordJson(parsed) !== vaultRecordJson(expected)) return { conflict: files };
   }
+  if (changed) return { conflict: files };
   const deleted = await readDeletedChats(dir);
   if (!deleted.ids.includes(chatId)) await writeTextFile(dir, [META_DIR, DELETED_CHATS_FILE], JSON.stringify([...deleted.ids, chatId]), deleted.source);
-  for (const { path, text } of files) {
+  const removed: typeof files = [];
+  for (const file of files) {
+    const { path, text } = file;
     const current = await readTextFile(dir, path.split('/'));
     if ('missing' in current) continue;
     if ('failed' in current) throw new Error(`io: ${path}`);
     if (current.text !== text) {
+      for (const previous of removed) {
+        const parts = previous.path.split('/');
+        if ('missing' in await readTextFile(dir, parts)) await writeTextFile(dir, parts, previous.text, null);
+      }
       if (!deleted.ids.includes(chatId)) {
         const latest = await readDeletedChats(dir);
         await writeTextFile(dir, [META_DIR, DELETED_CHATS_FILE], JSON.stringify(latest.ids.filter(id => id !== chatId)), latest.source);
@@ -199,6 +225,7 @@ export async function deleteChatFromVault(dir: DirHandle, chatId: string, base: 
     let parent = dir;
     for (const part of parts.slice(0, -1)) parent = await parent.getDirectoryHandle(part);
     await parent.removeEntry(parts.at(-1)!);
+    removed.push(file);
     for (const [id, indexed] of Object.entries(index)) if (indexed === path) delete index[id];
   }
   for (const id of Object.keys(index)) if (id === chatId || id.startsWith(`${chatId}::v`)) delete index[id];

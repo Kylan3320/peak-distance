@@ -102,10 +102,14 @@ export interface VaultSentenceRecord {
 
 /**
  * 完整会话的库交换形状：全部已持久化消息与材料快照。
- * 排除未发送草稿与待提交引用（不写入共享库，spec 4.2）。
- * 生成状态原样保存：另一浏览器不把 streaming 改成中断（spec 4.5）。
+ * 草稿、待提交引用和本机请求归属留在浏览器。
  */
-export type VaultChatRecord = Omit<ChatRecord, 'draft' | 'pendingQuote'>;
+export type VaultChatRecord = Omit<ChatRecord, 'draft' | 'pendingQuote' | 'localRequestId'>;
+
+export function chatToVaultRecord(chat: ChatRecord): VaultChatRecord {
+  const { draft, pendingQuote, localRequestId, ...shared } = chat;
+  return shared;
+}
 
 /** 偏好（偏好.md）：理解语言设置。Key / AI 配置 / 开关不写入共享库。 */
 export interface VaultPreferenceRecord {

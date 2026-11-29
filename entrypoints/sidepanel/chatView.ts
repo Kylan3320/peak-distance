@@ -954,7 +954,7 @@ function renderMessages(): void {
       if (m.state === 'streaming' && m.requestId) item.dataset.requestId = m.requestId;
       const headRow = el('div', 'a-head');
       headRow.appendChild(assistantStateChip(m));
-      if (m.state === 'streaming') {
+      if (m.state === 'streaming' && m.requestId && m.requestId === chatRecord?.localRequestId) {
         const stop = el('button', 'mini', message('停止'));
         stop.addEventListener('click', doStop);
         headRow.appendChild(stop);
@@ -1052,7 +1052,7 @@ function renderInputState(): void {
   }
   const streaming = !!chatRecord?.messages.some(m => m.state === 'streaming');
   document.getElementById('chat-send')!.hidden = streaming;
-  document.getElementById('chat-stop')!.hidden = !streaming;
+  document.getElementById('chat-stop')!.hidden = !streaming || !chatRecord?.localRequestId;
   updateCount();
   updateClearAction();
 }
@@ -1161,6 +1161,7 @@ export function initChatView(d: ChatViewDeps): void {
   deps = d;
   browser.runtime.onMessage.addListener((event: unknown) => {
     const type=(event as {type?:string})?.type;
+    if (type === 'vault-changed' && chatRecord?.messages.some(m => m.state === 'streaming' && m.requestId !== chatRecord?.localRequestId)) void reloadRecord();
     if(type==='knowledge-changed'||type==='vault-changed'){knowledgeDirty=true;void refreshKnowledgeButtons();}
   });
   for (const [id, label] of [['chat-stop','停止'],['chat-attachment-remove','移除材料']] as const) {

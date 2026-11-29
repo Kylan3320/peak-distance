@@ -10,13 +10,13 @@
 
 验收本次改动和直接受影响的功能。已知缺陷验证原触发及 Issue 或审查确认的全部反例。文档改动核对相关事实与链接。优先复用覆盖相同条件的结果，其余选用现有专项检查或手工操作。命令见 [package.json](../package.json)。
 
-浏览器验证使用当前构建与独立配置。加载扩展的检查默认读取 `.output/build/chrome-mv3`，也可用 `PEAK_DISTANCE_UI_EXTENSION` 指定解压后的目录。使用 Playwright Chromium 的检查需要先运行 `npx playwright-core install chromium`，或通过 `BLC_CHROME` 指向支持加载解压扩展的本机浏览器。Windows 上的学习库同步检查会单独启动 Chrome 和 Edge，需在各自的默认安装位置安装。
+结论依赖真实站点、浏览器能力、目录授权或外部服务时，再做对应实测。浏览器专项使用当前构建与独立配置。加载扩展的检查默认读取 `.output/build/chrome-mv3`，也可用 `PEAK_DISTANCE_UI_EXTENSION` 指定解压后的目录。使用 Playwright Chromium 的检查可运行 `npx playwright-core install chromium` 准备浏览器；支持 `BLC_CHROME` 的脚本也可直接使用本机浏览器。Windows 上的学习库同步检查会从默认安装位置分别启动 Chrome 和 Edge。
 
 一次性排查脚本和产物放系统临时目录。需要长期引用的验收结果随对应 Issue 或 Release 保存。
 
 ## 本机插件更新
 
-先构建，再从 Chrome 和 Edge 的扩展管理页确认各自的现有安装路径。本机 Chrome 和 Edge 共用 `.output/chrome-mv3`，构建输出另存于 `.output/build/chrome-mv3`。在原安装路径整套替换扩展文件，保留扩展登记、浏览器配置和学习数据。分别点击「重新加载」并核对加载结果。清理旧构建时保留浏览器登记的路径。
+使用本次已验证的构建。从 Chrome 和 Edge 的扩展管理页确认各自的现有安装路径。本机 Chrome 和 Edge 共用 `.output/chrome-mv3`，构建输出另存于 `.output/build/chrome-mv3`。在原安装路径整套替换扩展文件，保留扩展登记、浏览器配置和学习数据。分别点击「重新加载」。本步骤只核对加载结果。清理旧构建时保留浏览器登记的路径。
 
 ## 发布
 

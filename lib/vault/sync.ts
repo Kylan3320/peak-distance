@@ -2,9 +2,8 @@
 // 被 entrypoints/background.ts 调用（唯一入口）；文件操作在 ./fs.ts，
 // 三方合并在 ./format.ts 的 mergeVocabRecord，队列与快照在 lib/db.ts。
 //
-// 合并语义（spec 4.4）：base = 上次确认的共享文件；无 base 时不猜共同祖先。
-// 冲突不丢数据：保留本地，
-// 冲突详情存 vault store（conflict:<id>），由 UI 呈现处理选项。
+// base 是上次确认的共享内容，合并规则见 docs/specs/vault-collections-sync.md。
+// 同步冲突保留本机待办与双方内容，设置页显示同步结果。
 
 import {
   ensurePermission,
@@ -21,7 +20,7 @@ import {
   type VaultFileScan,
 } from './fs';
 import type { VaultChatRecord, VaultAccessStatus } from '@/shared/vault';
-import { vaultRecordJson, vaultErrorCode, type VaultError } from '@/shared/vault';
+import { chatToVaultRecord, vaultRecordJson, vaultErrorCode, type VaultError } from '@/shared/vault';
 import type { ChatRecord, MaterialSnapshotRecord } from '@/shared/chat';
 import { mergeVocabRecord, mergePreferenceRecord } from './format';
 import {
@@ -317,14 +316,13 @@ export async function enqueueSentenceWrite(record: VaultSentenceRecord): Promise
   });
 }
 
-/** 会话写入排队（终态后调用；streaming 中间态不写文件）。 */
+/** 首次连接时将已有会话排入学习库。 */
 export async function enqueueChatWrite(record: ChatRecord): Promise<void> {
-  const { draft: _draft, pendingQuote: _pq, ...vaultRecord } = record;
   await enqueueVaultWrite({
     id: `chat:${record.id}`,
     kind: 'chat',
     recordId: record.id,
-    payload: vaultRecord as VaultChatRecord,
+    payload: chatToVaultRecord(record),
     queuedAt: Date.now(),
   });
 }
@@ -521,8 +519,7 @@ async function readVaultChanges(): Promise<VaultSyncResult> {
     };
     if (await upsertChatRecordFromVault(record) === 'kept-local') continue;
     updated++;
-    const { draft: _draft, pendingQuote: _quote, ...base } = record;
-    await setSyncSnapshot(`chat:${record.id}`, vaultRecordJson(base));
+    await setSyncSnapshot(`chat:${record.id}`, vaultRecordJson(chatToVaultRecord(record)));
   }
   if (scan.readFailures === 0 && scan.broken.length === 0) {
     const removedIds = new Set([...scan.deletedChats, ...(await listSyncSnapshotIds()).filter(id => id.startsWith('chat:') && !seenChats.has(id.slice(5))).map(id => id.slice(5))]);

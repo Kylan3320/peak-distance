@@ -7,7 +7,7 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
-const modes = ['--vocab-note-only', '--collection-publication-only', '--chat-notes-only', '--chat-conflict-only', '--preference-only', '--translation-only'];
+const modes = ['--vocab-note-only', '--collection-publication-only', '--chat-notes-only', '--chat-conflict-only', '--chat-deletion-and-ownership-only', '--preference-only', '--translation-only'];
 const args = process.argv.slice(2);
 const [mode] = args;
 if (args.length > 1 || mode && !modes.includes(mode)) {
@@ -173,8 +173,8 @@ async function addTurn(page, id, label, material = null, streaming = false) {
 const chatFile = id => join(directory, '对话', readdirSync(join(directory, '对话'), {withFileTypes:true})
   .find(item => item.isFile() && readFileSync(join(directory, '对话', item.name), 'utf8').includes('id: '+id+'\n')).name);
 
-async function checkChatConflicts(chrome, edge) {
-  for (const readDuringGeneration of [false, true]) {
+async function checkChatConflicts(chrome, edge, cases = [false, true]) {
+  for (const readDuringGeneration of cases) {
     const id = readDuringGeneration ? 'streaming-chat' : 'stale-chat';
     await addTurn(edge, id, 'Base');
     assert.equal((await edge.evaluate(() => Vault.flushVaultWrites())).error, undefined);
@@ -216,6 +216,77 @@ async function checkChatConflicts(chrome, edge) {
     assert.equal(after.pending.payload.messages.at(-1).text, 'Answer Local continuation');
     console.log(`PASS ${readDuringGeneration ? 'readback during generation' : 'stale continuation'} preserves both chat branches`);
   }
+}
+
+async function checkChatMaterialDeletion(page) {
+  const id = 'edited-material';
+  const material = { version:1, label:'Excerpt', createdAt:1, blocks:[{id:'p1',text:'Original paragraph'}],
+    source:{sourceType:'article',sourceKey:'web:excerpt',url:'https://example.com/excerpt',title:'Excerpt'} };
+  await addTurn(page, id, 'Question', material);
+  assert.equal((await page.evaluate(() => Vault.flushVaultWrites())).failed, 0);
+  const chat = chatFile(id);
+  const path = join(directory, JSON.parse(readFileSync(join(directory,'.peak-distance/index.json'),'utf8'))[id+'::v1']);
+  const original = readFileSync(path, 'utf8');
+  const edited = original.replace('Original paragraph', 'Edited outside the extension');
+  assert.notEqual(edited, original);
+  await page.evaluate(id => Vault.db.clearChat(id), id);
+  for (const duringDeletion of [false, true]) {
+    writeFileSync(path, duringDeletion ? original : edited);
+    afterDiskWrite = file => {
+      if (duringDeletion && file === '.peak-distance/deleted-chats.json') {
+        afterDiskWrite = null;
+        writeFileSync(path, edited);
+      }
+    };
+    const result = await page.evaluate(async id => ({
+      flush: await Vault.flushVaultWrites(),
+      pending: (await Vault.db.listVaultQueue()).some(w => w.kind === 'chat' && w.recordId === id && w.payload === null),
+      conflict: await Vault.db.getVaultRaw('conflict:chat:'+id),
+      deleted: (await Vault.files.scanVault(__vaultDirectory)).deletedChats,
+    }), id);
+    afterDiskWrite = null;
+    assert.equal(result.flush.error, 'conflict');
+    assert.ok(result.pending && result.conflict.remote.some(f => f.text === edited));
+    assert.ok(!result.deleted.includes(id) && existsSync(chat));
+    assert.equal(readFileSync(path, 'utf8'), edited);
+  }
+  writeFileSync(path, original);
+  assert.equal((await page.evaluate(() => Vault.flushVaultWrites())).failed, 0);
+  assert.ok(!existsSync(chat) && !existsSync(path));
+  console.log('PASS external edits before and during deletion preserve the chat, material and pending deletion; restoring the base permits retry');
+}
+
+async function checkChatRequestOwnership(writer, reader) {
+  const id = 'shared-answer';
+  await addTurn(writer, id, 'Previous answer');
+  assert.equal((await writer.evaluate(() => Vault.flushVaultWrites())).failed, 0);
+  const requestId = await addTurn(writer, id, 'Still generating', null, true);
+  await writer.evaluate(async id => {
+    const chat = await Vault.db.getChat(id, () => true);
+    await Vault.db.setChatRetained(id, chat.messages[1].id, true);
+  }, id);
+  assert.equal((await writer.evaluate(() => Vault.flushVaultWrites())).failed, 0);
+  assert.equal((await reader.evaluate(() => Vault.syncFromVault())).broken, 0);
+  const read = async () => reader.evaluate(async id => {
+    const chat = await Vault.db.getChat(id, () => false);
+    return { answer:chat.messages.at(-1), pending:(await Vault.db.listVaultQueue()).length };
+  }, id);
+  const partial = await read();
+  assert.equal(partial.answer.state, 'streaming');
+  assert.equal(partial.pending, 0);
+  assert.equal(await writer.evaluate(({id,requestId}) => Vault.db.saveAssistantProgress({
+    chatId:id, requestId, text:'Finished on the writer', state:'done',
+  }), {id,requestId}), true);
+  assert.equal((await writer.evaluate(() => Vault.flushVaultWrites())).failed, 0);
+  assert.equal((await reader.evaluate(() => Vault.syncFromVault())).broken, 0);
+  const finished = await read();
+  assert.equal(finished.answer.state, 'done');
+  assert.equal(finished.answer.text, 'Finished on the writer');
+  assert.equal(finished.pending, 0);
+  await addTurn(writer, id, 'Worker stopped', null, true);
+  const interrupted = await writer.evaluate(async id => (await Vault.db.getChat(id, () => false)).messages.at(-1).state, id);
+  assert.equal(interrupted, 'interrupted');
+  console.log('PASS a reader never interrupts a shared answer and receives its terminal text; the writer still recovers its own stopped worker');
 }
 
 try {
@@ -305,6 +376,12 @@ try {
     assert.equal(published.messages.length, 4);
     assert.equal(published.messages[3].text, 'Answer Follow-up');
     console.log('PASS legacy heading remains part of the reply; external notes and old citations survive readback and continuation');
+  } else if (mode === '--chat-deletion-and-ownership-only') {
+    assert.ok((await chrome.evaluate(() => Vault.adoptVault())).ok);
+    assert.ok((await edge.evaluate(() => Vault.adoptVault())).ok);
+    await checkChatMaterialDeletion(chrome);
+    await checkChatRequestOwnership(chrome, edge);
+    await checkChatConflicts(chrome, edge, [true]);
   } else if (mode === '--chat-conflict-only') {
     assert.ok((await chrome.evaluate(() => Vault.adoptVault())).ok);
     assert.ok((await edge.evaluate(() => Vault.adoptVault())).ok);

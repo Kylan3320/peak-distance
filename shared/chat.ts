@@ -355,6 +355,8 @@ export interface ChatRecord {
   activeSnapshotVersion: number | null;
   snapshots: MaterialSnapshotRecord[];
   messages: ChatMessageRecord[];
+  /** Request started in this browser. Imported chats use null; older local rows lack this field. */
+  localRequestId?: string | null;
   pendingQuote: QuoteRef | null;
   draft: string;
   updatedAt: number;
@@ -382,6 +384,7 @@ export function sameChatMaterial(a: MaterialSnapshotRecord, b: MaterialSnapshotR
 export function refreshChatHistory(edit: ChatRecordView, committed: ChatRecord): void {
   const material = edit.snapshots.find(s => s.version === edit.activeSnapshotVersion);
   edit.messages = committed.messages;
+  edit.localRequestId = committed.localRequestId;
   edit.snapshots = [...committed.snapshots];
   if (material) {
     let snapshot = edit.snapshots.find(s => sameChatMaterial(s, material));

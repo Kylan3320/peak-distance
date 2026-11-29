@@ -34,7 +34,7 @@ import {
 import type { EntryView, SaveResult } from '@/shared/messages';
 import { effectiveEntryLanguage, normalizeLangTag, normalizeExpressionInLanguage, entryKeyOf, parseEntryKey, LANG_UNDETERMINED } from '@/shared/languages';
 import { planLegacyLanguage } from '@/shared/vocab';
-import { vaultRecordJson, type VaultIdentity, type VaultPendingWrite, type VaultStatus, type VaultPreferenceRecord } from '@/shared/vault';
+import { chatToVaultRecord, vaultRecordJson, type VaultChatRecord, type VaultIdentity, type VaultPendingWrite, type VaultStatus, type VaultPreferenceRecord } from '@/shared/vault';
 import { entryViewToVaultRecord, sentenceToVaultRecord, vaultRecordToEntry } from './vault/records';
 import { contextIdentity, mergeVocabRecord } from './vault/format';
 import type { VaultVocabRecord } from '@/shared/vault';
@@ -487,6 +487,17 @@ export async function removeForm(key: string, form: string, owner?: string | nul
 
 // ---- 独立问答会话（conversations store） ---------------------------------------------------
 
+async function localStreamingReplies(tx: IDBTransaction, chat: ChatRecord): Promise<ChatMessageRecord[]> {
+  const replies = chat.messages.filter(m => m.role === 'assistant' && m.state === 'streaming');
+  if (!replies.length || chat.localRequestId === null) return [];
+  if (chat.localRequestId !== undefined) return replies.filter(m => m.requestId === chat.localRequestId);
+  // Older rows have no owner. A streaming request already in the shared base could be remote.
+  const vaultId = await dataVaultId(tx);
+  const raw = vaultId && await px(tx.objectStore(VAULT).get(`base:${vaultId}:chat:${chat.id}`)) as string | undefined;
+  const base: VaultChatRecord | null = raw ? JSON.parse(raw) : null;
+  return replies.filter(m => !base?.messages.some(shared => shared.id === m.id && shared.requestId === m.requestId));
+}
+
 export async function getChat(
   chatId: string,
   isLive?: (requestId: string) => boolean,
@@ -502,20 +513,16 @@ export async function getChat(
       await txDone(tx);
       return null;
     }
-    // SW / 连接中断后遗留的 streaming 态恢复为“已中断”；但正在生成的请求
-    //（background activeChats 里登记的 requestId）必须保持 streaming，
-    // 否则发送回执触发的读路径会把刚落库的活占位误杀成“已中断”。
     let dirty = false;
-    for (const m of record.messages) {
-      if (m.role === 'assistant' && m.state === 'streaming') {
-        const live = m.requestId && isLive ? isLive(m.requestId) : false;
-        if (!live) {
-          m.state = 'interrupted';
-          dirty = true;
-        }
+    const localReplies = await localStreamingReplies(tx, record);
+    for (const reply of localReplies) {
+      if (!reply.requestId || !isLive?.(reply.requestId)) {
+        reply.state = 'interrupted';
+        dirty = true;
       }
     }
     if (dirty) {
+      record.localRequestId = localReplies.find(reply => reply.state === 'streaming')?.requestId ?? null;
       record.updatedAt = Date.now();
       store.put(record);
       await queueCurrentRecord(tx, 'chat', record.id);
@@ -618,6 +625,7 @@ export async function appendChatTurn(input: {
     record.draft = '';
     record.pendingQuote = null;
     record.messages.push(userMsg, assistantMsg);
+    record.localRequestId = input.requestId;
     pruneChatSnapshots(record);
     record.updatedAt = now;
     store.put(record);
@@ -656,13 +664,14 @@ export async function saveAssistantProgress(input: {
     }
     const isTerminal =
       input.state && input.state !== 'streaming' ? true : false;
-    if (msg.state !== 'streaming') {
+    if (msg.state !== 'streaming' || record.localRequestId !== undefined && record.localRequestId !== input.requestId) {
       await txDone(tx);
       return false; // 该尝试已停止 / 结束：旧增量不写回
     }
     if (input.text !== undefined) msg.text = input.text;
     if (isTerminal && input.state) {
       msg.state = input.state;
+      record.localRequestId = null;
       if (input.errorKind) msg.errorKind = input.errorKind;
     }
     record.updatedAt = Date.now();
@@ -702,6 +711,7 @@ export async function resetChatTurn(
       record.messages.push(msg);
     }
     msg.requestId = requestId;
+    record.localRequestId = requestId;
     msg.state = 'streaming';
     msg.text = '';
     msg.errorKind = undefined;
@@ -746,7 +756,7 @@ export async function clearChat(chatId: string, enqueueDeletion = true, expected
     const store = tx.objectStore(CHATS);
     const record = await px(store.get(chatId)) as ChatRecord | undefined;
     if (!record) { await txDone(tx); return false; }
-    if (!enqueueDeletion && (record.messages.some(m => m.state === 'streaming') || await pendingVaultRecord(tx, 'chat', chatId) || expected && vaultRecordJson(record) !== vaultRecordJson(expected))) {
+    if (!enqueueDeletion && ((await localStreamingReplies(tx, record)).length || await pendingVaultRecord(tx, 'chat', chatId) || expected && vaultRecordJson(record) !== vaultRecordJson(expected))) {
       await txDone(tx);
       return false;
     }
@@ -1091,8 +1101,8 @@ async function queueCurrentRecord(tx: IDBTransaction, kind: 'vocab' | 'sentence'
     const sentence = await px(tx.objectStore('sentences').get(recordId)) as SavedSentence;
     await putQueuedRecord(tx, kind, recordId, sentenceToVaultRecord(sentence));
   } else {
-    const { draft: _draft, pendingQuote: _quote, ...record } = await px(tx.objectStore(CHATS).get(recordId)) as ChatRecord;
-    await putQueuedRecord(tx, kind, recordId, record);
+    const chat = await px(tx.objectStore(CHATS).get(recordId)) as ChatRecord;
+    await putQueuedRecord(tx, kind, recordId, chatToVaultRecord(chat));
   }
 }
 
@@ -1117,8 +1127,7 @@ async function vaultWriteStillCurrent(tx: IDBTransaction, write: VaultPendingWri
     const record = await px(tx.objectStore(CHATS).get(write.recordId)) as ChatRecord | undefined;
     if (write.payload === null) return !record;
     if (!record) return false;
-    const { draft: _draft, pendingQuote: _quote, ...current } = record;
-    return vaultRecordJson(current) === vaultRecordJson(write.payload);
+    return vaultRecordJson(chatToVaultRecord(record)) === vaultRecordJson(write.payload);
   }
   return true;
 }
@@ -1411,8 +1420,7 @@ export async function getVaultRaw<T>(key: string): Promise<T | null> {
 }
 
 
-/** 学习库读回的会话落库：本地不存在则插入；文件较新且本地无进行中生成时替换。
- *  streaming 本地记录不被动（另一浏览器不接管，spec 4.5）。 */
+/** 读回共享历史时保留本机正在生成的回答及未发布的修改。 */
 export async function upsertChatRecordFromVault(record: ChatRecord): Promise<'inserted' | 'replaced' | 'kept-local'> {
   return withDb(async db => {
     const tx = db.transaction([CHATS, VAULT, VAULT_QUEUE], 'readwrite');
@@ -1420,14 +1428,17 @@ export async function upsertChatRecordFromVault(record: ChatRecord): Promise<'in
     const local = (await px(store.get(record.id))) as ChatRecord | undefined;
     if (await pendingVaultRecord(tx, 'chat', record.id)) { await txDone(tx); return 'kept-local'; }
     if (!local) {
-      store.put(record);
+      store.put({ ...record, localRequestId: null });
       await txDone(tx);
       return 'inserted';
     }
-    const liveLocal = local.messages.some(m => m.role === 'assistant' && m.state === 'streaming');
+    if ((await localStreamingReplies(tx, local)).length) { await txDone(tx); return 'kept-local'; }
     const missingMaterial = local.messages.some(m => m.snapshotVersion && !local.snapshots.some(s => s.version === m.snapshotVersion));
-    if (!liveLocal && (record.updatedAt > local.updatedAt || record.updatedAt === local.updatedAt && missingMaterial)) {
-      store.put({ ...record, draft: local.draft, pendingQuote: local.pendingQuote });
+    const finished = record.updatedAt === local.updatedAt && local.messages.some(old =>
+      old.state === 'streaming' && record.messages.some(m =>
+        m.id === old.id && m.requestId === old.requestId && m.state && m.state !== 'streaming'));
+    if (record.updatedAt > local.updatedAt || finished || record.updatedAt === local.updatedAt && missingMaterial) {
+      store.put({ ...record, localRequestId: null, draft: local.draft, pendingQuote: local.pendingQuote });
       await txDone(tx);
       return 'replaced';
     }
