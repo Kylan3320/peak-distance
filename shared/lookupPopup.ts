@@ -175,20 +175,20 @@ export function createLookupPopup(opts: {
         * { box-sizing:border-box; }
         ::selection { background:var(--pd-selected); color:var(--pd-ink); }
         .card {
-          position: fixed; top: 64px; right: 16px; width: min(358px, calc(100vw - 32px));
+          position: fixed; top: 64px; right: 16px; width: min(368px, calc(100vw - 32px));
           max-height: min(70vh, 560px); overflow: auto;
           background-color:var(--pd-paper);background-image:var(--pd-texture);background-position:center;background-size:620px; color: var(--pd-ink); border-radius: 12px;
           box-shadow: var(--pd-shadow);
-          font: 14px/1.6 system-ui, "Segoe UI", "Microsoft YaHei", sans-serif;
-          border:1px solid var(--pd-line); padding: 14px 18px 5px; box-sizing: border-box;
+          font: var(--pd-text-body)/1.6 var(--pd-font-ui);
+          padding: 16px 20px 8px; box-sizing: border-box;
           pointer-events: auto; scrollbar-width:thin; scrollbar-color:var(--pd-line) transparent;
         }
         button,input,select { font:inherit; color:inherit; }
         button:focus-visible, select:focus-visible, a:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--pd-blue); outline-offset: 2px; }
 
-        .tip {position:fixed;width:8px;height:8px;pointer-events:none;background:var(--pd-paper);border:solid var(--pd-line);border-width:0 1px 1px 0}
+        .tip {position:fixed;width:8px;height:8px;pointer-events:none;background:var(--pd-paper)}
         .card.dragging { user-select: none; }
-        .expr { font:400 28px/1.25 var(--pd-font-reading); min-width:0; margin:0; word-break: break-word;
+        .expr { font:400 22px/1.35 var(--pd-font-reading); min-width:0; margin:0; word-break: break-word;
                 cursor: grab; touch-action: none; }
         .ctx { color: var(--pd-muted); font-size: 13px; margin: 4px 0 8px;
                display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
@@ -198,7 +198,7 @@ export function createLookupPopup(opts: {
         .def-label { font-size: 12px; color: var(--pd-muted); margin: 0 0 8px; }
         .def-text { margin: 0; white-space: pre-wrap; word-break: break-word; }
         [hidden] {display:none!important}
-        .lookup-heading,.lookup-nav {display:flex;align-items:center;gap:6px}
+        .lookup-heading,.lookup-nav {display:flex;align-items:center;gap:4px}
         .lookup-nav:not(:empty) {margin-bottom:8px}
         .lookup-nav .close,#blc-details {margin-inline-start:auto}
         #blc-details,.sense-choice {display:flex;align-items:center;gap:4px;border:0;background:transparent;cursor:pointer}
@@ -207,13 +207,12 @@ export function createLookupPopup(opts: {
         #blc-details:hover,.sense-choice:hover {background:var(--pd-hover);border-radius:5px}
         .lookup-media:empty {display:none}
         .lookup-media iframe {display:block;width:34px;height:34px;border:0}
-        .gloss,.sense-choice {font-size:15px;overflow-wrap:anywhere}
-        .pos {font:italic 15px var(--pd-font-reading);margin-inline-end:7px;color:var(--pd-muted)}
+        .gloss,.sense-choice {font:inherit;overflow-wrap:anywhere}
+        .pos {font-size:var(--pd-text-meta);margin-inline-end:8px;color:var(--pd-muted)}
         .sense-choice {width:100%;text-align:start;min-height:34px;padding:3px 2px}
         .sense-choice svg {margin-inline-start:auto;flex:none;color:var(--pd-blue)}
         .example {font:16px/1.55 var(--pd-font-reading);margin:2px 0}
         .examples {margin:0 0 8px 12px}
-        .actions .ui-action-wrap {margin-inline-start:auto}
         #blc-more-menu .usage svg {visibility:visible}
         #blc-more-menu .usage svg:last-child:not(:first-child) {margin-inline-start:auto}
         .link-btn {cursor:pointer;color:var(--pd-blue);font:13px/1.5 system-ui;border:0;background:transparent;border-radius:6px;padding:6px 8px;min-height:32px}
@@ -234,8 +233,8 @@ export function createLookupPopup(opts: {
         #blc-explanation {margin-top:10px;padding:9px 12px 10px;border-radius:6px;background:var(--pd-nav);font-size:13px}
         #blc-explanation[hidden] {display:none}
         #blc-explanation .def-label {margin:0 0 4px}
-        .actions {border-top:1px solid var(--pd-line);padding-top:4px;margin-top:6px}
-        .actions .close:only-child {margin-inline-start:auto}
+        .actions {border-top:1px solid var(--pd-line);padding-top:6px;margin-top:12px}
+        .actions .close {margin-inline-start:auto}
         button.act {box-sizing:border-box;cursor:pointer;padding:7px 8px;border:1px solid transparent;min-height:36px;border-radius:7px;font:13px/1.5 system-ui}
         button:disabled {opacity:.6;cursor:default}
         ${readingIconStyles}

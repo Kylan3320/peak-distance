@@ -1,6 +1,7 @@
 import { initDisplayLanguage, localize, message, onDisplayLanguageChange, setLocalizedAttribute, setText } from '@/shared/i18n';
 import { isDictionaryAudioUrl } from '@/shared/dictionaryAudio';
 import { uiIcon } from '@/shared/uiControls';
+import { onAppearanceChange } from '@/shared/appearance';
 import './style.css';
 
 const audio = document.querySelector('audio')!;
@@ -34,6 +35,7 @@ for (const event of ['playing','pause','ended','error']) audio.addEventListener(
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape') { event.preventDefault(); parent.postMessage({type:'pd-audio-close'}, '*'); }
 });
+onAppearanceChange(theme => { document.documentElement.dataset.pdTheme = theme; });
 update();
 onDisplayLanguageChange(() => localize(document));
 void initDisplayLanguage();

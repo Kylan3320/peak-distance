@@ -11,7 +11,7 @@ const wav=Buffer.alloc(44+8000*2*5);wav.write('RIFF');wav.writeUInt32LE(wav.leng
 for(const [name,executablePath] of Object.entries({chrome:'C:/Program Files/Google/Chrome/Application/chrome.exe',edge:'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'})){
  const profile=await mkdtemp(join(tmpdir(),'pd-audio-check-'));let context;
  try{
-  context=await chromium.launchPersistentContext(profile,{executablePath,headless:true,ignoreDefaultArgs:['--disable-extensions'],args:['--enable-unsafe-extension-debugging'],proxy:process.argv.includes('--live')?{server:'http://127.0.0.1:7890'}:undefined});
+  context=await chromium.launchPersistentContext(profile,{executablePath,headless:true,ignoreDefaultArgs:['--disable-extensions','--hide-scrollbars'],args:['--enable-unsafe-extension-debugging'],proxy:process.argv.includes('--live')?{server:'http://127.0.0.1:7890'}:undefined});
   context.setDefaultTimeout(12000);
   const cdp=await context.browser().newBrowserCDPSession();const {id}=await cdp.send('Extensions.loadUnpacked',{path:extensionPath});const base='chrome-extension://'+id;
   const worker=context.serviceWorkers().find(w=>w.url().startsWith(base))||await context.waitForEvent('serviceworker');
@@ -31,7 +31,10 @@ for(const [name,executablePath] of Object.entries({chrome:'C:/Program Files/Goog
    return {ok:true};
   }});window.openWord=(word,anchor)=>lookup.open({anchor,snapshot:{source:'web',expression:word,sentence:'Say it explicitly.',url:location.href,title:'Audio check',lang:'en'}});openWord('explicitly');});
   async function disposes(frame,action){const done=page.waitForEvent('framedetached',{predicate:f=>f===frame,timeout:12000});await action();await done;assert.equal(frame.isDetached(),true);}
-  async function fitsPlayer(frame){const height=await frame.evaluate(()=>Math.ceil(document.body.getBoundingClientRect().height));await page.waitForFunction(height=>document.getElementById('blc-lookup-popup').shadowRoot.querySelector('iframe').getBoundingClientRect().height===height,height);return height;}
+  async function fitsPlayer(frame){
+    const geometry=await frame.evaluate(()=>{const doc=document.documentElement,button=document.querySelector('button').getBoundingClientRect();return [doc.clientWidth,doc.clientHeight,doc.scrollWidth,doc.scrollHeight,button.width,button.height];});
+    assert.deepEqual(geometry,[34,34,34,34,34,34],'The speaker must fill its frame without native scrollbars');
+    const height=await frame.evaluate(()=>Math.ceil(document.body.getBoundingClientRect().height));await page.waitForFunction(height=>document.getElementById('blc-lookup-popup').shadowRoot.querySelector('iframe').getBoundingClientRect().height===height,height);return height;}
   const card=page.locator('#blc-lookup-popup .card');const iframe=card.locator('.lookup-media iframe');
   await iframe.waitFor();let frame=await (await iframe.elementHandle()).contentFrame();await frame.waitForLoadState('load');await frame.locator('button').waitFor();
   assert.equal(await fitsPlayer(frame),34);await page.setViewportSize({width:420,height:850});await fitsPlayer(frame);await card.screenshot({path:join(tmpdir(),'pd-audio-'+name+'-compact.png')});

@@ -1,7 +1,10 @@
-body { margin:0; color:#59635d; }
-button { display:grid; place-items:center; width:34px; height:34px; padding:0; cursor:pointer; background:transparent; color:inherit; border:0; border-radius:6px; }
-button:hover { background:#68736316; }
-button:focus-visible { outline:2px solid #296b63; outline-offset:-2px; }
-button[aria-pressed=true] { color:#296b63; }
-button svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
-.sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+@import '../../shared/tokens.css';
+
+html, body { width:100%; height:100%; margin:0; overflow:clip; background:transparent; }
+body { color:var(--pd-muted); }
+button { display:grid; place-items:center; width:100%; height:100%; padding:0; cursor:pointer; background:transparent; color:inherit; border:0; border-radius:6px; }
+button:hover { background:var(--pd-hover); }
+button:focus-visible { outline:2px solid var(--pd-blue); outline-offset:-2px; }
+button[aria-pressed=true] { color:var(--pd-blue); }
+button svg { width:var(--pd-icon-size); height:var(--pd-icon-size); fill:none; stroke:currentColor; stroke-width:var(--pd-icon-stroke); stroke-linecap:round; stroke-linejoin:round; }
+.sr { position:absolute; inset:0 auto auto 0; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
