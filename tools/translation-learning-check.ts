@@ -14,9 +14,9 @@ let now=1_000_000, delayed:Promise<void>|undefined, storageFailure=false;
 const warnings:unknown[]=[];
 const storage=(values:Record<string,any>)=>({get:async(keys:string|string[])=>Object.fromEntries((Array.isArray(keys)?keys:[keys]).map(k=>[k,structuredClone(values[k])])),set:async(value:Record<string,unknown>)=>{await delayed;if(storageFailure)throw Error('Controlled quota error');Object.assign(values,structuredClone(value));}});
 const urls:URL[]=[];
-let fetchImpl = async (url:URL)=>new Response(JSON.stringify([[['有效译文']],null,'en']));
+let fetchImpl = async ()=>new Response(JSON.stringify([[['有效译文']],null,'en']));
 function fresh() {
-  const context=vm.createContext({browser:{storage:{local:storage(local),session:storage(session)}},console:{warn:(...args:unknown[])=>warnings.push(args)},Buffer,TextEncoder,AbortController,AbortSignal,DOMException,URL,URLSearchParams,Response,Intl,setTimeout,clearTimeout,Date:class extends Date { static override now(){return now;} },fetch:async(url:URL)=>{urls.push(new URL(url));return fetchImpl(new URL(url));}});
+  const context=vm.createContext({browser:{storage:{local:storage(local),session:storage(session)}},console:{warn:(...args:unknown[])=>warnings.push(args)},Buffer,TextEncoder,AbortController,AbortSignal,DOMException,URL,URLSearchParams,Response,Intl,setTimeout,clearTimeout,Date:class extends Date { static override now(){return now;} },fetch:async(url:URL)=>{urls.push(new URL(url));return fetchImpl();}});
   vm.runInContext(bundle,context);return context.Api;
 }
 let api=fresh();

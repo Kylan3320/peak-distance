@@ -10,7 +10,7 @@
 // 只做视觉标记，不挂任何页面事件；选区、复制、链接行为不受影响。
 
 import { onAppearanceChange } from './appearance';
-import { normalizeExpressionInLanguage, parseEntryKey, primaryOfLang } from '@/shared/languages';
+import { inheritedLanguage, normalizeExpressionInLanguage, parseEntryKey, primaryOfLang } from '@/shared/languages';
 import { detectTextLanguage, segmentWords } from '@/shared/tokenize';
 import { visibleVocabStatus, type VocabIndexItem } from '@/shared/vocab';
 
@@ -116,9 +116,10 @@ export function buildMarkBuckets(items: VocabIndexItem[]): Map<string, MarkBucke
 export function scanMarkHits(
   raw: string,
   buckets: Map<string, MarkBucket>,
+  language?: string,
 ): { start: number; end: number; key: string }[] {
-  const lang = detectTextLanguage(raw);
-  if (!lang) return [];
+  const lang = language ? primaryOfLang(language) : detectTextLanguage(raw);
+  if (!lang || lang === 'und' || !language && lang === 'en') return [];
   const bucket = buckets.get(lang);
   if (!bucket) return [];
 
@@ -236,7 +237,7 @@ export function createMarker(opts: {
     }
 
     // 命中扫描是纯逻辑（scanMarkHits，离线回归覆盖）；这里只做 DOM 包装。
-    const hits = scanMarkHits(raw, buckets);
+    const hits = scanMarkHits(raw, buckets, inheritedLanguage(parent));
     if (!hits.length) return;
 
     const frag = document.createDocumentFragment();
@@ -295,8 +296,8 @@ export function createMarker(opts: {
     };
     step();
   }
-  function unwrapAll(): void {
-    const spans = Array.from(document.querySelectorAll(`span[${MARK_ATTR}]`));
+  function unwrapAll(root: ParentNode = document): void {
+    const spans = Array.from(root.querySelectorAll(`span[${MARK_ATTR}]`));
     const parents = new Set<Node>();
     for (const span of spans) {
       const parent = span.parentNode;
@@ -305,7 +306,7 @@ export function createMarker(opts: {
       parents.add(parent);
     }
     for (const p of parents) p.normalize();
-    markCount = 0;
+    markCount = Math.max(0, markCount - spans.length);
   }
 
   // ---- 索引与模式 --------------------------------------------------------------
@@ -343,6 +344,10 @@ export function createMarker(opts: {
             if (!el || el.closest(`[${MARK_ATTR}]`)) continue; // 我们自己的包装
             pending.add(el);
           }
+        } else if (r.type === 'attributes') {
+          const root = r.target === document.documentElement ? document.body : r.target as Element;
+          unwrapAll(root);
+          pending.add(root);
         } else if (r.type === 'characterData') {
           const t = r.target.parentElement;
           if (t && !t.closest(`[${MARK_ATTR}]`)) pending.add(t);
@@ -350,7 +355,8 @@ export function createMarker(opts: {
       }
       if (pending.size) schedulePending();
     });
-    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributeFilter:['lang'] });
+    observer.observe(document.documentElement, { attributeFilter:['lang'] });
   }
 
   async function reloadAndMark(fullRemark: boolean, attempt = 0): Promise<void> {

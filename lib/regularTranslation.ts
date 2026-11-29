@@ -88,7 +88,6 @@ export interface TranslationLangs {
 export function googleLanguageCode(tag: string): string {
   const primary = tag.trim().toLowerCase().split('-')[0]!;
   if (primary === 'zh') return /^zh-hant/i.test(tag) ? 'zh-TW' : 'zh-CN';
-  if (primary === 'iw') return 'iw'; // 端点沿用旧希伯来语代码
   return primary;
 }
 

@@ -559,44 +559,19 @@ export interface SSEFeedResult {
 
 /** 喂入一个网络分块：处理半行、多事件合包、\r\n。 */
 export function feedSSE(buffer: string, chunk: string): SSEFeedResult {
-  const data = buffer + chunk;
   const events: string[] = [];
-  let done = false;
-  const lines = data.split('\n');
-  const rest = lines.pop() ?? ''; // 末尾可能是不完整行
-  for (const raw of lines) {
-    const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
-    if (!line.startsWith('data:')) continue;
-    const payload = line.slice(5).trim();
-    if (payload === '[DONE]') {
-      done = true;
-      continue;
-    }
+  // Some compatible gateways omit the blank line between JSON objects. Adjacent
+  // objects with no comma cannot be a continuation of the same JSON value.
+  const frames = (buffer + chunk).split(/\r?\n\r?\n|(?<=\})[ \t]*\r?\n(?=data:[ \t]*(?:\{|\[DONE\]))/);
+  const rest = frames.pop()!;
+  for (const frame of frames) {
+    const payload = frame.split(/\r?\n/).filter(line => line.startsWith('data:'))
+      .map(line => line.slice(5)).join('\n').trim();
+    if (payload === '[DONE]') return { events, done:true, rest:'' };
     if (payload) events.push(payload);
   }
-  return { events, done, rest };
-}
-
-/** 解析一条 data 载荷：只取最终回答增量 content；reasoning_content 不当答案。 */
-export function parseStreamEvent(
-  payload: string,
-): { content: string | null; finishReason: string | null; reasoning: boolean } {
-  try {
-    const j = JSON.parse(payload);
-    const choice = j?.choices?.[0];
-    const delta = choice?.delta ?? choice?.message;
-    const content = typeof delta?.content === 'string' ? delta.content : null;
-    const reasoning =
-      typeof delta?.reasoning_content === 'string' && !!delta.reasoning_content.trim();
-    const finish = choice?.finish_reason;
-    return {
-      content,
-      finishReason: typeof finish === 'string' ? finish : null,
-      reasoning,
-    };
-  } catch {
-    return { content: null, finishReason: null, reasoning: false };
-  }
+  if (/^data:[ \t]*\[DONE\][ \t]*\r?\n$/.test(rest)) return {events, done:true, rest:''};
+  return { events, done:false, rest };
 }
 
 /** 只携带普通问答和当前快照的已完成轮次；移除材料不会泄漏旧材料答案。 */

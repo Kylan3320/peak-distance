@@ -3,9 +3,9 @@ import { SUBTITLE_FALLBACK_NOTICE, SUBTITLE_READER_PORT, type SubtitleReaderDema
 import { t as tr, localize, onDisplayLanguageChange, setDisplayLanguage , message, setText, setLocalizedAttribute, type UiText } from '@/shared/i18n';
 import { initFloatingPanel } from '@/shared/floatingPanel';
 import { createTranslationPopup } from '@/shared/translationPopup';
-import { shadowSelection, classifyRangeIn, clampRangeToElement } from '@/shared/selection';
+import { shadowSelection, classifyRangeIn, clampRangeToElement, subtitleSelection } from '@/shared/selection';
 import { applyAppearance, initAppearance } from '@/shared/appearance';
-import { brandTokens, brandControls, sharedControls, CHAT_ADD_ICON } from '@/shared/brand';
+import { brandTokens, CHAT_ADD_ICON } from '@/shared/brand';
 import selectionActionStyles from '@/shared/selectionActions.css?inline';
 import { iconButton, uiIcon } from '@/shared/uiControls';
 import { detectTextLanguage } from '@/shared/tokenize';
@@ -50,7 +50,6 @@ import { subtitleIssue, subtitleIssueLabel, type SubtitleIssue } from '@/shared/
 import { subtitleFontSize } from '@/shared/youtubeWorkspace';
 import { createLookupPopup } from '@/shared/lookupPopup';
 import {
-  videoContextUrl,
   type VocabIndexItem,
   type VideoSnapshot,
 } from '@/shared/vocab';
@@ -790,33 +789,21 @@ export default defineContentScript({
       return cls && { ...bounds, raw, kind:cls.kind, hasWord:cls.hasWord, expression:cls.expression };
     }
 
-    function subtitleCandidate(info: SubtitleSelectionInfo): SelectionCandidate | null {
+    function selectedSubtitles(info: SubtitleSelectionInfo) {
       const source = buildVideoSource();
       const cue = cues[info.cueIndex];
-      if (!source?.video || !cue) return null;
-      if (info.kind === 'cross-cue') {
-        const last = cues[info.lastIndex]!;
-        return {at:Date.now(), pageUrl:location.href, text:info.raw, kind:info.kind, expression:null, source,
-          crossFromMs:cue.start, crossToMs:last.start+last.dur, crossCount:info.lastIndex-info.cueIndex+1};
-      }
-      return {
-        at: Date.now(),
-        pageUrl: location.href,
-        text: info.raw,
-        kind: info.kind,
-        expression: info.kind === 'sentence' ? null : info.expression,
-        lang: lastTrackLang || undefined,
-        source,
-        cue: { index: info.cueIndex, text: cue.text, startMs: cue.start, endMs: cue.start + cue.dur },
-      };
+      const last = cues[info.lastIndex];
+      if (!source?.video || !cue || !last) return null;
+      return subtitleSelection(source, location.href, info,
+        {index:info.cueIndex, text:cue.text, startMs:cue.start, endMs:cue.start + cue.dur},
+        last.start + last.dur, info.lastIndex - info.cueIndex + 1);
     }
 
     /** 直接附加到当前聊天并打开面板；不先查词、不自动发送。 */
-    async function attachSubtitleSelection(info: SubtitleSelectionInfo,anchor:DOMRect): Promise<void> {
-      const source = buildVideoSource();
-      const candidate = subtitleCandidate(info);
-      const built = candidate ? materialFromCandidate(candidate) : null;
-      if (!source || !candidate || !built) { playerToast(message('字幕尚未就绪，稍后再试')); return; }
+    async function attachSubtitleSelection(candidate: SelectionCandidate,anchor:DOMRect): Promise<void> {
+      const source = candidate.source;
+      const built = materialFromCandidate(candidate);
+      if (!built) { playerToast(message('字幕尚未就绪，稍后再试')); return; }
       const r = await send<{ ok: boolean; panelOpened?: boolean }>({
         type: 'chatEnsure', source, material: built.material, quote: built.quote, openPanel: true,
       });
@@ -833,6 +820,9 @@ export default defineContentScript({
 
     function showSelectionActions(info: SubtitleSelectionInfo) {
       if (sameSubtitleSelection(dismissedSelection, info)) return;
+      const selected = selectedSubtitles(info);
+      if (!selected) return;
+      const {candidate, snapshot} = selected;
       closeSelectionActions?.();
       dismissedSelection = null;
       const host=document.createElement('div');host.id='pd-phrase-actions';
@@ -850,16 +840,12 @@ export default defineContentScript({
       host.style.top=Math.max(8,below+box.height<=innerHeight-8?below:(info.rect?.top??innerHeight)-box.height-6)+'px';
       const rect = info.rect ?? undefined;
       root.querySelector('#lookup')!.addEventListener('click',()=>{closeSelectionActions?.();openLookup(info.expression ?? info.raw, info.cueIndex, undefined, false, info.range);});
-      const selectedCue = cues[info.cueIndex];
-      const translationSnapshot = {text:info.raw,url:videoContextUrl(currentVideoId,selectedCue?.start??0),title:document.title,source:buildVideoSource()??undefined,sourceLang:lastTrackLang||undefined,languageEvidence:'track' as const,
-        position:{videoId:currentVideoId,trackId:lastTrackId,trackKind:lastTrack==='asr'?'asr' as const:'manual' as const,trackLang:lastTrackLang||'und',startMs:selectedCue?.start??0,endMs:(selectedCue?.start??0)+(selectedCue?.dur??0)}};
-      root.querySelector('#translate')!.addEventListener('click',()=>{closeSelectionActions?.();popup.close();translationPopup.open(translationSnapshot,rect);});
+      root.querySelector('#translate')!.addEventListener('click',()=>{closeSelectionActions?.();popup.close();translationPopup.open(snapshot,rect);});
       const chatButton=root.querySelector<HTMLButtonElement>('#chat')!;
-      chatButton.onclick=()=>{const anchor=chatButton.getBoundingClientRect();closeSelectionActions?.();popup.close();void attachSubtitleSelection(info,anchor);};
+      chatButton.onclick=()=>{const anchor=chatButton.getBoundingClientRect();closeSelectionActions?.();popup.close();void attachSubtitleSelection(candidate,anchor);};
       host.addEventListener('mousedown',e=>e.preventDefault());
       // 选区形成即固定候选（面板进入/字幕重绘不清空）
-      const candidate = subtitleCandidate(info);
-      if (candidate) void send({ type: 'selectionCandidateSet', candidate });
+      void send({ type: 'selectionCandidateSet', candidate });
       const outside = (e: Event) => { if (!e.composedPath().includes(host)) closeSelectionActions?.(); };
       const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') closeSelectionActions?.(); };
       const checkSelection = () => {

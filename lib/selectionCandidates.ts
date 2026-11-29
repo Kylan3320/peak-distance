@@ -37,7 +37,10 @@ export function parseSelectionCandidate(v: unknown): SelectionCandidate | null {
   if (cue && typeof cue.index === 'number' && typeof cue.text === 'string' && typeof cue.startMs === 'number' && typeof cue.endMs === 'number') {
     out.cue = { index: cue.index, text: cue.text.slice(0, 2000), startMs: cue.startMs, endMs: cue.endMs };
   }
-  if (typeof s.crossFromMs === 'number' && s.crossFromMs >= 0) out.crossFromMs = Math.round(s.crossFromMs);
+  if (typeof s.crossFromMs === 'number' && Number.isFinite(s.crossFromMs) && s.crossFromMs >= 0) {
+    out.crossFromMs = Math.round(s.crossFromMs);
+    if (typeof s.crossToMs === 'number' && Number.isFinite(s.crossToMs) && s.crossToMs >= s.crossFromMs) out.crossToMs = Math.round(s.crossToMs);
+  }
   if (typeof s.crossCount === 'number' && s.crossCount > 0) out.crossCount = Math.min(Math.round(s.crossCount), 1000);
   return out;
 }

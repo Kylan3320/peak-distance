@@ -1,7 +1,7 @@
 import { brandTokens } from './brand';
 import { uiIcon } from './uiControls';
 import { applyAppearance } from './appearance';
-import { t as tr, localize, onDisplayLanguageChange , message, setText, setLocalizedAttribute, type UiText } from './i18n';
+import { t as tr, localize, onDisplayLanguageChange , message, setText } from './i18n';
 // 页面外壳只负责定位，设置与工作区运行在扩展源 iframe 内。
 import type { PanelFrameState } from './panel';
 export function initFloatingPanel() {
@@ -70,7 +70,7 @@ export function initFloatingPanel() {
     host.style.top = `${Math.max(12,Math.min(y,safeBottom-host.offsetHeight))}px`;
     document.dispatchEvent(new Event('pd-panel-layout'));
   };
-  const show = async (view?:string) => {
+  const show = async () => {
     if(!host) {
       host = document.createElement('aside'); host.id = 'pd-floating-panel';
       applyAppearance(host);
@@ -117,7 +117,7 @@ export function initFloatingPanel() {
     if(msg.type==='pd-panel-ready'){void probe('probe').then(ok=>reply({ok}));return true;}
     if(msg.type==='pd-panel-status') {reply({ok:true,fullscreen:!!document.fullscreenElement,open:!!host&&!host.hidden});return;}
     if(msg.type==='pd-panel-hide') {hide();reply({ok:true});return;}
-    if(msg.type==='pd-panel-show') {void show(msg.view).then(reply);return true;}
+    if(msg.type==='pd-panel-show') {void show().then(reply);return true;}
   });
   document.addEventListener('fullscreenchange',()=>{
     notify({type:'panelFullscreen',fullscreen:!!document.fullscreenElement});

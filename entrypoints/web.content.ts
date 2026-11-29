@@ -1,7 +1,7 @@
 import { initAppearance } from '@/shared/appearance';
 import { mountPageReading } from '@/shared/pageReading';
 import { readingText } from '@/shared/selection';
-import { t as tr, localize, onDisplayLanguageChange, initDisplayLanguage , message, setText, setLocalizedAttribute, type UiText } from '@/shared/i18n';
+import { t as tr, initDisplayLanguage , message, setText, type UiText } from '@/shared/i18n';
 // 通用网页 / X 选词 content script（M1 + M3 标记 + M5 问答入口）。
 // 跳过 YouTube（M2 脚本负责字幕与页面正文）、输入框 / contenteditable /
 // iframe（默认仅顶层文档）/ PDF。行为：

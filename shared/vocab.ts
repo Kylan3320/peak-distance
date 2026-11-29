@@ -456,7 +456,7 @@ export function planForms(
   selfKey: string,
   existingForms: string[],
   incoming: string[],
-  occupied: { isEntryKey: (k: string) => boolean; ownerOf: (f: string) => string | undefined },
+  occupied: ReadonlySet<string>,
   lang?: LanguageTag,
 ): string[] {
   const merged = [...existingForms];
@@ -464,9 +464,7 @@ export function planForms(
     const f = lang ? normalizeExpressionInLanguage(raw, lang) : normalizeExpression(raw);
     if (!f || f === selfKey) continue;
     if (merged.includes(f)) continue;
-    if (occupied.isEntryKey(f)) continue; // 它自己是独立词条
-    const owner = occupied.ownerOf(f);
-    if (owner && owner !== selfKey) continue; // 冲突：保留独立表达
+    if (occupied.has(f)) continue;
     merged.push(f);
   }
   return merged;

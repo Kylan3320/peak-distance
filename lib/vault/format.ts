@@ -20,7 +20,7 @@ import { encodeProse, decodeProse } from './prose';
 //   不承诺恢复，由本机记录承载。
 // - note 与本机笔记同源；文件中的笔记小节用于外部编辑与三方合并。
 
-import { DEFAULT_COMPREHENSION_LANG, isLanguageTag, type LanguageTag } from '@/shared/languages';
+import { DEFAULT_COMPREHENSION_LANG, isLanguageTag } from '@/shared/languages';
 import {
   collapseWhitespace,
   sentenceId,

@@ -11,11 +11,35 @@ const context=await chromium.launchPersistentContext(profile,{...(process.env.BL
 context.setDefaultTimeout(10000);
 async function until(test){const deadline=Date.now()+8000;while(!await test()){assert.ok(Date.now()<deadline,'Timed out waiting for expected translation state');await new Promise(done=>setTimeout(done,25));}}
 const errors=[];context.on('page',p=>p.on('pageerror',e=>errors.push(e.message)));
-try {
+async function check() {
  const worker=context.serviceWorkers()[0]??await context.waitForEvent('serviceworker');
  const base=`chrome-extension://${new URL(worker.url()).host}`;
  const control=await context.newPage();await control.goto(`${base}/options.html`);
  const send=message=>control.evaluate(message=>chrome.runtime.sendMessage(message),message);
+ if (process.argv.includes('--request-scope-only')) {
+   const other=await context.newPage();
+   await other.goto(`${base}/options.html`);
+   const sendOther=message=>other.evaluate(m=>chrome.runtime.sendMessage(m),message);
+   await worker.evaluate(async()=>{
+     await chrome.storage.local.set({deepseekApiKey:'disposable-test-key'});
+     globalThis.scopeCalls=0;
+     globalThis.fetch=async()=>Response.json({choices:[{message:{content:'译文 '+(++scopeCalls)},finish_reason:'stop'}]});
+   });
+   const snapshot={text:'Same excerpt',title:'Article',url:'https://example.com/scope'};
+   const query={type:'translateSelection',mode:'ai',text:snapshot.text,snapshot,sourceLang:'en',targetLang:'zh-Hans'};
+   const a=await send({...query,requestId:'a'});
+   const b=await sendOther({...query,requestId:'b'});
+   assert.ok(a.ok && b.ok); assert.equal(a.text,b.text);
+   assert.ok((await sendOther({...query,requestId:'b2',replaceRequestId:'b',fresh:true})).ok);
+   const save={type:'saveSelectionKnowledge',vaultId:null};
+   assert.equal((await sendOther({...save,requestId:'b'})).ok,false);
+   const original=await send({...save,requestId:'a'});
+   const refreshed=await sendOther({...save,requestId:'b2'});
+   assert.ok(original.ok && refreshed.ok); assert.equal(original.id,refreshed.id);
+   assert.equal(await worker.evaluate(()=>scopeCalls),2);
+   console.log('PASS independent tab saves and shared translation cache across a single-card retry');
+   return;
+ }
  await control.evaluate(()=>chrome.storage.local.set({displayLanguage:'zh-Hans',panelMode:'floating'}));
  await worker.evaluate(()=>{
   globalThis.originalFetch=fetch;
@@ -219,4 +243,5 @@ try {
  assert.equal(await lifecycle.locator('#pd-translation #to').inputValue(),'zh-Hans');
  console.log('PASS delayed settings A/B cannot mount or query A after B; card is mounted before settings; long text stays inside narrow viewport with footer accessible');
  assert.deepEqual(errors,[]);
-}catch(error){console.error('UI page errors',errors);throw error;}finally{await context.close();await rm(profile,{recursive:true,force:true});}
+}
+try {await check();}catch(error){console.error('UI page errors',errors);throw error;}finally{await context.close();await rm(profile,{recursive:true,force:true});}

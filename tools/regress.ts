@@ -3,6 +3,7 @@ import { cached } from '../lib/onlineCache';
 import './current-content-learning-check';
 import { lookupDictionarySource } from '../lib/onlineDictionary';
 import { translateSentences } from '../lib/aiClient';
+import { parseAiStreamEvent } from '../lib/aiTransport';
 import { defaultAiProfile } from '../shared/aiConfig';
 import { subtitleSentenceChecks } from './subtitle-sentence-check';
 import { cueWords } from '../shared/cues';
@@ -19,6 +20,8 @@ import { planLegacyLanguage } from '../shared/vocab';
 import { serializeChatRecord, parseChatDocument, serializeMaterialSnapshot, parseMaterialDocument, materialIdOf } from '../lib/vault/chatFormat';
 import type { ChatMessageRecord, MaterialSnapshotRecord } from '../shared/chat';
 import { materialFromCandidate, candidateMatchesPage, type SelectionCandidate } from '../shared/chat';
+import { subtitleSelection } from '../shared/selection';
+import { parseSelectionCandidate } from '../lib/selectionCandidates';
 import { buildMarkBuckets, scanMarkHits, type MarkBucket } from '../shared/marker';
 // 离线回归检查（node 运行，无需浏览器）：
 //   1. M0 时序 A/B：捕获归属、换视频重置、跨视频旧响应丢弃。
@@ -43,7 +46,6 @@ import {
   feedSSE,
   normalizeArticleUrl,
   parseAnswerCitations,
-  parseStreamEvent,
   pickDefaultSegment,
   sourceKeyOf,
   historyForTurn,
@@ -333,10 +335,7 @@ console.log('M3 词形：关联、独立与冲突');
   check('双拥有者词形不映射', !buildFormIndex(twoOwners).has('went'));
 
   // planForms 占用规则
-  const occupied = {
-    isEntryKey: (k: string) => ['constraint', 'went'].includes(k),
-    ownerOf: (f: string) => (f === 'constrains' ? 'other-entry' : undefined),
-  };
+  const occupied = new Set(['constraint', 'went', 'constrains']);
   const merged = planForms('constrain', ['constrained'], ['constrained', 'constraining', 'constraint', 'went', 'constrains', 'constrain'], occupied);
   check(
     'planForms：并入未占用词形，排除独立词条键/冲突/自身',
@@ -589,22 +588,21 @@ console.log('M5 问答：引用解析与 SSE 流');
   );
 
   // 半行 / 多事件合包 / \r\n / [DONE]
-  let fed = feedSSE('', 'data: {"choices":[{"delta":{"content":"你"}}]}\r\nda');
+  let fed = feedSSE('', 'data: {"choices":[{"delta":{"content":"你"}}]}\r\n\r\nda');
   check('完整事件 + 半行余留', fed.events.length === 1 && fed.rest === 'da' && !fed.done);
-  fed = feedSSE(fed.rest, 'ta: {"choices":[{"delta":{"content":"好"}}]}\n\ndata: [DONE]\n');
+  fed = feedSSE(fed.rest, 'ta: {"choices":[{"delta":{"content":"好"}}]}\n\ndata: [DONE]\n\n');
   check(
     '半行续上 + 多事件合包 + [DONE]',
     fed.events.length === 1 && fed.done && fed.rest === '',
     JSON.stringify(fed),
   );
-  const ev1 = parseStreamEvent('{"choices":[{"delta":{"content":"世界","reasoning_content":"思考"}}]}');
+  const ev1 = parseAiStreamEvent('openai','{"choices":[{"delta":{"content":"世界","reasoning_content":"思考"}}]}');
   check(
     'delta 只取 content，reasoning 不当答案',
-    ev1.content === '世界' && ev1.reasoning && ev1.finishReason === null,
+    ev1.content === '世界' && ev1.finishReason === null,
   );
-  const ev2 = parseStreamEvent('{"choices":[{"delta":{},"finish_reason":"stop"}]}');
+  const ev2 = parseAiStreamEvent('openai','{"choices":[{"delta":{},"finish_reason":"stop"}]}');
   check('finish_reason 解析', ev2.finishReason === 'stop' && ev2.content === null);
-  check('坏 JSON 安全返回', parseStreamEvent('not json').content === null);
   const empty = feedSSE('', 'event: ping\n: comment\n');
   check('注释行与非 data 行忽略', empty.events.length === 0);
 }
@@ -860,8 +858,9 @@ console.log('M11 分词与标记命中');
   const jaHits = scanMarkHits(jaRaw, buckets);
   check('日语词条命中且范围正确', jaHits.length === 1 && jaRaw.slice(jaHits[0]!.start, jaHits[0]!.end) === '学ぶ');
   check('法语词条不套用到拉丁默认桶', scanMarkHits('Le pain est bon', buckets).length === 0);
-  check('英语桶命中词条', scanMarkHits('The constrained design', buckets).length === 1);
-  const phHits = scanMarkHits('Take off now', buckets);
+  check('无局部语言的拉丁文字不套用英语词条', scanMarkHits('The constrained design', buckets).length === 0);
+  check('英语标注明确时命中词条', scanMarkHits('The constrained design', buckets, 'en-US').length === 1);
+  const phHits = scanMarkHits('Take off now', buckets, 'en');
   check('英语短语窗口命中', phHits.length === 1 && phHits[0]!.end - phHits[0]!.start === 'Take off'.length);
   check('中文词条命中', scanMarkHits('我们学习中文。', buckets).length === 1);
   check('无语言文本零标记', scanMarkHits('123', buckets).length === 0);
@@ -969,6 +968,11 @@ console.log('M11 聊天/材料序列化往返');
   const crossCand: SelectionCandidate = { ...base, pageUrl: ytSource.url, text: 'end of one cue start of next', kind: 'cross-cue', expression: null, source: ytSource, crossFromMs: 32000, crossCount: 2 };
   const crossBuilt = materialFromCandidate(crossCand);
   check('材料构建：跨字幕项带起始位置', !!crossBuilt && crossBuilt.material.blocks.length === 1 && crossBuilt.material.blocks[0]!.startMs === 32000 && !!crossBuilt.quote.note?.includes('2'));
+  const selected = subtitleSelection(ytSource, ytSource.url, {kind:'cross-cue',raw:crossCand.text,expression:null},
+    {index:3,text:'First.',startMs:1000,endMs:4000}, 8000, 2);
+  const stored = parseSelectionCandidate(selected.candidate);
+  check('播放器、翻译收藏和暂存聊天使用同一结束时间', selected.snapshot.position?.endMs === 8000 &&
+    !!stored && materialFromCandidate(stored)?.material.blocks[0]?.endMs === selected.snapshot.position.endMs);
   const defCand: SelectionCandidate = { ...base, text: 'learning', kind: 'word', expression: 'learning', source: webSource, definition: '学习' };
   check('材料构建：已有释义随焦点', materialFromCandidate(defCand)?.quote.definition === '学习');
   check('材料构建：空文本拒绝', materialFromCandidate({ ...base, text: '  ', kind: 'word', expression: null, source: webSource }) === null);

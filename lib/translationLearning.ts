@@ -26,7 +26,7 @@ export async function queryAiText(text: string, source: string, target: string, 
 }
 
 interface Query {
-  mode: SelectionMode;
+  identity: string;
   snapshot: SelectionSnapshot; source: string; target: string;
   controller: AbortController; valid: boolean; detached: boolean;
   saving: number; retained: boolean; settled: boolean; boundId?: string;
@@ -53,11 +53,6 @@ export function detachSelectionScope(scope: string) {
 export async function startSelectionQuery(scope: string, requestId: string, snapshot: SelectionSnapshot, source: string, target: string, fresh: boolean, replace: string | undefined, changed: () => void, mode: SelectionMode = 'regular') {
   if (replace) cancelSelectionQuery(scope, replace, true);
   const identity = translationIdentity(snapshot,source,target);
-  if (fresh) for (const [key, previous] of queries) {
-    if (previous.mode === mode && translationIdentity(previous.snapshot,previous.source,previous.target) === identity) {
-      previous.valid = false; previous.controller.abort(); previous.detached = true; cleanup(key,previous);
-    }
-  }
   const key = keyOf(scope, requestId);
   if (queries.has(key)) throw new Error('duplicate translation request');
   const controller = new AbortController();
@@ -66,18 +61,18 @@ export async function startSelectionQuery(scope: string, requestId: string, snap
     if (controller.signal.aborted) return {ok:false as const,source:'google-gtx' as const,error:'aborted' as const};
     throw error;
   });
-  const query: Query = { mode, snapshot: structuredClone(snapshot), source, target, controller, valid: true, detached: false, saving: 0, retained: false, settled: false, result };
+  const query: Query = { identity, snapshot: structuredClone(snapshot), source, target, controller, valid: true, detached: false, saving: 0, retained: false, settled: false, result };
   queries.set(key, query);
   query.result = query.result.then(value => { query.value = value; return value; });
   // Reopening an unedited original-only favorite can fill it after an explicit query.
   query.saving++;
   void (async () => {
     try {
-      const saved = await translationKnowledgeState(translationIdentity(snapshot, source, target));
+      const saved = await translationKnowledgeState(identity);
       if (!saved.id) return;
       query.retained = true; query.boundId ??= saved.id;
       const result = await query.result;
-      if (saved.id && result.ok && query.valid && await backfillTranslationKnowledge(saved.id, translationIdentity(snapshot,source,target), saved.vaultId, result.text, result.detectedLang, () => query.valid, result.source)) changed();
+      if (result.ok && query.valid && await backfillTranslationKnowledge(saved.id, identity, saved.vaultId, result.text, result.detectedLang, () => query.valid, result.source)) changed();
     } catch (error) { console.warn('[pd] translation backfill failed', error); }
     finally {query.saving--; if(query.detached && !query.retained && !query.saving) query.controller.abort(); cleanup(key,query);}
   })();
@@ -100,7 +95,7 @@ export async function saveSelectionQuery(scope: string, requestId: string, owner
       try {
         const result = await query.result;
         if (result.ok && query.valid && await backfillTranslationKnowledge(saved.record.id,
-          translationIdentity(query.snapshot, query.source, query.target), owner, result.text, result.detectedLang, () => query.valid, result.source)) changed();
+          query.identity, owner, result.text, result.detectedLang, () => query.valid, result.source)) changed();
       } catch (error) { console.warn('[pd] translation backfill failed', error); }
       finally {query.saving--;cleanup(key,query);}
     })();

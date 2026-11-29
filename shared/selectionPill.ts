@@ -13,7 +13,7 @@ import { detectTextLanguage } from './tokenize';
 import { classifyRangeIn, inlineRunContainer, readingText } from './selection';
 import { materialFromCandidate, type SelectionCandidate, type SourceDescriptor } from './chat';
 import type { LookupPopup } from './lookupPopup';
-import { isLanguageTag, normalizeLangTag } from './languages';
+import { inheritedLanguage } from './languages';
 import type { SelectionSnapshot } from './panel';
 import type { PillVisibilityChoice, PillVisibilityUndo } from './selectionVisibility';
 
@@ -124,7 +124,7 @@ export function createSelectionPill(deps: SelectionPillDeps) {
     const startBlock = blockElementOf(range.startContainer);
     const endBlock = blockElementOf(range.endContainer);
     const blockText = readingText(startBlock).replace(/\s+/g, ' ').trim();
-    const sourceLang = inheritedSelectionLanguage(range.startContainer);
+    const sourceLang = inheritedLanguage(range.startContainer);
     const script = detectTextLanguage(raw) ?? detectTextLanguage(blockText);
     const lang = sourceLang ?? (script === 'en' ? 'und' : script ?? 'und');
     // 未跨正文块时才有词/短语分类；跨块（或选区落在无块元素文本上）按句段处理。
@@ -479,16 +479,4 @@ export function createSelectionPill(deps: SelectionPillDeps) {
       browser.runtime.onMessage.removeListener(onVisibilityChanged);
     },
   };
-}
-
-function inheritedSelectionLanguage(node: Node): string | undefined {
-  let element = node instanceof Element ? node : node.parentElement;
-  while (element) {
-    if (element.hasAttribute('lang')) {
-      const lang = element.getAttribute('lang');
-      return isLanguageTag(lang) && lang !== 'und' ? normalizeLangTag(lang) : undefined;
-    }
-    element = element.parentElement ?? (element.getRootNode() instanceof ShadowRoot ? (element.getRootNode() as ShadowRoot).host : null);
-  }
-  return undefined;
 }

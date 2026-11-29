@@ -11,6 +11,7 @@ import {
   buildFormIndex,
   normalizeEntryKey,
   normalizeExpression,
+  planForms,
   planSave,
   shouldBackfill,
   type ContextRecord,
@@ -234,11 +235,26 @@ async function findEntry(
   return owner ? matching.find((e) => e.key === owner) : undefined;
 }
 
+async function mergeDictionaryForms(store: IDBObjectStore, entry: VocabEntryRecord, result: LearningResult): Promise<void> {
+  const language = effectiveEntryLanguage(entry);
+  if (result.kind !== 'dictionary' || !result.entry.forms?.length || !language || language === 'und') return;
+  const normalize = (word: string) => normalizeExpressionInLanguage(word, language);
+  const headword = normalize(entry.expression);
+  if (normalize(result.entry.headword) !== headword) return;
+  const occupied = new Set<string>();
+  for (const other of await px(store.getAll()) as VocabEntryRecord[]) {
+    if (other.key === entry.key || effectiveEntryLanguage(other) !== language) continue;
+    occupied.add(normalize(other.expression));
+    for (const form of other.forms ?? []) occupied.add(normalize(form));
+  }
+  entry.forms = planForms(headword, entry.forms ?? [], result.entry.forms, occupied, language);
+}
+
 /** 保存词条 + 上下文（单一事务）。返回生效状态与上下文 id。
  * 词形关联在此合并：被其它词条占用或本身是独立词条键的词形不并入。 */
 export async function saveSnapshot(
   snapshot: LookupSnapshot,
-  opts: { status?: VocabStatus; definition?: string; forms?: string[]; result?: LearningResult; explanation?: ContextExplanation },
+  opts: { status?: VocabStatus; definition?: string; result?: LearningResult; explanation?: ContextExplanation },
   vaultId?: string | null,
 ): Promise<SaveResult | null> {
   return withDb(async (db) => {
@@ -259,7 +275,10 @@ export async function saveSnapshot(
     const plan = planSave(existingEntry, allContexts, snapshot, opts);
     if (!plan) return null;
 
-    if (opts.result) plan.context.result = opts.result;
+    if (opts.result) {
+      await mergeDictionaryForms(entries, plan.entry, opts.result);
+      plan.context.result = opts.result;
+    }
     if (opts.explanation && opts.explanation.sentence === snapshot.sentence) plan.context.explanation = opts.explanation;
 
     entries.put(plan.entry);
@@ -775,7 +794,16 @@ export async function backfillResult(contextId: number, result?: LearningResult,
     const context = await px(store.get(contextId)) as ContextRecord | undefined;
     if (!context) { await txDone(tx); return false; }
     let filled = false;
-    if (result && !context.result) { context.result = result; filled = true; }
+    if (result && !context.result) {
+      if (result.kind === 'dictionary' && result.entry.forms?.length) {
+        const entries = tx.objectStore(ENTRIES);
+        const entry = await px(entries.get(context.entryKey)) as VocabEntryRecord;
+        await mergeDictionaryForms(entries, entry, result);
+        entries.put(entry);
+      }
+      context.result = result;
+      filled = true;
+    }
     if (explanation && !context.explanation && context.sentence === explanation.sentence.replace(/\s+/g, ' ').trim()) {
       context.explanation = explanation; filled = true;
     }

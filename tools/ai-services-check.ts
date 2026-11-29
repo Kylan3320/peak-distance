@@ -69,6 +69,8 @@ try {
       : c.protocol==='anthropic' ? [{type:'message_delta',delta:{stop_reason:'max_tokens'}},{type:'message_stop'}]
       : [{candidates:[{finishReason:'MAX_TOKENS'}]}];
     const sse = (events: unknown[]) => new Response(events.map(e=>'data: '+(typeof e==='string'?e:JSON.stringify(e))+'\n\n').join(''));
+    globalThis.fetch=async()=>sse([partial,'{broken',...terminal]);
+    assert.deepEqual(await chatCompletionStream(c,messages,{signal:new AbortController().signal}),{ok:false,error:'interrupted',text:'部分正文'});
     globalThis.fetch=async()=>sse([partial]);
     assert.deepEqual(await chatCompletionStream(c,messages,{signal:new AbortController().signal}),{ok:false,error:'interrupted',text:'部分正文'});
     globalThis.fetch=async()=>sse([partial,...terminal]);

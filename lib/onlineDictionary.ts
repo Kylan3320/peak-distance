@@ -118,6 +118,7 @@ function parseCambridge(html: string, expression: string, url: string): Dictiona
     const audio = expression.includes(' ') ? null : root.querySelector('audio source[type="audio/mpeg"]')?.getAttribute('src');
     if (!audioUrl && audio) audioUrl = new URL(audio, 'https://dictionary.cambridge.org').toString();
     for (const inf of root.querySelectorAll('.inf')) {
+      if (root.classList.contains('entry-body__el') && inf.closest('.phrase-block')) continue;
       const form = text(inf);
       if (form && !lemmas.includes(form)) lemmas.push(form);
     }

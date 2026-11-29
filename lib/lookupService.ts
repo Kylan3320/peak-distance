@@ -16,7 +16,6 @@ import type { OnlineLookupResult } from '@/shared/messages';
 import type { AiConfig } from '@/shared/aiConfig';
 import { aiCacheScope } from '@/shared/aiConfig';
 import {
-  LANG_UNDETERMINED,
   normalizeExpressionInLanguage,
   primaryOfLang,
 } from '@/shared/languages';

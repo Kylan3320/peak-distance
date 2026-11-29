@@ -347,11 +347,12 @@ export async function chatCompletionStream(
   try {
     while (true) {
       const { value, done } = await reader.read();
-      ended = consume(done ? decoder.decode() + '\n' : decoder.decode(value, { stream: true }));
+      ended = consume(done ? decoder.decode() + '\n\n' : decoder.decode(value, { stream: true }));
       if (done || ended) break;
     }
   } catch (err) {
     if (opts.signal.aborted) return { ok: false, error: 'aborted' };
+    if (err instanceof SyntaxError) return {ok:false, error:'interrupted', text};
     return { ok: false, error: (err as Error)?.message === 'stream-error' ? 'bad-response' : 'network' };
   } finally {
     try {

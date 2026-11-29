@@ -5,7 +5,7 @@ import { parseHTML } from 'linkedom';
 import { UI_MESSAGES } from '../shared/uiMessages';
 import {
   DISPLAY_LANGUAGES, AI_RESPONSE_LANGUAGES, resolveDisplayLocale, isDisplayLanguage,
-  setDisplayLanguage, message, setText, localize, languageLabel, materialLabel, scopeLabel, translate,
+  setDisplayLanguage, message, setText, localize, materialLabel, scopeLabel, translate,
 } from '../shared/i18n';
 import { buildChatMessages } from '../shared/chat';
 import { DEFAULT_SETTINGS, validSetting } from '../shared/settings';

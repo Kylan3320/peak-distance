@@ -11,7 +11,7 @@ import {
   migrateVaultCollections,
   editCollection,
   deleteChatFromVault,
-  parseChatDocument,
+  indexChatFiles,
   parseMaterialDocument,
   readPreferenceFromVault,
   scanVault,
@@ -493,12 +493,15 @@ async function readVaultChanges(): Promise<VaultSyncResult> {
     snapshots.push(parsed.snapshot);
     materials.set(parsed.chatId, snapshots);
   }
-  const seenChats = new Set<string>();
-  for (const { path, text } of scan.chats) {
-    const parsed = parseChatDocument(text);
-    if ('error' in parsed) { scan.broken.push({ path, reason: 'chat format' }); continue; }
+  const {byId: chats, broken} = indexChatFiles(scan.chats);
+  scan.broken.push(...broken);
+  for (const matches of chats.values()) {
+    const {path, parsed} = matches[0]!;
+    if (matches.length > 1) {
+      scan.broken.push({path, reason:`duplicate chat ID ${parsed.id}: ${matches.map(f => f.path).join(', ')}`});
+      continue;
+    }
     if (scan.deletedChats.includes(parsed.id)) continue;
-    seenChats.add(parsed.id);
     if (pendingKeys.has(`chat:${parsed.id}`)) continue;
     const source = parsed.source !== undefined ? parsed.source : parsed.sourceType
       ? { sourceType: parsed.sourceType, sourceKey: '', title: parsed.title, url: parsed.sourceUrl, ...(parsed.sourceVideo ? { video: parsed.sourceVideo } : {}) } : null;
@@ -522,7 +525,7 @@ async function readVaultChanges(): Promise<VaultSyncResult> {
     await setSyncSnapshot(`chat:${record.id}`, vaultRecordJson(chatToVaultRecord(record)));
   }
   if (scan.readFailures === 0 && scan.broken.length === 0) {
-    const removedIds = new Set([...scan.deletedChats, ...(await listSyncSnapshotIds()).filter(id => id.startsWith('chat:') && !seenChats.has(id.slice(5))).map(id => id.slice(5))]);
+    const removedIds = new Set([...scan.deletedChats, ...(await listSyncSnapshotIds()).filter(id => id.startsWith('chat:') && !chats.has(id.slice(5))).map(id => id.slice(5))]);
     for (const id of removedIds) {
       if (pendingKeys.has(`chat:${id}`)) continue;
       const localChat = await getChat(id, () => true);

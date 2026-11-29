@@ -112,6 +112,16 @@ async function listFilesRecursive(
   return out;
 }
 
+async function markdownIn(dir: DirHandle, name: string): Promise<string[]> {
+  let child: DirHandle;
+  try { child = await dir.getDirectoryHandle(name) as DirHandle; }
+  catch (error) {
+    if (['NotFoundError', 'TypeMismatchError'].includes((error as DOMException).name)) return [];
+    throw error;
+  }
+  return (await listFilesRecursive(child, [name])).filter(path => path.endsWith('.md'));
+}
+
 // ---- 身份与索引 -------------------------------------------------------------------
 
 export async function ensureVault(dir: DirHandle): Promise<VaultIdentity> {
@@ -184,6 +194,7 @@ export async function deleteChatFromVault(dir: DirHandle, chatId: string, base: 
   const indexedPaths = new Set(Object.entries(index)
     .filter(([id]) => id === chatId || id.startsWith(`${chatId}::v`)).map(([, path]) => path));
   let changed = false;
+  let foundChat = false;
   for (const path of await listFilesRecursive(dir)) {
     if (!path.endsWith('.md') || !/^(对话|材料)\//.test(path)) continue;
     const read = await readTextFile(dir, path.split('/'));
@@ -196,8 +207,9 @@ export async function deleteChatFromVault(dir: DirHandle, chatId: string, base: 
     } else if ('chatId' in parsed) {
       const snapshot = materials.get(parsed.version);
       if (!snapshot || !unchangedMaterial(read.text, chatId, snapshot, parsed.snapshot)) changed = true;
-    } else if (vaultRecordJson(parsed) !== vaultRecordJson(expected)) {
-      changed = true;
+    } else {
+      if (foundChat || vaultRecordJson(parsed) !== vaultRecordJson(expected)) changed = true;
+      foundChat = true;
     }
     files.push({ path, text: read.text });
   }
@@ -384,32 +396,37 @@ export async function writeVocabToVault(dir: DirHandle, record: VaultVocabRecord
   await edit.commit();
 }
 
-async function findChatFile(dir: DirHandle, id: string, indexed: string | undefined, defaultPath: string, paths: Set<string>) {
-  const read = async (path: string) => {
-    const result = await readTextFile(dir, path.split('/'));
-    if ('failed' in result) throw new Error(`io: ${path}`);
-    if ('missing' in result) return null;
-    return { path, source: result.text, file: parseChatDocument(result.text) };
-  };
-  const preferred = indexed?.startsWith('对话/') ? indexed : defaultPath;
-  const cached = await read(preferred);
-  if (cached && 'id' in cached.file && cached.file.id === id) return cached;
-
-  let found: NonNullable<typeof cached> | null = null;
-  let occupied = preferred === defaultPath ? cached : null;
-  for (const path of await listFilesRecursive(dir)) {
-    if (path === preferred || !path.startsWith('对话/') || !path.endsWith('.md')) continue;
-    const candidate = await read(path);
-    if (path === defaultPath) occupied = candidate;
-    if (!candidate || !('id' in candidate.file) || candidate.file.id !== id) continue;
-    paths.add(path);
-    if (found) throw new Error('conflict: duplicate chat ID');
-    found = candidate;
+type ChatFile = { path: string; text: string };
+export function indexChatFiles(files: ChatFile[]) {
+  type Parsed = Exclude<ReturnType<typeof parseChatDocument>, {error:'format'}>;
+  const byId = new Map<string, (ChatFile & {parsed:Parsed})[]>();
+  const broken: VaultFileScan['broken'] = [];
+  for (const file of files) {
+    const parsed = parseChatDocument(file.text);
+    if ('error' in parsed) { broken.push({path:file.path, reason:'chat format'}); continue; }
+    const matches = byId.get(parsed.id);
+    if (matches) matches.push({...file, parsed});
+    else byId.set(parsed.id, [{...file, parsed}]);
   }
-  if (found) return found;
-  if (occupied) {
-    paths.add(occupied.path);
-    if ('error' in occupied.file) throw new Error(`format: ${occupied.path}`);
+  return {byId, broken};
+}
+
+async function findChatFile(dir: DirHandle, id: string, defaultPath: string, paths: Set<string>) {
+  const files: ChatFile[] = [];
+  for (const path of await markdownIn(dir, '对话')) {
+    const read = await readTextFile(dir, path.split('/'));
+    if ('failed' in read) throw new Error(`io: ${path}`);
+    if ('text' in read) files.push({path, text:read.text});
+  }
+  const {byId, broken} = indexChatFiles(files);
+  const matches = byId.get(id) ?? [];
+  for (const match of matches) paths.add(match.path);
+  if (matches.length > 1) throw new Error('conflict: duplicate chat ID');
+  const match = matches[0];
+  if (match) return {path:match.path, source:match.text, file:match.parsed};
+  if (files.some(f => f.path === defaultPath)) {
+    paths.add(defaultPath);
+    if (broken.some(f => f.path === defaultPath)) throw new Error(`format: ${defaultPath}`);
     throw new Error('conflict: chat path occupied');
   }
   return { path: defaultPath, source: null, file: null };
@@ -432,9 +449,8 @@ export async function writeChatToVault(
     if ((await readDeletedChats(dir)).ids.includes(record.id)) throw new Error('conflict: deleted chat');
     const index = await readIndex(dir);
     const defaultPath = `对话/${vaultFileName(record.title, record.id)}`;
-    const { path, source, file } = await findChatFile(dir, record.id, index[record.id], defaultPath, paths);
+    const { path, source, file } = await findChatFile(dir, record.id, defaultPath, paths);
     paths.add(path);
-    if (file && 'error' in file) throw new Error(`format: ${path}`);
     const markdown = serializeChatRecord(record, file?.notes);
     const current = chatHistoryJson(file);
     // Equal to our proposal means the previous write succeeded but its receipt was lost.
@@ -561,8 +577,7 @@ export async function scanVault(dir: DirHandle): Promise<VaultFileScan> {
 /** Consolidate only recognized legacy records, keeping a recoverable copy of every source file. */
 export async function migrateVaultCollections(dir: DirHandle): Promise<void> {
   for (const kind of ['vocab', 'sentence'] as const) {
-    const legacyDir = kind === 'vocab' ? '词汇/' : '句子/';
-    const paths = (await listFilesRecursive(dir)).filter(path => path.startsWith(legacyDir) && path.endsWith('.md'));
+    const paths = await markdownIn(dir, kind === 'vocab' ? '词汇' : '句子');
     if (!paths.length) continue;
     const collection = await readCollection(dir, kind);
     const ids = new Set(collection.documents.map(text => documentId(text, kind)));

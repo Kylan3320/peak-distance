@@ -4,7 +4,7 @@ import { onAppearanceChange } from './appearance';
 import { aiSettingsMarkup, mountAiSettings } from './aiSettingsView';
 import { TARGET_LANGUAGES, type LanguageTag } from './languages';
 import { authorizeVaultInPage, pickVaultDirectoryInPage } from '@/lib/vault/fs';
-import { iconButton, uiIcon } from './uiControls';
+import { uiIcon } from './uiControls';
 import { mountVideoSettings, type VideoSettingsContext } from './videoSettings';
 import type { VaultFormatDiagnostic, VaultAccessStatus } from './vault';
 import type { VaultConnectResult, VaultMutationResult } from './messages';

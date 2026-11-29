@@ -1,5 +1,5 @@
 import { aiReasoningParameters, defaultAiProfile, normalizeAiBaseUrl, readAiServices, supportsAiFast, validateAiProfile, type AiConfig, type AiProtocol } from '@/shared/aiConfig';
-import { parseStreamEvent, type ChatCompletionMessage } from '@/shared/chat';
+import type { ChatCompletionMessage } from '@/shared/chat';
 
 export async function getAiConfig(): Promise<AiConfig> {
   const state = readAiServices(await browser.storage.local.get(['aiServices', 'deepseekApiKey']));
@@ -63,10 +63,14 @@ export function parseAiResponse(protocol: AiProtocol, json: any, streaming = fal
 }
 
 export function parseAiStreamEvent(protocol: AiProtocol, payload: string): { content: string | null; finishReason: string | null; done?: boolean; error?: boolean } {
-  let data: any;
-  try { data = JSON.parse(payload); } catch { return { content: null, finishReason: null }; }
+  const data = JSON.parse(payload);
   if (data?.error || data?.type === 'error') return { content: null, finishReason: null, error: true };
-  if (protocol === 'openai') return parseStreamEvent(payload);
+  if (protocol === 'openai') {
+    const choice = data?.choices?.[0];
+    const content = (choice?.delta ?? choice?.message)?.content;
+    return {content:typeof content === 'string' ? content : null,
+      finishReason:typeof choice?.finish_reason === 'string' ? choice.finish_reason : null};
+  }
   if (protocol === 'gemini') return parseAiResponse(protocol, data, true);
   return {
     content: data?.type === 'content_block_delta' && data.delta?.type === 'text_delta' && typeof data.delta.text === 'string' ? data.delta.text : null,

@@ -1,4 +1,20 @@
 import { classifySelection, effectiveLookupExpression, sentenceContaining } from './tokenize';
+import type { SelectionCandidate, SelectionCueRef, SourceDescriptor } from './chat';
+import type { SelectionSnapshot } from './panel';
+import { videoContextUrl } from './vocab';
+
+export function subtitleSelection(source: SourceDescriptor, pageUrl: string,
+  info: {kind:SelectionCandidate['kind']; raw:string; expression:string|null},
+  first: SelectionCueRef, endMs: number, count: number) {
+  const video = source.video!;
+  const startMs = first.startMs;
+  const candidate: SelectionCandidate = {at:Date.now(), pageUrl, source, text:info.raw, kind:info.kind,
+    expression:info.kind === 'word' || info.kind === 'phrase' ? info.expression : null,
+    ...(info.kind === 'cross-cue' ? {crossFromMs:startMs, crossToMs:endMs, crossCount:count} : {cue:first, lang:video.trackLang})};
+  const snapshot: SelectionSnapshot = {text:info.raw, title:source.title, url:videoContextUrl(video.videoId,startMs),
+    source, sourceLang:video.trackLang, languageEvidence:'track', position:{...video, startMs, endMs}};
+  return {candidate, snapshot};
+}
 
 // getRangeAt may re-scope a native drag selection to the Shadow DOM host.
 export function shadowSelection(root:ShadowRoot):{text:string;range:Range}|null {

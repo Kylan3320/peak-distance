@@ -7,7 +7,7 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
-const modes = ['--vocab-note-only', '--collection-publication-only', '--chat-notes-only', '--chat-conflict-only', '--chat-deletion-and-ownership-only', '--preference-only', '--translation-only'];
+const modes = ['--vocab-note-only', '--dictionary-forms-only', '--collection-publication-only', '--chat-notes-only', '--chat-conflict-only', '--duplicate-chat-only', '--chat-deletion-and-ownership-only', '--preference-only', '--translation-only'];
 const args = process.argv.slice(2);
 const [mode] = args;
 if (args.length > 1 || mode && !modes.includes(mode)) {
@@ -376,6 +376,54 @@ try {
     assert.equal(published.messages.length, 4);
     assert.equal(published.messages[3].text, 'Answer Follow-up');
     console.log('PASS legacy heading remains part of the reply; external notes and old citations survive readback and continuation');
+  } else if (mode === '--dictionary-forms-only') {
+    await chrome.evaluate(() => Vault.adoptVault());
+    await edge.evaluate(() => Vault.adoptVault());
+    const forms = await chrome.evaluate(async () => {
+      const {db} = Vault;
+      const snapshot = (expression, lang='en') => ({source:'web',lang,expression,sentence:expression,url:'https://example.org/',title:'Article'});
+      const result = (headword, forms) => ({kind:'dictionary',entry:{source:'youdao',headword,expression:headword,url:'https://dict.youdao.com/',forms,senses:[{definition:'Fixture'}]}});
+      await db.saveSnapshot(snapshot('walking'), {});
+      await db.saveSnapshot(snapshot('walked','de'), {});
+      await db.saveSnapshot(snapshot('walk'), {result:result('walk',['walk','walked','walking'])});
+      const late = await db.saveSnapshot(snapshot('run'), {});
+      await db.backfillResult(late.contextId, result('run',['ran','walked']));
+      return {walk:(await db.getEntry('en::walk')).forms, run:(await db.getEntry('en::run')).forms};
+    });
+    assert.deepEqual(forms,{walk:['walked'],run:['ran']});
+    assert.equal((await chrome.evaluate(() => Vault.flushVaultWrites())).failed,0);
+    await edge.evaluate(() => Vault.syncFromVault());
+    assert.deepEqual(await edge.evaluate(async()=>Promise.all(['en::walked','en::walking','de::walked','en::ran'].map(async key=>(await Vault.db.getEntry(key)).key))),
+      ['en::walk','en::walking','de::walked','en::run']);
+    console.log('PASS first save and late dictionary results share scoped forms across browsers and preserve existing owners');
+  } else if (mode === '--duplicate-chat-only') {
+    await chrome.evaluate(() => Vault.adoptVault());
+    await edge.evaluate(() => Vault.adoptVault());
+    const id = 'duplicate-chat';
+    await addTurn(chrome, id, 'Original');
+    assert.equal((await chrome.evaluate(() => Vault.flushVaultWrites())).failed, 0);
+    await edge.evaluate(() => Vault.syncFromVault());
+    const original = chatFile(id);
+    const subdir = join(directory, '对话', 'Backup');
+    mkdirSync(subdir);
+    const copy = join(subdir, 'Copy.md');
+    const before = readFileSync(original, 'utf8');
+    const other = before.replace(/updatedAt: (\d+)/, (_, time) => 'updatedAt: '+(Number(time)+10)).replace('Answer Original','Different history');
+    writeFileSync(copy, other);
+    const pull = await edge.evaluate(() => Vault.syncFromVault());
+    assert.equal(pull.broken, 1);
+    assert.ok(pull.formatDiagnostic.reason.includes('Backup/Copy.md'));
+    assert.equal(await edge.evaluate(async id => (await Vault.db.getChat(id)).messages.at(-1).text,id), 'Answer Original');
+    await addTurn(chrome, id, 'Continuation');
+    assert.equal((await chrome.evaluate(() => Vault.flushVaultWrites())).error, 'conflict');
+    await chrome.evaluate(id => Vault.db.clearChat(id), id);
+    assert.equal((await chrome.evaluate(() => Vault.flushVaultWrites())).error, 'conflict');
+    assert.equal(readFileSync(copy,'utf8'), other);
+    assert.equal(readFileSync(original,'utf8'), before);
+    rmSync(copy);
+    assert.equal((await chrome.evaluate(() => Vault.flushVaultWrites())).failed, 0);
+    assert.ok(!existsSync(original));
+    console.log('PASS duplicate chat IDs preserve both paths, block import, continuation and deletion, and allow retry after resolution');
   } else if (mode === '--chat-deletion-and-ownership-only') {
     assert.ok((await chrome.evaluate(() => Vault.adoptVault())).ok);
     assert.ok((await edge.evaluate(() => Vault.adoptVault())).ok);

@@ -1,3 +1,4 @@
+import { sendPanelRequest as send, tabSend } from '@/shared/runtime';
 import { SUBTITLE_READER_PORT, type SubtitleReaderDemand } from '@/shared/messages';
 import { applyAppearance } from '@/shared/appearance';
 import { isDictionaryAudioUrl } from '@/shared/dictionaryAudio';
@@ -5,14 +6,14 @@ import { t as tr, localize, onDisplayLanguageChange, initDisplayLanguage, getDis
 import '@/shared/theme.css';
 import { mountSettings, openVaultPage } from '@/shared/settingsView';
 import { createYoutubeWorkspace, stableWorkspaceMap, type WorkspaceState } from '@/shared/youtubeWorkspace';
-import { isPanelView, panelStateKey, panelTransportFailure, type SelectionSnapshot, type PanelFrameState } from '@/shared/panel';
+import { isPanelView, panelStateKey, type SelectionSnapshot, type PanelFrameState } from '@/shared/panel';
 import { createTranslationPopup } from '@/shared/translationPopup';
 import { createLookupPopup } from '@/shared/lookupPopup';
-import { shadowSelection, classifyRangeIn } from '@/shared/selection';
+import { shadowSelection, classifyRangeIn, subtitleSelection } from '@/shared/selection';
 import { buildMarkBuckets } from '@/shared/marker';
-import { effectiveEntryLanguage, isRtlLanguage, langDisplayName } from '@/shared/languages';
+import { effectiveEntryLanguage, isRtlLanguage } from '@/shared/languages';
 import { appendSubtitleText } from '@/shared/subtitleText';
-import { materialFromCandidate, type SelectionCandidate } from '@/shared/chat';
+import { type SelectionCandidate } from '@/shared/chat';
 import { CHAT_ADD_ICON } from '@/shared/brand';
 // 侧栏三个视图：生词本（词条 / 上下文 / 词形关联管理）、字幕（当前标签页
 // 视频的原文列表 + 译文 + 播放控制）、复习（原句回忆，无 AI 调用）。
@@ -21,7 +22,7 @@ import { CHAT_ADD_ICON } from '@/shared/brand';
 
 import { actionMenu, choiceMenu, iconButton, labelIcon, learningStatus, uiIcon } from '@/shared/uiControls';
 import type { EntryView, SubViewState, ChatSourceInfo, SubtitleRowAction, SubtitleRowOperation, SubtitleRowRef } from '@/shared/messages';
-import { videoContextUrl, reviewExpressionParts, generalMeaning, VOCAB_STATUS_LABEL, visibleVocabStatus, type LearningResult, type SavedSentence, type VideoRef, type VocabStatus } from '@/shared/vocab';
+import { videoContextUrl, reviewExpressionParts, generalMeaning, type LearningResult, type SavedSentence, type VideoRef, type VocabStatus } from '@/shared/vocab';
 import { buildReviewQueue, refreshQueue, scopeEntries, type LearningScope, type ReviewItem } from '@/shared/review';
 import { createArticleLearning, articleSource, collectionTab, type ArticleLearningSnapshot, type LearningCategory } from './articleLearning';
 import { appendKnowledgeBody, knowledgeRow } from './knowledgeView';
@@ -38,31 +39,6 @@ import {
   saveDraft,
   snapshotChat,restoreChat,setChatActive,type ChatViewSnapshot,
 } from './chatView';
-
-function send<T>(msg: unknown): Promise<T> {
-  return new Promise((resolve) => {
-    const failed = (error: unknown) => {
-      console.warn('[pd] panel transport failed', { type: (msg as {type?:string}).type, reason: panelTransportFailure(error) });
-      resolve(undefined as T);
-    };
-    try {
-      const pending = browser.runtime.sendMessage(msg, (r: unknown) => {
-        const error = browser.runtime.lastError;
-        if (error) failed(error.message); else resolve(r as T);
-      }) as unknown as Promise<unknown> | undefined;
-      void pending?.catch(failed);
-    } catch (error) { failed(error); }
-  });
-}
-
-function tabSend<T>(tabId: number, msg: unknown): Promise<T | null> {
-  return new Promise((resolve) => {
-    browser.tabs.sendMessage(tabId, msg, (r: unknown) => {
-      void browser.runtime.lastError;
-      resolve((r as T) ?? null);
-    });
-  });
-}
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -959,7 +935,7 @@ const videoWorkspace=createYoutubeWorkspace({
       const raw = parts.map((part, i) => (i ? state.cues[part.ref.index]!.joinBefore : '') + part.text).join('');
       return {kind:'cross-cue' as const,raw,expression:null,ref:first.ref,firstIndex,lastIndex,count:parts.length,hasWord:false,rect};
     }
-    function listSelectionCandidate(info:{kind:'word'|'phrase'|'sentence'|'cross-cue';raw:string;expression:string|null;firstIndex:number;lastIndex:number;count:number}, state:SubViewState):SelectionCandidate|null{
+    function selectedSubtitles(info:NonNullable<ReturnType<typeof listSelectionInfo>>, state:SubViewState) {
       if(!state?.videoId||!state.trackId||subsTabId===null)return null;
       const source:SelectionCandidate['source']={
         sourceType:'youtube',
@@ -969,15 +945,10 @@ const videoWorkspace=createYoutubeWorkspace({
         video:{videoId:state.videoId,trackId:state.trackId,trackKind:state.trackKind==='asr'?'asr':'manual',trackLang:state.trackLang},
       };
       const cue=state.cues[info.firstIndex];
-      if(info.kind==='cross-cue'){
-        return {at:Date.now(),pageUrl:source.url,text:info.raw,kind:'cross-cue',expression:null,source,
-          crossFromMs:cue?.startMs??0,crossToMs:state.cues[info.lastIndex]?.endMs,crossCount:info.count};
-      }
-      if(!cue)return null;
-      return {at:Date.now(),pageUrl:source.url,text:info.raw,kind:info.kind,
-        expression:info.kind==='sentence'?null:info.expression,
-        lang:state.trackLang||undefined,source,
-        cue:{index:info.firstIndex,text:cue.text,startMs:cue.startMs,endMs:cue.endMs}};
+      const last=state.cues[info.lastIndex];
+      if(!cue||!last)return null;
+      return subtitleSelection(source,source.url,info,
+        {index:info.firstIndex,text:cue.text,startMs:cue.startMs,endMs:cue.endMs},last.endMs,info.count);
     }
     const showSelection=(e:MouseEvent)=>{
       if(currentView!=='subs'||e.composedPath().some(n=>n instanceof Element&&n.matches('#panel-selection-actions,#blc-lookup-popup,#pd-translation')))return;
@@ -986,16 +957,15 @@ const videoWorkspace=createYoutubeWorkspace({
       if(!selection||!state||tabId===null||sameRange(dismissedRange,selection.range)){checkSelection();return;}
       const info=listSelectionInfo(selection.range,state);
       if(!info)return;
+      const selected=selectedSubtitles(info,state);
+      if(!selected)return;
+      const {candidate,snapshot}=selected;
       selectedAt=Date.now();e.stopPropagation();
       closeSelection(false);bubbleRange=selection.range.cloneRange();
       const buttons=el('div','selection-actions');buttons.id='panel-selection-actions';
       buttons.addEventListener('pointerdown',event=>event.preventDefault());
       const rect=info.rect;
-      const selectedVideo=state.videoId,selectedCue=state.cues[info.firstIndex];
-      const candidate=listSelectionCandidate(info,state);
-      if(candidate)void send({type:'selectionCandidateSet',tabId,candidate});
-      // 词/短语翻译用补全/清洗后的有效表达；句段/跨行保持实际选文
-      const snapshot:SelectionSnapshot={text:info.raw,title:state.title,url:videoContextUrl(selectedVideo,selectedCue?.startMs??0),source:candidate?.source,sourceLang:state.trackLang||undefined,languageEvidence:'track',position:{videoId:selectedVideo,trackId:state.trackId,trackKind:state.trackKind==='asr'?'asr':'manual',trackLang:state.trackLang||'und',startMs:selectedCue?.startMs??0,endMs:state.cues[info.lastIndex]?.endMs??selectedCue?.endMs??0}};
+      void send({type:'selectionCandidateSet',tabId,candidate});
       // 分类表：word=查词+对话；phrase=查词+翻译+对话；sentence/cross-cue=翻译+对话
       if((info.kind==='word'||info.kind==='phrase')&&info.hasWord&&info.raw.length<=200){
         const lookup=iconButton('lookup',message('查词'));lookup.onclick=()=>{closeSelection();void videoAction(info.ref,{action:'lookup',word:info.expression??info.raw});};buttons.append(lookup);
@@ -1005,7 +975,7 @@ const videoWorkspace=createYoutubeWorkspace({
       }
       const chat=el('button','blc-chat-add');setLocalizedAttribute(chat, 'title', message('添加到对话'));setLocalizedAttribute(chat, 'aria-label', message('添加到对话'));chat.innerHTML=CHAT_ADD_ICON;
       chat.onmousedown=e=>e.preventDefault();
-      chat.onclick=async()=>{closeSelection();if(candidate&&await validateRow(info.ref))void attachSelectionCandidate(candidate,{tabId});};
+      chat.onclick=async()=>{closeSelection();if(await validateRow(info.ref))void attachSelectionCandidate(candidate,{tabId});};
       buttons.append(chat);
       const close=iconButton('close',message('关闭选区操作'));close.onclick=()=>closeSelection();buttons.append(close);document.body.append(buttons);
       const box=buttons.getBoundingClientRect(),below=rect.bottom+6;

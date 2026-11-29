@@ -60,7 +60,6 @@ import {
   normalizeEntryKey,
   type LookupSnapshot,
   type VideoRef,
-  type WebSnapshot,
 } from '@/shared/vocab';
 import type {
   BgcError,
@@ -218,6 +217,7 @@ function parseResult(v: unknown): LearningResult | undefined {
   const r = v as LearningResult;
   if (r.kind === 'translation' && isTranslationService(r.source) && typeof r.text === 'string') return r;
   if (r.kind === 'dictionary' && ['youdao', 'cambridge'].includes(r.entry?.source) && /^https:\/\//.test(r.entry.url) &&
+      typeof r.entry.headword === 'string' && (r.entry.forms === undefined || Array.isArray(r.entry.forms) && r.entry.forms.every(f => typeof f === 'string')) &&
       Array.isArray(r.entry.senses) && r.entry.senses.length && r.entry.senses.every(s => typeof s.definition === 'string')) return r;
   // M11：AI 查词兜底结果（主动查词、词典明确未命中时；与语境解释区分）
   if (r.kind === 'ai-definition' && r.source === 'ai' && typeof r.text === 'string' && r.text.length <= 6000 &&

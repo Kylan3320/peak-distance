@@ -47,6 +47,20 @@ export function primaryOfLang(tag: LanguageTag): string {
   return normalizeLangTag(tag).split('-')[0]!;
 }
 
+export function inheritedLanguage(node: Node): LanguageTag | undefined {
+  let element = node instanceof Element ? node : node.parentElement;
+  while (element) {
+    const tagged = element.closest('[lang]');
+    if (tagged) {
+      const lang = tagged.getAttribute('lang');
+      return isLanguageTag(lang) && normalizeLangTag(lang) !== 'und' ? normalizeLangTag(lang) : undefined;
+    }
+    const root = element.getRootNode();
+    element = root instanceof ShadowRoot ? root.host : null;
+  }
+  return undefined;
+}
+
 export function isTargetLanguage(tag: LanguageTag): boolean {
   return (TARGET_LANGUAGES as readonly string[]).includes(primaryOfLang(tag));
 }

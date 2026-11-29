@@ -1,5 +1,5 @@
 import { iconButton, actionMenu, labelIcon, uiIcon } from '@/shared/uiControls';
-import { t as tr, localize, onDisplayLanguageChange , message, setText, setLocalizedAttribute, materialLabel, scopeLabel, type UiText } from '@/shared/i18n';
+import { t as tr, message, setText, setLocalizedAttribute, materialLabel, scopeLabel, type UiText } from '@/shared/i18n';
 import { knowledgeFromAnswer, type KnowledgeRecord } from '@/shared/knowledge';
 import { knowledgeEditor } from './knowledgeView';
 import {
@@ -35,7 +35,7 @@ import {
 import { videoContextUrl } from '@/shared/vocab';
 import { fmtClock } from '@/shared/cues';
 import { createDeleteButton } from '@/shared/deleteButton';
-import { panelTransportFailure } from '@/shared/panel';
+import { sendPanelRequest, tabSend } from '@/shared/runtime';
 
 export interface ChatViewDeps {
   getActiveView(): string;
@@ -51,29 +51,8 @@ interface ChatScope {
 
 // ---- 基础工具 -------------------------------------------------------------------
 
-function send<T>(msg: unknown): Promise<T | null> {
-  return new Promise((resolve) => {
-    const failed = (reason: unknown) => {
-      console.warn('[pd] chat transport failed', { type: (msg as {type?:string}).type, reason: panelTransportFailure(reason) });
-      resolve(null);
-    };
-    try {
-      const pending = browser.runtime.sendMessage({ ...(msg as object), windowId: chatWindowId, editId: chatRecord?.editId }, (r: unknown) => {
-        const error = browser.runtime.lastError;
-        if (error) failed(error.message); else resolve((r as T) ?? null);
-      }) as unknown as Promise<unknown> | undefined;
-      void pending?.catch(failed);
-    } catch (error) { failed(error); }
-  });
-}
-
-function tabSend<T>(tabId: number, msg: unknown): Promise<T | null> {
-  return new Promise((resolve) => {
-    browser.tabs.sendMessage(tabId, msg, (r: unknown) => {
-      void browser.runtime.lastError;
-      resolve((r as T) ?? null);
-    });
-  });
+async function send<T>(msg: unknown): Promise<T | null> {
+  return await sendPanelRequest<T>({ ...(msg as object), windowId: chatWindowId, editId: chatRecord?.editId }) ?? null;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(

@@ -3,7 +3,7 @@ import { scopeEntries, buildReviewQueue } from '@/shared/review';
 import { effectiveEntryLanguage } from '@/shared/languages';
 import type { EntryView } from '@/shared/messages';
 import type { KnowledgeRecord } from '@/shared/knowledge';
-import { message, setText, languageLabel, setLocalizedAttribute, type UiText } from '@/shared/i18n';
+import { message, setText, languageLabel, type UiText } from '@/shared/i18n';
 import type { SelectionSnapshot } from '@/shared/panel';
 import { knowledgeRow } from './knowledgeView';
 import { choiceMenu, iconButton } from '@/shared/uiControls';
