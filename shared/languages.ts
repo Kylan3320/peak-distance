@@ -8,7 +8,7 @@ import { t } from './i18n';
 //   路由与去重用 primary 子标签；
 // - 'und' 表示“待确认”：可保存、可复习，但不参与跨语言标记；
 // - 词条稳定键 = `${lang}::${规范化表达}`；无 '::' 的旧键是前 M11 记录，
-//   语言由迁移批次按证据赋值（见 docs/specs/m11-multilingual-local-vault.md 第 5 节）；
+//   语言按旧记录中的证据迁移，见 docs/specs/vault-collections-sync.md 的「迁移」。
 // - 规范化不剥重音／撇号／连字符；仅按语言做大小写折叠，土耳其语用 tr 局部。
 
 /** 首版目标语言清单（M11 spec 3.1）。primary 子标签形式。 */

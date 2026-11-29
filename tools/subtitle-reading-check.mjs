@@ -20,7 +20,9 @@ const json={events:[
   {tStartMs:1000,dDurationMs:1000,segs:[{utf8:'one sentence.'}]},
   {tStartMs:2000,dDurationMs:1000,segs:[{utf8:'the next sentence'}]},
 ]};
-const output=process.env.PD_SUBTITLE_CHECK_OUTPUT || resolve('.upstream/subtitle-reading');await mkdir(output,{recursive:true});
+const output=process.env.PD_SUBTITLE_CHECK_OUTPUT || await mkdtemp(join(tmpdir(),'pd-subtitle-reading-results-'));
+await mkdir(output,{recursive:true});
+console.log('Subtitle reading check output:',output);
 
 if(!process.argv.includes('--packaged-only')) {
 // Run the real MAIN entrypoint, with a native request first returning empty and then valid data.

@@ -107,6 +107,7 @@ try {
 
   const frame=page.frameLocator('#pd-floating-panel iframe');
   await row(0).locator('.w').filter({hasText:'Bonjour'}).click();
+  await frame.locator('#blc-more').click();
   await frame.getByRole('button',{name:'带原句提问'}).click();
   await frame.locator('#chat-attachment-summary').filter({hasText:'Bonjour'}).waitFor();
   assert.equal(await frame.locator('#chat-attachment-summary').innerText(),'Bonjour');
@@ -117,6 +118,58 @@ try {
   const detail=frame.locator('#chat-attachment-detail');
   assert.ok((await detail.innerText()).includes('Bonjour tout le monde.'));
   console.log('PASS subtitle word card attaches the word as focus and only its original sentence as context');
+
+  await worker.evaluate(async () => {
+    await chrome.storage.local.set({deepseekApiKey:'disposable-test-key',aiLookupFallback:true});
+    globalThis.lookupOriginalFetch = globalThis.fetch;
+    globalThis.lookupCalls = 0;
+    globalThis.fetch = async url => {
+      if (!String(url).includes('/chat/completions')) throw new Error('Unexpected lookup request');
+      globalThis.lookupCalls++;
+      return Response.json({choices:[{message:{content:'释义：受控词义\n语境：法语字幕'},finish_reason:'stop'}]});
+    };
+  });
+  await command({type:'pd-panel-hide'});
+  await toggle.click();
+  const playerWord = word => page.locator('#blc-subs .w').getByText(word,{exact:true});
+  const lookup = page.locator('#blc-lookup-popup .card');
+  const bonjour = playerWord('Bonjour');
+  const aiCalls = () => worker.evaluate(() => globalThis.lookupCalls);
+  await bonjour.hover();
+  await lookup.locator('.def-label').getByText('浏览器内置翻译',{exact:true}).waitFor();
+  assert.equal(await aiCalls(),0,'Hovering a French subtitle word does not call AI');
+  await bonjour.click();
+  await lookup.getByText('受控词义',{exact:false}).waitFor();
+  assert.equal(await aiCalls(),1,'Clicking a hovered word performs one active lookup');
+  await bonjour.click();
+  await lookup.waitFor({state:'detached'});
+  assert.equal(await aiCalls(),1,'Clicking the expanded word closes it without another lookup');
+
+  await playerWord('le').click();
+  await lookup.getByText('受控词义',{exact:false}).waitFor();
+  assert.equal(await aiCalls(),2,'Clicking another word directly performs an active lookup');
+  await page.keyboard.press('Escape');
+  await lookup.waitFor({state:'detached'});
+
+  await playerWord('monde').press('Enter');
+  await lookup.getByText('受控词义',{exact:false}).waitFor();
+  assert.equal(await aiCalls(),3,'Keyboard activation performs an active lookup');
+  await page.keyboard.press('Escape');
+  await lookup.waitFor({state:'detached'});
+  await worker.evaluate(() => chrome.storage.local.set({aiLookupFallback:false}));
+  await playerWord('tout').hover();
+  await lookup.locator('.def-label').getByText('浏览器内置翻译',{exact:true}).waitFor();
+  await playerWord('tout').click();
+  await lookup.locator('.def-label').getByText('浏览器内置翻译',{exact:true}).waitFor();
+  assert.equal(await aiCalls(),3,'Promoting a preview respects disabled AI fallback');
+  await page.keyboard.press('Escape');
+  await toggle.click();
+  await page.locator('#blc-subs').waitFor({state:'detached'});
+  await worker.evaluate(async () => {
+    globalThis.fetch = globalThis.lookupOriginalFetch;
+    await chrome.storage.local.remove(['deepseekApiKey','aiLookupFallback']);
+  });
+  console.log('PASS multilingual subtitle hover, word activation, and AI fallback authorization');
 
   let finishBrazilian;
   const brazilianResponse = new Promise(resolve => { finishBrazilian = resolve; });

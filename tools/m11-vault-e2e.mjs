@@ -1,11 +1,6 @@
-// M11 C 阶段纵向链路检查（真实扩展 + 真实消息，Edge 自动化）：
-//   1. 页面把 OPFS 真实目录句柄写入 vault store → vaultConnect（首次导入/身份）
-//   2. save 语言词条（ja）→ 自动排队写入学库 → 词汇/ja/*.md 出现且内容正确
-//   3. 模拟 Obsidian 外部编辑（改 status + 添加“我的笔记”）→ vaultSync →
-//      本地词条状态与笔记更新（不同字段合并，V2）
-//   4. 本地改状态 + 外部再改同一状态 → vaultSync → 冲突保留双方、本地不丢（V3 部分）
-//   5. vaultDisconnect → 文件保留、状态未连接；重连（vaultConnect）不重复导入
-// 真实目录授权与跨浏览器并发为第二层（需用户），此处 OPFS 即真实目录句柄接口。
+// 用真实扩展、Edge 和 OPFS 目录句柄验证连接、读写与设置界面。
+// 覆盖保存到生词本.md、外部编辑、冲突保留、文件错误和断开重连。
+// OPFS 提供目录句柄，无需调用浏览器的文件夹选择器。
 // 运行：node tools/m11-vault-e2e.mjs
 import { extensionPath as extension } from './extension-path.mjs';
 import { chromium } from 'playwright-core';

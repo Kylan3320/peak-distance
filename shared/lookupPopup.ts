@@ -766,7 +766,12 @@ export function createLookupPopup(opts: {
       void requestLookup();
     },
     isCompact() { return !!pinned?.compact; },
-    expand() { if (pinned) { pinned.compact = false; renderPopup(); } },
+    expand() {
+      if (!pinned?.compact) return;
+      pinned.compact = false;
+      if (pinned.result?.kind === 'dictionary') renderPopup();
+      else void requestLookup(pinned.source);
+    },
     close(silent) {
       closePopup(silent);
     },

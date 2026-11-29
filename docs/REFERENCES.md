@@ -24,7 +24,7 @@
 
 ## 已移植：yt-dual-subs
 
-commit：[5657c8a18ca30c84b5d4662bca58e3e9214ffdff](https://github.com/Gythiro/yt-dual-subs/commit/5657c8a18ca30c84b5d4662bca58e3e9214ffdff)；本地参考副本 `.upstream/yt-dual-subs` 不入库。
+复查移植来源时使用固定的[上游提交 5657c8a](https://github.com/Gythiro/yt-dual-subs/commit/5657c8a18ca30c84b5d4662bca58e3e9214ffdff)。
 
 | 原文件 | 本地落点 | 范围 |
 | --- | --- | --- |

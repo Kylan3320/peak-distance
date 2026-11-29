@@ -1,23 +1,21 @@
 import { encodeProse, decodeProse } from './prose';
-// M11 学习库 Markdown 格式（spec 4.2 / 4.3 / 4.4，docs/specs/m11-multilingual-local-vault.md）：
-// 词条 / 句子 / 偏好的序列化、解析、受管写入与三方合并。纯逻辑，无 DOM /
-// 无浏览器 API，可在 Node 下离线检查（tools/m11-vault-format-check.ts）。
+// 学习库格式与合并规则见 docs/specs/vault-collections-sync.md。
+// 本模块提供词条、句子和偏好的序列化、解析与三方合并。
 //
 // 格式要点与权衡：
 // - frontmatter 为简单 `key: value` 行；值含 `:`、引号、换行、首尾空白或以
 //   `#` 开头时写 JSON 字符串形式 `"..."`（与 YAML 双引号串兼容），保证往返
 //   无损。因此形如 `ja::学ぶ` 的 id 恒为转义形式（任务规定的转义规则）。
 // - 受管内容仅 frontmatter 的 id/language/expression/status 与“原句”块。
-//   “我的笔记”、未知 frontmatter 键、未知正文块原样保留（spec 4.3）；解析
+//   “我的笔记”、未知 frontmatter 键、未知正文块原样保留；解析
 //   时未知内容进入 `unknown`，不丢弃。
 // - “释义”块是给人看的纯文本（来源行 + 文本），渲染自最新的可用结果；
 //   apply 时文件已有该块则保留文件版本（用户可能在 Obsidian 编辑过）。
 // - 语境块只承载人类可读行 + 必要关联（视频引用、收藏时间戳）。词典结果的
-//   完整 senses/URL、AI 结果的语言对快照按 spec 4.2 不塞进正文，解析按
+//   完整 senses/URL、AI 结果的语言对快照不写入这一格式的正文，解析按
 //   “缩减等价”恢复：translation 全量；dictionary 恢复来源 + 选中释义
 //   （重建为单 sense 的最小 entry）；ai-definition 恢复文本与模型，语言对
-//   按词条语言 + 默认理解语言；ai-context 恢复来源与文本。完整恢复由 FS
-//   层的辅助元数据（.peak-distance/）负责。
+//   按词条语言和默认理解语言，ai-context 恢复来源与文本。集合文档另有恢复数据。
 // - forms / createdAt / updatedAt 不写入词条正文（spec 格式无此字段），往返
 //   不承诺恢复，由本机记录承载。
 // - note 与本机笔记同源；文件中的笔记小节用于外部编辑与三方合并。
@@ -801,7 +799,7 @@ export function applyPreferenceToDocument(pref: VaultPreferenceRecord, source: s
   return bom + text;
 }
 
-/** 缺失条目用默认值（spec 4.2）：默认理解语言缺省为 zh-Hans，覆盖列表缺省为空。 */
+/** 缺失条目使用默认理解语言和空覆盖列表。 */
 export function parsePreferenceDocument(text: string): ParsedPreferenceDocument {
   const overrides: Record<string, string> = {};
   const unknown: string[] = [];
@@ -827,7 +825,7 @@ export function parsePreferenceDocument(text: string): ParsedPreferenceDocument 
   };
 }
 
-// ===== 三方合并（spec 4.4）=======================================================
+// ===== 三方合并 =================================================================
 
 export type MergeOutcome<T> =
   | { kind: 'merged'; value: T; tookFile: string[] } // tookFile = 采用了文件侧的字段名
@@ -903,7 +901,7 @@ function mergeForms(base: string[], local: string[], file: string[]): string[] {
 }
 
 /**
- * 规则（spec 4.4）：status 双方同改不同值 → 冲突；note 双方都改且不同 → 冲突；
+ * 双方对 status 或 note 作出不同修改时产生冲突。
  * 原句按语境身份合并新增和删除；一方改一方未改 →
  * 取改方；两边改成相同 → 一致。base 为 null（无共同祖先）时标量差异按冲突
  * 处理（不按时间或“已掌握优先”裁决）；删除由调用方（FS 层）处理。
@@ -945,7 +943,7 @@ export function mergeVocabRecord(
   const hasNote =
     local.note !== undefined || file.note !== undefined || base?.note !== undefined;
 
-  // --- 身份（id/language/expression 成组处理：外部改身份应走扩展入口，spec 4.3）---
+  // id、language 和 expression 作为同一身份处理。
   type Identity = Pick<VaultVocabRecord, 'id' | 'language' | 'expression'>;
   const sameIdentity = (a: Identity, b: Identity): boolean =>
     a.id === b.id && a.language === b.language && a.expression === b.expression;

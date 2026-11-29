@@ -9,14 +9,14 @@
 // 用法：npm run selection-check [-- --real-video]
 import { extensionPath as extension } from './extension-path.mjs';
 import { chromium } from 'playwright-core';
-import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, cpSync } from 'node:fs';
+import { readFileSync, mkdtempSync, writeFileSync, rmSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, basename } from 'node:path';
 import { createServer } from 'node:http';
 
 const profile = mkdtempSync(join(tmpdir(), 'blc-sel-'));
-const output = resolve('.upstream/selection-check');
-mkdirSync(output, { recursive: true });
+const output = mkdtempSync(join(tmpdir(), 'pd-selection-results-'));
+console.log('Selection check output:', output);
 const realVideo = process.argv.includes('--real-video');
 const results = [];
 const check = (name, ok, detail = '') => {

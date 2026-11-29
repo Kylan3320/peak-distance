@@ -1,5 +1,5 @@
 // Real browser IndexedDB and production sync code share a disposable disk directory.
-// Only the native directory handle boundary is adapted; native handles/UI are covered by m11-vault-e2e.mjs.
+// Only the directory handle boundary is adapted here; OPFS handles and settings UI are covered by m11-vault-e2e.mjs.
 import assert from "node:assert/strict";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
