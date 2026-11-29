@@ -52,10 +52,21 @@ try {
   if(process.argv.includes('--status-only')) {
     await send({type:'setStatus',key:'en::hilarious',status:'learning',vaultId:null});
     await panel.getByRole('button',{name:'原句复习',exact:true}).click();
-    await panel.locator('#review-body').getByRole('button',{name:'英语',exact:true}).click();
-    assert.equal(await panel.locator('.review-navigation select').inputValue(),'0');
+    await panel.locator('#review-body').getByRole('button',{name:/英语/}).click();
+    assert.equal(await panel.locator('#review-progress select').inputValue(),'0');
     await panel.getByRole('button',{name:'显示单词',exact:true}).click();
     assert.equal(await panel.getByRole('button',{name:'学习中',exact:true}).count(),0);
+    await panel.locator('.review-gap[aria-pressed=true]').click();
+    assert.equal(await panel.locator('.review-gap').getAttribute('aria-pressed'),'false');
+    await panel.getByRole('button',{name:'显示释义',exact:true}).click();
+    await panel.getByRole('button',{name:'隐藏释义',exact:true}).click();
+    assert.equal(await panel.locator('#review-meaning-text').isVisible(),false);
+    await panel.getByRole('button',{name:'返回语言目录'}).click();
+    const language=panel.locator('.review-language-row').filter({hasText:'英语'});
+    assert.ok((await language.innerText()).includes('1 题'));
+    await language.click();
+    await panel.getByRole('button',{name:'显示单词',exact:true}).click();
+    await panel.locator('.review-steps .ui-action-wrap > button').click();
     assert.equal(await panel.getByRole('button',{name:'将整个词条移出复习',exact:true}).count(),1);
     assert.equal((await send({type:'listEntries'})).entries[0].status,'learning');
     await panel.getByRole('button',{name:'将整个词条移出复习',exact:true}).click();

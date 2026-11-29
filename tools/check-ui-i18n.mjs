@@ -69,11 +69,19 @@ try {
     await search.fill('');
     await sentenceRows.filter({hasText:'A clear night.'}).waitFor();
   }
+  await search.fill('learning');
+  const wordRoute=panel.locator('#sentences-list .search-route');
+  await wordRoute.waitFor();
+  assert.equal(await panel.locator('.library-tabs [data-view=sentences]').getAttribute('data-matches'),'0');
+  await wordRoute.press('Enter');
+  await panel.locator('#list .entry').filter({hasText:'learning'}).waitFor();
+  assert.equal(await search.inputValue(),'learning');
+  await panel.locator('.library-tabs [data-view=sentences]').click();
   await search.fill('not-a-match');
   await options.locator('#displayLanguage').selectOption('en');
   await panel.getByRole('searchbox',{name:'Search sentences'}).waitFor();
-  await panel.getByText('No matching sentences.',{exact:true}).waitFor();
-  await panel.locator('#sentences-list [data-i18n="清除搜索"]').click();
+  await panel.getByText('No matches',{exact:true}).waitFor();
+  await panel.locator('#clear-search').click();
   assert.equal(await search.inputValue(),'');
   await panel.waitForFunction(()=>document.querySelectorAll('#sentences-list .entry').length===2);
   await options.locator('#displayLanguage').selectOption('zh-Hans');

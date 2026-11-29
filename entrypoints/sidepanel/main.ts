@@ -18,9 +18,9 @@ import { CHAT_ADD_ICON } from '@/shared/brand';
 // 数据全部来自 background 的 IndexedDB；vocab-changed 广播后刷新。
 // 字幕控制消息经 tabs.sendMessage 直达当前标签页，携带 videoId 防串页。
 
-import { choiceMenu, iconButton, learningStatus, uiIcon } from '@/shared/uiControls';
+import { actionMenu, choiceMenu, iconButton, learningStatus, uiIcon } from '@/shared/uiControls';
 import type { EntryView, SubViewState, ChatSourceInfo, SubtitleRowAction, SubtitleRowOperation, SubtitleRowRef } from '@/shared/messages';
-import { videoContextUrl, blankExpression, generalMeaning, VOCAB_STATUS_LABEL, visibleVocabStatus, type LearningResult, type SavedSentence, type VideoRef, type VocabStatus } from '@/shared/vocab';
+import { videoContextUrl, reviewExpressionParts, generalMeaning, VOCAB_STATUS_LABEL, visibleVocabStatus, type LearningResult, type SavedSentence, type VideoRef, type VocabStatus } from '@/shared/vocab';
 import { buildReviewQueue, refreshQueue, scopeEntries, type LearningScope, type ReviewItem } from '@/shared/review';
 import { createArticleLearning, articleSource, collectionTab, type ArticleLearningSnapshot, type LearningCategory } from './articleLearning';
 import { appendKnowledgeBody, knowledgeRow } from './knowledgeView';
@@ -113,7 +113,7 @@ const returnedVideoSnapshot=(video:ReturnedVideo|null)=>video?{...video,state:{.
 let returnedVideo:ReturnedVideo|null=null;
 let restoreReturnedVideo=false;
 let libraryId:string|null=null;
-interface ReviewSession extends LearningScope { vaultId?:string|null;category: LearningCategory; source?: SourceDescriptor; returnTo: 'list' | 'article' | 'video'; article?: ArticleLearningSnapshot; video?: ReturnedVideo }
+interface ReviewSession extends LearningScope { fromDirectory?:boolean; vaultId?:string|null;category: LearningCategory; source?: SourceDescriptor; returnTo: 'list' | 'article' | 'video'; article?: ArticleLearningSnapshot; video?: ReturnedVideo }
 interface PanelSnapshot {settingsAi?:boolean;vaultId?:string|null;view?:string;previousView?:string;search?:string;reviewQueue?:ReviewItem[];reviewIdx?:number;revealed?:boolean;definitionRevealed?:boolean;reviewSession?:ReviewSession;knowledgeQueue?:KnowledgeRecord[];article?:ArticleLearningSnapshot;returnedVideo?:ReturnedVideo|null;scroll?:Record<string,number>;video?:{tab?:string;follow?:boolean;top?:number};chat?:ChatViewSnapshot}
 const settingsView=mountSettings(document.getElementById('settings-body')!, {
   active: () => currentView === 'settings' && activePanel,
@@ -128,6 +128,7 @@ let closeTimer:ReturnType<typeof setTimeout>|undefined;
 let lookupTarget='';
 const currentMain=()=>document.getElementById('view-'+currentView);
 const searchInput = document.querySelector<HTMLInputElement>('#search')!;
+const clearSearchButton = document.querySelector<HTMLButtonElement>('#clear-search')!;
 const libraryViews = ['list','sentences','knowledge'];
 const librarySyncNotice = document.getElementById('library-sync-notice')!;
 const librarySyncAction = librarySyncNotice.querySelector('button')!;
@@ -167,7 +168,7 @@ async function persistPanel() {
 
 
 function switchView(view: string): void {
-  if (view === currentView) {if(view==='knowledge')void refreshKnowledge();return;}
+  if (view === currentView) {if(view==='knowledge')void refresh();return;}
   feedback('');
   lookupPopup.close();document.querySelector<HTMLElement>('#language-filter :popover-open')?.hidePopover();closePanelSelectionActions();
   const prev = currentView;
@@ -221,16 +222,22 @@ function labelIcon(button: HTMLElement, icon: Parameters<typeof uiIcon>[0], labe
 
 const workspaceTitle = document.getElementById('workspace-title')!;
 const workspaceBack = document.getElementById('workspace-back')! as HTMLButtonElement;
+const reviewProgress = document.getElementById('review-progress')!;
 function renderWorkspaceTitle() {
+  reviewProgress.hidden=currentView!=='review' || reviewSession.category!=='vocab' || !reviewQueue.length || reviewIdx>=reviewQueue.length;
+  workspaceTitle.removeAttribute('title');
   workspaceBack.hidden = currentView !== 'settings' && currentView !== 'review';
   workspaceTitle.classList.toggle('reading-title',currentView==='subs');
   if (currentView === 'review') {
     const scope = reviewSession.source?.title || reviewSession.source?.url;
-    setText(workspaceTitle, message('{scope} · {category}', {
+    if(reviewSession.category==='vocab'){
+      setText(workspaceTitle,reviewSession.language ? message('{language}复习',{language:languageLabel(reviewSession.language)}) : message('词语复习'));
+      if(scope)setLocalizedAttribute(workspaceTitle,'title',scope);
+    }else setText(workspaceTitle, message('{scope} · {category}', {
       scope: scope || message(reviewSession.returnTo==='list'?'生词本':'当前内容'),
       category: message(reviewSession.category==='knowledge'?'知识点':'生词'),
     }));
-    labelIcon(workspaceBack,'back',message(reviewSession.returnTo==='list'?'返回生词本':'返回当前内容'));
+    labelIcon(workspaceBack,'back',message(reviewSession.fromDirectory?'返回语言目录':reviewSession.returnTo==='list'?'返回生词本':'返回当前内容'));
   } else {
     const label = currentView==='settings' ? '设置' : currentView==='subs' ? '当前内容' : currentView==='chat' ? '空白对话标题' : '生词本';
     setText(workspaceTitle,message(label));
@@ -261,6 +268,8 @@ for (const [view,icon,label] of [['subs','article','当前内容'],['list','libr
 labelIcon(document.getElementById('open-settings')!,'settings',message('设置'));
 labelIcon(document.getElementById('panel-close')!,'close',message('关闭面板'));
 document.querySelector('.search-icon')!.innerHTML = uiIcon('search');
+labelIcon(clearSearchButton,'close',message('清除搜索'));
+clearSearchButton.onclick = () => {searchInput.value='';searchInput.focus();void refresh();};
 const libraryReview = document.getElementById('review-library')!;
 libraryReview.innerHTML = uiIcon('review');
 setLocalizedAttribute(libraryReview, 'title', message('原句复习'));
@@ -297,25 +306,13 @@ async function refreshSentences(): Promise<void> {
   const r = await send<{ ok:boolean; sentences:SavedSentence[]; vaultId:string|null }>({ type:'listSentences' });
   if (currentView !== 'sentences' || generation !== listGeneration) return;
   const body = document.getElementById('sentences-list')!;
-  if (!r?.ok) { body.querySelector('.list-retry')?.remove();body.prepend(retryRow(refreshSentences));return; }
+  if (!r?.ok) { body.replaceChildren(searchReadError());return; }
   body.replaceChildren();
   const query = searchInput.value.trim().toLocaleLowerCase();
-  const sentences = query ? r.sentences.filter(({ text, zh }) =>
-    text.toLocaleLowerCase().includes(query) || zh?.toLocaleLowerCase().includes(query),
-  ) : r.sentences;
+  const sentences = matchingSentences(r.sentences,query);
   if (!sentences.length) {
-    const empty = el('div', 'empty');
-    empty.append(el('span', undefined, message(query ? '没有匹配的句子' : '还没有收藏的字幕句子')));
-    if (query) {
-      const clear = el('button', undefined, message('清除搜索'));
-      clear.onclick = () => {
-        searchInput.value = '';
-        searchInput.focus();
-        void refreshSentences();
-      };
-      empty.append(clear);
-    }
-    body.append(empty);
+    if (query) await showSearchAlternatives(body,'sentences',query,r.vaultId,generation);
+    else body.append(el('p','search-status',message('暂无收藏')));
   }
   for (const saved of sentences) body.append(renderSavedSentence(saved,r.vaultId));
 }
@@ -578,12 +575,72 @@ function retryRow(retry: () => void): HTMLElement {
   return row;
 }
 
+function matchingSentences(rows: SavedSentence[], query: string) {
+  return rows.filter(s=>s.text.toLocaleLowerCase().includes(query) || s.zh?.toLocaleLowerCase().includes(query));
+}
+function matchingKnowledge(rows: KnowledgeRecord[], query: string, filter: string) {
+  return rows.filter(k=>(filter==='all'||k.language===filter) && `${k.title}\n${k.body}`.toLocaleLowerCase().includes(query));
+}
+function searchReadError() {
+  const row=el('div','search-read-error');
+  row.append(el('span',undefined,message('读取失败')));
+  const retry=el('button','quiet',message('重试'));
+  retry.onclick=()=>void refresh(); row.append(retry);return row;
+}
+async function showSearchAlternatives(body: HTMLElement, view: string, query: string, vaultId: string|null, generation: number) {
+  const filter=localStorage.getItem('blc-lang-filter')??'all';
+  const categories = [
+    {view:'list',label:'词语',icon:'library'},
+    {view:'sentences',label:'句子',icon:'article'},
+    {view:'knowledge',label:'知识点',icon:'bookmark'},
+  ] as const;
+  const counts=await Promise.all(categories.map(async category=>{
+    if(category.view===view)return 0;
+    if(category.view==='list'){
+      const r=await send<{ok:boolean;vaultId:string|null;entries:EntryView[]}>({type:'listEntries',query,language:filter});
+      return r?.ok && r.vaultId===vaultId ? r.entries.length : null;
+    }
+    if(category.view==='sentences'){
+      const r=await send<{ok:boolean;vaultId:string|null;sentences:SavedSentence[]}>({type:'listSentences'});
+      return r?.ok && r.vaultId===vaultId ? matchingSentences(r.sentences,query).length : null;
+    }
+    const r=await send<{ok:boolean;vaultId:string|null;records:KnowledgeRecord[]}>({type:'listKnowledge'});
+    if(!r?.ok||r.vaultId!==vaultId)return null;
+    const active=r.records.some(k=>k.language===filter)?filter:'all';
+    return matchingKnowledge(r.records,query,active).length;
+  }));
+  if(generation!==listGeneration || currentView!==view)return;
+  body.replaceChildren();
+  for(const [index,category] of categories.entries()){
+    const count=counts[index];
+    if(!count)continue;
+    const row=el('button','search-route');
+    row.innerHTML=uiIcon(category.icon);
+    row.append(el('span',undefined,message(category.label)),el('small',undefined,message('{count} 条',{count})));
+    row.insertAdjacentHTML('beforeend',uiIcon('next'));
+    setLocalizedAttribute(row,'aria-label',message('查看{category}匹配（{count}）',{category:message(category.label),count}));
+    row.onclick=()=>{switchView(category.view);document.querySelector<HTMLButtonElement>(`.library-tabs [data-view="${category.view}"]`)?.focus()};
+    body.append(row);
+  }
+  if(body.childElementCount){
+    const active=document.querySelector<HTMLElement>('.library-tabs .active')!;
+    active.dataset.matches='0';
+    setLocalizedAttribute(active,'aria-label',message('{category}，0 条匹配',{category:message(categories.find(c=>c.view===view)!.label)}));
+  }
+  if(counts.includes(null))body.append(searchReadError());
+  else if(!body.childElementCount)body.append(el('p','search-status',message('无匹配结果')));
+}
+
 async function refresh(): Promise<void> {
+  clearSearchButton.hidden=!searchInput.value;
+  for(const tab of document.querySelectorAll<HTMLElement>('.library-tabs [data-matches]')){
+    delete tab.dataset.matches;delete tab.dataset.i18nAriaLabel;tab.removeAttribute('data-i18n-aria-label-values');tab.removeAttribute('aria-label');
+  }
   if (currentView === 'knowledge') return refreshKnowledge();
   if (currentView === 'sentences') return refreshSentences();
   const generation = ++listGeneration;
   const list = document.getElementById('list')!;
-  const q = (document.getElementById('search') as HTMLInputElement).value;
+  const q = searchInput.value.trim();
   const r = await send<{ ok: boolean; entries?: EntryView[]; vaultId: string | null }>({
     type: 'listEntries',
     query: q || undefined,
@@ -600,7 +657,7 @@ async function refresh(): Promise<void> {
   // 语言筛选：全部 / 待确认 / 出现过的语言（记住选择，spec 3.4）。
   const langs = [...new Set(r.entries.map((e) => effectiveEntryLanguage(e)).filter((l): l is string => !!l))].sort();
   let filter = localStorage.getItem('blc-lang-filter') ?? 'all';
-  if (filter !== 'all' && filter !== 'und' && !langs.includes(filter)) {
+  if (!q.trim() && filter !== 'all' && filter !== 'und' && !langs.includes(filter)) {
     filter = 'all'; // 存储语言已不存在（词条删除等）：回退全部并回写
     localStorage.setItem('blc-lang-filter', 'all');
   }
@@ -608,8 +665,9 @@ async function refresh(): Promise<void> {
   const filtered = filter === 'all' ? r.entries : r.entries.filter((e) => effectiveEntryLanguage(e) === filter);
   (libraryReview as HTMLButtonElement).disabled = !buildReviewQueue(filtered).length;
   if (filtered.length === 0) {
-    const empty = el('div', 'empty', q ? message('没有匹配的表达') : filter !== 'all' ? message('该语言暂无词条') : message('还没有收藏的表达。在网页上选中一个词或短语，点击“查词”开始。'));
-    if (q || filter!=='all') {
+    if(q){await showSearchAlternatives(list,'list',q.trim().toLocaleLowerCase(),r.vaultId,generation);return;}
+    const empty = el('div', 'empty', message(filter !== 'all' ? '该语言暂无词条' : '暂无收藏'));
+    if (filter!=='all') {
       const clear=el('button',undefined,message('清除语言筛选'));clear.onclick=clearSearch;empty.append(clear);
     }
     list.append(empty);
@@ -637,7 +695,7 @@ async function refreshKnowledge(): Promise<void> {
     await browser.storage.session.remove(focusKey);
     if (requested.vaultId !== r.vaultId) feedback(message('学习库已切换，请重新打开翻译卡'));
     else if (!r.records.some(k=>k.id===requested.id)) feedback(message('收藏已删除或无法打开'));
-    else {(document.getElementById('search') as HTMLInputElement).value='';localStorage.setItem('blc-lang-filter','all');}
+    else {searchInput.value='';clearSearchButton.hidden=true;localStorage.setItem('blc-lang-filter','all');}
   }
   const query = (document.getElementById('search') as HTMLInputElement).value.trim().toLocaleLowerCase();
   const languages = [...new Set(r.records.map(k=>k.language))].sort();
@@ -646,15 +704,16 @@ async function refreshKnowledge(): Promise<void> {
   renderLangControls(filter,languages,r.records.map(k=>({key:k.id,language:k.language})));
   const opened = new Set([...target.querySelectorAll<HTMLDetailsElement>('details[open]')].map(n=>n.dataset.id));
   target.replaceChildren();
-  for (const record of r.records.filter(k=>(filter==='all'||k.language===filter) && (!query || `${k.title}\n${k.body}`.toLocaleLowerCase().includes(query)))) {
-    const row = knowledgeRow(record,r.vaultId,send,()=>void refreshKnowledge());
+  for (const record of matchingKnowledge(r.records,query,filter)) {
+    const row = knowledgeRow(record,r.vaultId,send,()=>void refresh());
     row.open = opened.has(record.id) || requested?.vaultId===r.vaultId && requested.id===record.id;
     target.append(row);
     if (row.open && requested?.id===record.id) row.scrollIntoView({block:'nearest'});
   }
   if (!target.children.length) {
-    const empty=el('div','empty',message(query || filter!=='all' ? '没有匹配的学习记录' : '暂无知识点，可从翻译卡或问答中收藏。'));
-    if (query || filter!=='all') {
+    if(query){await showSearchAlternatives(target,'knowledge',query,r.vaultId,generation);return;}
+    const empty=el('div','empty',message(filter!=='all' ? '没有匹配的学习记录' : '暂无收藏'));
+    if (filter!=='all') {
       const clear=el('button',undefined,message('清除语言筛选'));clear.onclick=clearSearch;empty.append(clear);
     }
     target.append(empty);
@@ -1152,6 +1211,9 @@ function beginReview(session: ReviewSession) {
   if(currentView==='review')void startReview();else switchView('review');
 }
 function exitReview() {
+  if(reviewSession.fromDirectory){
+    beginReview({...reviewSession,language:undefined,fromDirectory:false});return;
+  }
   if (reviewSession.returnTo === 'article' && reviewSession.article) articleLearning.restore({ ...reviewSession.article, pinned: true });
   if(reviewSession.returnTo==='video' && reviewSession.video){returnedVideo=structuredClone(reviewSession.video);restoreReturnedVideo=true;}
   switchView(reviewSession.returnTo === 'list' ? 'list' : 'subs');
@@ -1173,11 +1235,25 @@ async function startReview(): Promise<void> {
   if(!r?.ok||!r.entries){document.getElementById('review-body')!.replaceChildren(retryRow(startReview));return;}
   if(r.vaultId!==session.vaultId){void checkLearningLibrary();return;}
   if(!session.language) {
-    const body=document.getElementById('review-body')!;body.replaceChildren(el('p',undefined,message('请选择一种语言开始复习')));
-    for(const lang of [...new Set(scopeEntries(r.entries,session).map(e=>effectiveEntryLanguage(e)??'und'))].sort()) {
-      const button=el('button','ghost',languageLabel(lang));button.onclick=()=>{session.language=lang;void startReview();};body.append(button);
+    renderWorkspaceTitle();
+    const body=document.getElementById('review-body')!;
+    const languages=new Map(r.entries.map(e=>[e.key,effectiveEntryLanguage(e)??'und']));
+    const counts=new Map<string,number>();
+    for(const item of buildReviewQueue(r.entries,session)){
+      const language=languages.get(item.key)!;
+      counts.set(language,(counts.get(language)??0)+1);
     }
-    const back=el('button','ghost',message('退出复习'));back.onclick=exitReview;body.append(back);void persistPanel();return;
+    body.replaceChildren();
+    for(const [language,count] of [...counts].sort(([a],[b])=>a.localeCompare(b))){
+      const button=el('button','review-language-row');
+      const code=el('span','review-language-code',language==='und'?'—':language.split('-')[0]!.toUpperCase());
+      code.setAttribute('aria-hidden','true');
+      button.append(code,el('span',undefined,languageLabel(language)),el('small',undefined,message('{count} 题',{count})));
+      button.onclick=()=>{session.language=language;session.fromDirectory=session.returnTo==='list';void startReview();};
+      body.append(button);
+    }
+    if(!counts.size)body.append(el('p','empty',message('本范围内暂无待复习的词条')));
+    void persistPanel();return;
   }
   reviewQueue = buildReviewQueue(r.entries,session);
   moveReview(0);
@@ -1190,7 +1266,8 @@ function renderReview(): void {
   const knowledge=reviewSession.category==='knowledge';
   const length=knowledge?knowledgeQueue.length:reviewQueue.length;
   renderWorkspaceTitle();
-  if (reviewSession.language) body.append(el('p','hint review-language',languageLabel(reviewSession.language)));
+  if (!knowledge && !reviewSession.language) {void startReview();return;}
+  if (knowledge && reviewSession.language) body.append(el('p','hint review-language',languageLabel(reviewSession.language)));
   void persistPanel();
 
   if (!length) {
@@ -1215,12 +1292,14 @@ function renderReview(): void {
   }
   jump.value = reviewIdx >= length ? '' : String(reviewIdx);
   jump.onchange = () => moveReview(Number(jump.value));
-  const next = iconButton('next',message('下一条'));
+  const last=!knowledge && reviewIdx===length-1;
+  const next = iconButton(last?'check':'next',message(last?'完成复习':'下一条'));
   next.disabled = reviewIdx >= length;
   next.onclick = () => moveReview(reviewIdx + 1);
   const shuffle = iconButton('shuffle',message('打乱顺序'));
   shuffle.disabled = length < 2; shuffle.onclick = shuffleReview;
-  navigation.append(previous, jump, next, shuffle); body.append(navigation);
+  if(knowledge || reviewIdx>=length){navigation.append(previous,jump,next,shuffle);body.append(navigation);}
+  else reviewProgress.replaceChildren(jump);
   if (reviewIdx >= length) {
     body.appendChild(el('div', 'empty', message('本轮复习完成 🎉')));
     const row = el('div', 'review-actions');
@@ -1244,63 +1323,61 @@ function renderReview(): void {
   }
   const it = reviewQueue[reviewIdx]!;
   const card = el('div', 'review-card');
-  const { text, count } = blankExpression(it.sentence, it.expression);
-  const sentence = el('p', 'sentence', count ? text : it.sentence);
-  if (!count) setLocalizedAttribute(sentence, 'title', message('（原句中未找到该表达的精确匹配）'));
-  card.appendChild(sentence);
+  const sentence=el('p','sentence');
+  const parts=reviewExpressionParts(it.sentence,it.expression);
+  const words: {button:HTMLButtonElement; text:string}[]=[];
+  function gap(text:string){
+    const button=el('button','review-gap');
+    words.push({button,text});
+    button.onclick=()=>{revealed=!revealed;updateAnswers();void persistPanel();};
+    return button;
+  }
+  parts.forEach((part,i)=>sentence.append(i%2 ? gap(part) : part));
+  if(parts.length===1){
+    sentence.append(' ',gap(it.expression));
+    setLocalizedAttribute(sentence,'title',message('（原句中未找到该表达的精确匹配）'));
+  }
 
-  const meta = el('div', 'review-meta');
-  const src = el('a', 'source');
-  src.href = it.url;
-  src.target = '_blank';
-  src.rel = 'noopener';
-  src.textContent =
-    it.sourceType === 'video' && it.video
-      ? `YouTube · ${fmtClock(it.video.startMs)}`
-      : it.title;
-  if (!src.textContent) setText(src,message('打开来源'));
-  src.title = it.title;
-  meta.appendChild(src);
-  meta.appendChild(el('time', 'time', fmtTime(it.createdAt)));
-  card.appendChild(meta);
+  const footer=el('div','review-footer');
+  const meaningToggle=el('button','review-meaning',message('释义'));
+  const annotation=el('div','review-annotation');
+  const meaning=it.definition || generalMeaning(it.reference);
+  if(!it.definition && meaning && it.reference)annotation.append(el('p','hint',meaningSource(it.reference)));
+  annotation.append(meaning?el('p','definition',meaning):el('p','no-def',message('未保存释义')));
+  annotation.id='review-meaning-text';
+  meaningToggle.setAttribute('aria-controls',annotation.id);
+  meaningToggle.onclick=()=>{definitionRevealed=!definitionRevealed;updateAnswers();void persistPanel();};
 
-  if (revealed) {
-    const rv = el('div', 'review-reveal');
-    rv.appendChild(el('div', 'word', it.expression));
-    card.appendChild(rv);
+  const more=actionMenu();
+  const menuAction=(label:UiText,run:()=>void)=>{
+    const b=el('button',undefined,label);
+    b.onclick=()=>{more.menu.hidePopover();run();};
+    more.menu.append(b);return b;
+  };
+  menuAction(message('打乱顺序'),shuffleReview).disabled=length<2;
+  menuAction(message('返回来源'),()=>{
+    if(it.sourceType==='video')window.open(it.url,'_blank','noopener');
+    else void locateSavedText(it.url,it.sentence).then(found=>feedback(found?'':message('页面已变化，显示保存的原文'),!found));
+  });
+  const remove=menuAction(message('将整个词条移出复习'),()=>void reviewStatus('known'));
+  function updateAnswers(){
+    for(const {button,text} of words){
+      button.textContent=revealed?text:'···';
+      button.setAttribute('aria-pressed',String(revealed));
+      const label=revealed?message('隐藏{word}',{word:text}):message('显示单词');
+      setLocalizedAttribute(button,'aria-label',label);setLocalizedAttribute(button,'title',label);
+    }
+    meaningToggle.setAttribute('aria-expanded',String(definitionRevealed));
+    setLocalizedAttribute(meaningToggle,'aria-label',message(definitionRevealed?'隐藏释义':'显示释义'));
+    annotation.hidden=!definitionRevealed;
+    remove.hidden=!revealed;
   }
-  const annotation = el('div', 'review-annotation');
-  if (definitionRevealed) {
-    const meaning = it.definition || generalMeaning(it.reference);
-    if (!it.definition && meaning && it.reference) annotation.append(el('p', 'hint', meaningSource(it.reference)));
-    annotation.append(meaning ? el('p', 'definition', meaning) : el('div', 'no-def', message('未保存释义')));
-  } else {
-    const revealMeaning = iconButton('reveal',message('显示释义'));
-    revealMeaning.onclick = () => { definitionRevealed = true; renderReview(); };
-    annotation.append(revealMeaning);
-  }
-  const actions = el('div', 'review-actions');
-  if (!revealed) {
-    const reveal = iconButton('reveal',message('显示单词'));
-    reveal.addEventListener('click', () => {
-      revealed = true;
-      renderReview();
-    });
-    card.append(reveal);
-  } else {
-    const known = iconButton('pause',message('将整个词条移出复习'));
-    known.classList.add('learning-status');
-    known.addEventListener('click', () => void reviewStatus('known'));
-    actions.appendChild(known);
-    const back = iconButton(it.sourceType==='video'?'external':'locate',message('返回来源'));
-    back.addEventListener('click', () => {
-      if(it.sourceType==='video')window.open(it.url, '_blank', 'noopener');
-      else void locateSavedText(it.url,it.sentence).then(found=>feedback(found ? '' : message('页面已变化，显示保存的原文'),!found));
-    });
-    actions.appendChild(back);
-  }
-  card.append(annotation,actions);
-  body.appendChild(card);
+  updateAnswers();
+  const controls=el('div','review-steps');
+  controls.append(more.wrap,previous,next);
+  footer.append(meaningToggle,annotation,controls);
+  card.append(sentence,footer);
+  body.append(card);
 }
 
 async function reviewStatus(status: VocabStatus): Promise<void> {
@@ -1337,7 +1414,7 @@ async function refreshReviewQueue(): Promise<void> {
     if(vaultRecordJson(old)!==vaultRecordJson(knowledgeQueue[reviewIdx]))revealed=false;
     renderReview();return;
   }
-  if(!session.language)return;
+  if(!session.language){await startReview();return;}
   const r = await send<{ ok: boolean; entries?: EntryView[];vaultId:string|null }>({ type: 'listEntries' });
   if (currentView !== 'review' ||session!==reviewSession|| !r?.ok || !r.entries) return;
   if(r.vaultId!==session.vaultId){void checkLearningLibrary();return;}
@@ -1359,12 +1436,12 @@ browser.runtime.onMessage.addListener((msg: unknown) => {
   if (t === 'vocab-changed') {
     articleLearning.invalidate();
     subsLibraryDirty=true;
-    if (currentView === 'list' && !document.querySelector('#list .note-editor')) void refresh();
+    if (currentView === 'list' && !document.querySelector('#list .note-editor') || ['knowledge','sentences'].includes(currentView) && searchInput.value.trim()) void refresh();
     if (currentView === 'review') void refreshReviewQueue();
     if (currentView === 'subs') void pollSubs();
   }
   if(t==='knowledge-changed') {
-    if(currentView==='knowledge')void refreshKnowledge();
+    if(currentView==='knowledge' || ['list','sentences'].includes(currentView) && searchInput.value.trim() && !document.querySelector('#list .note-editor'))void refresh();
     articleLearning.invalidate();
     subsLibraryDirty=true;
     if(currentView==='subs')void pollSubs();
@@ -1377,7 +1454,7 @@ browser.runtime.onMessage.addListener((msg: unknown) => {
   }
   if (t === 'sentences-changed') {
     subsLibraryDirty=true;
-    if (currentView === 'sentences') void refreshSentences();
+    if (currentView === 'sentences' || libraryViews.includes(currentView) && searchInput.value.trim()) void refresh();
     if (currentView === 'subs') void pollSubs();
   }
   if (t === 'settings-changed') {
@@ -1391,7 +1468,7 @@ async function checkLearningLibrary() {
   if(!r?.ok||r.vaultId===libraryId)return;
   libraryId=r.vaultId;videoWorkspace.clearSavedFeedback();reviewOperation++;subsPollGeneration++;reviewQueue=[];knowledgeQueue=[];reviewIdx=0;revealed=false;definitionRevealed=false;reviewSession={category:'vocab',returnTo:'list'};
   articleLearning.reset();returnedVideo=null;subsLibraryDirty=true;subsLibraryRequest=null;cachedVideo=null;videoCollection=null;renderVideoCollection();
-  if(currentView==='review')switchView('list');else if(currentView==='subs')void pollSubs();else if(currentView==='knowledge')void refreshKnowledge();
+  if(currentView==='review')switchView('list');else if(currentView==='subs')void pollSubs();else if(libraryViews.includes(currentView))void refresh();
   void persistPanel();
 }
 onDisplayLanguageChange(()=>{document.documentElement.lang=getDisplayLocale();localize(document);});

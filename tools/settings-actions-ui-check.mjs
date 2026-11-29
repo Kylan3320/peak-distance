@@ -37,7 +37,7 @@ try {
   const review=panel.getByRole('button',{name:'原句复习',exact:true});
   assert.equal(await review.innerText(),'');assert.equal(await review.locator('svg').count(),1);
   await panel.screenshot({path:tmpdir()+'/peak-distance-library-actions.png'});
-  await review.click();await panel.locator('#review-body').getByRole('button',{name:'英语',exact:true}).click();await panel.locator('#view-review:not([hidden]) .review-card').waitFor();
+  await review.click();await panel.locator('#review-body').getByRole('button',{name:/英语/}).click();await panel.locator('#view-review:not([hidden]) .review-card').waitFor();
   await panel.locator('#views [data-view="list"]').click();
   await panel.locator('.library-tabs [data-view="knowledge"]').click();assert.equal(await review.isVisible(),false);
   await panel.locator('#open-settings').click();

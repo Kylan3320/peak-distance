@@ -484,17 +484,13 @@ export function parseFormsLine(line: string): string[] {
  * 复习视图：把原句中的表达替换为占位符。词边界用字母数字环视，
  * 短语按完整表达匹配。返回替换后的句子与命中次数。
  */
-export function blankExpression(sentence: string, expression: string): {
-  text: string;
-  count: number;
-} {
+export function reviewExpressionParts(sentence: string, expression: string): string[] {
   const esc = expression.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  if (!esc) return { text: sentence, count: 0 };
-  const re = new RegExp(`(?<![A-Za-z0-9])${esc}(?![A-Za-z0-9])`, 'gi');
-  let count = 0;
-  const text = sentence.replace(re, () => {
-    count++;
-    return '____';
-  });
-  return { text, count };
+  if (!esc) return [sentence];
+  return sentence.split(new RegExp(`(?<![A-Za-z0-9])(${esc})(?![A-Za-z0-9])`, 'gi'));
+}
+
+export function blankExpression(sentence: string, expression: string) {
+  const parts = reviewExpressionParts(sentence, expression);
+  return {text:parts.map((part,i)=>i%2?'____':part).join(''),count:(parts.length-1)/2};
 }
