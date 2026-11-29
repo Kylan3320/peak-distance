@@ -69,7 +69,7 @@ async function frameStatus(tabId: number, stage: string): Promise<PanelFrameStat
 
 export function startNativePanel(message: unknown, sender: Sender): Promise<boolean> | undefined {
   const m=message as {type?:string;fullscreen?:boolean;openPanel?:boolean};
-  if(!sender.tab?.id || m.fullscreen || !(['panelOpen','openSettings','openLearning','viewSelectionKnowledge'].includes(m.type??'') || (m.type==='chatEnsure'&&m.openPanel)))return;
+  if(!sender.tab?.id || m.fullscreen || !(['panelOpen','openSettings','openLearning','viewSelectionKnowledge','viewVocabEntry'].includes(m.type??'') || (m.type==='chatEnsure'&&m.openPanel)))return;
   return browser.sidePanel.open({windowId:sender.tab.windowId}).then(()=>true,()=>false);
 }
 

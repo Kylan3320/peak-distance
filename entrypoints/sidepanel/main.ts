@@ -122,7 +122,22 @@ const settingsView=mountSettings(document.getElementById('settings-body')!, {
 });
 const selectionPopup=createTranslationPopup(send);
 let closePanelSelectionActions = () => {document.getElementById('panel-selection-actions')?.remove();};
-const lookupPopup=createLookupPopup({send});
+type EntryFocus = {key:string;vaultId:string|null};
+let entryFocus: EntryFocus | undefined;
+function showVocabEntry(target: EntryFocus) {
+  entryFocus = target;
+  if (currentView === 'list') return refresh();
+  switchView('list');
+}
+async function consumeEntryFocus() {
+  if (!activePanel || currentView !== 'list') return;
+  const key = `vocab-focus:${panelWindow}`;
+  const target = (await browser.storage.session.get(key))[key] as EntryFocus | undefined;
+  if (!target || !activePanel || currentView !== 'list') return;
+  await browser.storage.session.remove(key);
+  if (activePanel && currentView === 'list') await showVocabEntry(target);
+}
+const lookupPopup=createLookupPopup({send,viewEntry:async(key,vaultId)=>{await showVocabEntry({key,vaultId});}});
 let hoveredWord:HTMLElement|null=null;
 let wordTimer:ReturnType<typeof setTimeout>|undefined;
 let closeTimer:ReturnType<typeof setTimeout>|undefined;
@@ -674,10 +689,11 @@ async function refresh(): Promise<void> {
   if (currentView === 'sentences') return refreshSentences();
   const generation = ++listGeneration;
   const list = document.getElementById('list')!;
-  const q = searchInput.value.trim();
+  const target = entryFocus;
+  let q = searchInput.value.trim();
   const r = await send<{ ok: boolean; entries?: EntryView[]; vaultId: string | null }>({
     type: 'listEntries',
-    query: q || undefined,
+    query: target ? undefined : q || undefined,
   });
   if (currentView !== 'list' || generation !== listGeneration) return;
   if (!r?.ok || !r.entries) {
@@ -685,12 +701,25 @@ async function refresh(): Promise<void> {
     list.prepend(retryRow(refresh));
     return;
   }
+  if (target) {
+    entryFocus = undefined;
+    if (r.vaultId !== target.vaultId || !r.entries.some(e=>e.key===target.key)) {
+      feedback(message('收藏已删除或无法打开'));
+      return refresh();
+    }
+    q = searchInput.value = '';
+    clearSearchButton.hidden = true;
+  }
   const expanded = new Set([...list.querySelectorAll<HTMLElement>('.entry:has(.entry-expand[aria-expanded=true])')].map(row=>row.dataset.key));
   const scroll = currentMain()?.scrollTop ?? 0;
   list.replaceChildren();
   // 语言筛选：全部 / 待确认 / 出现过的语言（记住选择，spec 3.4）。
   const langs = [...new Set(r.entries.map((e) => effectiveEntryLanguage(e)).filter((l): l is string => !!l))].sort();
   let filter = localStorage.getItem('blc-lang-filter') ?? 'all';
+  if (target && filter !== 'all' && effectiveEntryLanguage(r.entries.find(e=>e.key===target.key)!) !== filter) {
+    filter = 'all';
+    localStorage.setItem('blc-lang-filter',filter);
+  }
   if (!q.trim() && filter !== 'all' && filter !== 'und' && !langs.includes(filter)) {
     filter = 'all'; // 存储语言已不存在（词条删除等）：回退全部并回写
     localStorage.setItem('blc-lang-filter', 'all');
@@ -709,10 +738,16 @@ async function refresh(): Promise<void> {
   }
   for (const entry of filtered) {
     const row = renderEntry(entry,r.vaultId);
-    if (expanded.has(entry.key)) row.querySelector<HTMLButtonElement>('.entry-expand')?.click();
+    if (target?.key === entry.key || expanded.has(entry.key)) row.querySelector<HTMLButtonElement>('.entry-expand')?.click();
     list.append(row);
   }
   currentMain()?.scrollTo(0,scroll);
+  if (target) {
+    const word = list.querySelector<HTMLButtonElement>(`[data-key="${CSS.escape(target.key)}"] .expr`);
+    word?.focus({preventScroll:true});
+    word?.scrollIntoView({block:'center'});
+    void persistPanel();
+  }
 }
 
 async function refreshKnowledge(): Promise<void> {
@@ -1535,6 +1570,7 @@ async function boot(){
  workspaceInitialized=true;
  void syncLibraryOnActivity();
  browser.runtime.onMessage.addListener((m:unknown)=>{const v=m as {type?:string;windowId?:number;tabId?:number;mode?:string;view?:unknown;origin?:string;at?:number};if(v.type==='pd-popup-outside'&&v.windowId===panelWindow&&v.origin==='page'){document.dispatchEvent(new CustomEvent('pd-popup-outside',{detail:{at:v.at}}));return;}if(v.type==='pd-panel-closed'&&v.windowId===panelWindow){closePanelSelectionActions();void restoreChat();return;}if(v.type==='pd-panel-view'&&v.windowId===panelWindow){activePanel=v.mode===(floating?'floating':'fixed')&&(!floating||v.tabId===panelTabId);closePanelSelectionActions();setChatActive(false);restoreVersion++;ready=false;releaseReader();document.body.inert=true;if(activePanel)void restorePanel(v.view).catch(error=>workspaceFailed('restore',error));}});
+ void consumeEntryFocus();
  if(floating)void send({type:'panelReady'});
  browser.runtime.onMessage.addListener((m:unknown)=>{const v=m as {type?:string;tabId?:number;fullscreen?:boolean};if(v.type==='pd-panel-fullscreen'&&v.tabId===panelTabId)inVideoFullscreen=!!v.fullscreen;});
 }
@@ -1565,6 +1601,7 @@ async function restorePanel(view?:unknown) {
   if(version!==restoreVersion)return;
   if(!s && isPanelView(view))switchView(view);
   workspaceFailureStage='';setChatActive(activePanel&&document.visibilityState!=='hidden');ready=true;syncReader();document.body.inert=false;
+  await consumeEntryFocus();
   void syncLibraryOnActivity();
 }
 document.addEventListener('visibilitychange',()=>{syncReader();if(!ready)return;if(document.visibilityState==='hidden'){closePanelSelectionActions();void saveDraft(true);void persistPanel();setChatActive(false);}else {setChatActive(activePanel);void syncLibraryOnActivity();}});

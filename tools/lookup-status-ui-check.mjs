@@ -1,7 +1,7 @@
 // Exercise the real lookup component with a legacy entry and controlled dictionary response.
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
-import { readFile, mkdir } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { chromium } from 'playwright-core';
@@ -20,7 +20,8 @@ try {
     window.lookupCalls=0;
     window.lookupEntry={key:'en::pragmatic',status:'learning',contexts:[{id:1,url:'https://example.com',sentence:'Uh they’re so they’re quite pragmatic'}]};
     const lookup=LookupTest.createLookupPopup({send:async m=>{
-      if(m.type==='getEntry')return {ok:true,entry:window.lookupEntry,vaultId:null};
+      if(m.type==='getEntry')return {ok:true,entry:window.firstVisit?null:window.lookupEntry,vaultId:null};
+      if(m.type==='viewVocabEntry'){ window.viewed=m.key;return {ok:true}; }
       if(m.type==='deleteVocabContext'){
         if(window.failRemove)return {ok:false,error:'io'};
         window.lookupEntry.contexts=window.lookupEntry.contexts.filter(c=>c.id!==m.contextId);
@@ -29,7 +30,7 @@ try {
       if(m.type==='lookup')return {ok:true,result:{kind:'dictionary',entry:{source:'youdao',expression:'pragmatic',headword:'pragmatic',phonetic:'præɡˈmætɪk',url:'https://example.com',senses:[{partOfSpeech:'adj.',definition:'讲求实际的，务实的',example:'Robin took a pragmatic look at her situation.',exampleTranslation:'罗宾从务实的角度看待她的状况。'},{definition:'实际的'}]}}};
       if(m.type==='setStatus'){window.statusWrites.push(m.status);window.lookupEntry.status=m.status;}
       if(m.type==='save'){
-        window.lookupCalls++;
+        window.firstVisit=false;window.lookupCalls++;
         await new Promise(resolve=>setTimeout(resolve,80));
         if(window.failSave)return {ok:false,error:'io'};
         const id=window.lookupEntry.contexts.length+1;
@@ -48,8 +49,8 @@ try {
   await card.locator('.example').waitFor();
   assert.ok(await status.evaluate(el=>el.closest('.actions').querySelector('button')===el));
   assert.equal(await card.locator('.save-complete').count(),0);
-  assert.equal(await status.getAttribute('aria-label'),'取消收藏');
-  assert.equal(await card.locator('.ui-action-menu').count(),0);
+  assert.equal(await status.getAttribute('aria-label'),'已收藏，查看词条');
+  assert.equal(await card.locator('.actions .ui-action-menu').count(),0);
   assert.equal(await status.isEnabled(),true);
   for(const width of [800,320]) {
     await page.setViewportSize({width,height:800});
@@ -64,51 +65,42 @@ try {
   await page.evaluate(()=>{window.lookupEntry.status='known';});
   await open('A new pragmatic approach.');
   await card.locator('.example').waitFor();
-  assert.equal(await card.locator('.save.is-saved').count(),0);
-  const save=card.locator('.save');
-  const before=await save.boundingBox();
+  const usage=card.locator('.usage');
+  assert.equal(await status.count(),1);
+  assert.equal(await usage.getAttribute('aria-pressed'),'false');
+  assert.ok(await usage.evaluate(el=>el.previousElementSibling?.classList.contains('save')));
   await page.evaluate(()=>{window.failSave=true;});
-  await save.click();
-  await card.locator('.feedback.err').waitFor();
-  assert.equal(await save.isEnabled(),true);
-  assert.equal(await card.locator('.save.is-saved').count(),0);
-  await page.evaluate(()=>{
-    window.failSave=false;window.bookmarkAnimations=[];
-    document.getElementById('blc-lookup-popup').shadowRoot.addEventListener('animationstart',event=>window.bookmarkAnimations.push(event.animationName));
-  });
-  await save.evaluate(el=>{el.click();el.click();});
-  await status.waitFor();
-  await page.waitForFunction(()=>window.bookmarkAnimations.includes('pd-bookmark-saved'));
-  const after=await status.boundingBox();
-  assert.ok(Math.abs(before.x-after.x)<1&&Math.abs(before.y-after.y)<1,'Saved bookmark stays in the first slot');
-  assert.equal(await card.locator('.save').count(),1);
-  assert.ok(await status.evaluate(el=>el.closest('.actions').querySelector('button')===el));
+  await usage.click();
+  await card.getByRole('button',{name:'保存失败，请重试。'}).waitFor();
+  assert.equal(await usage.getAttribute('aria-pressed'),'false');
+  await page.evaluate(()=>{window.failSave=false;});
+  await usage.evaluate(el=>{el.click();el.click();});
+  await card.locator('.usage[aria-pressed=true]:enabled').waitFor();
   assert.equal(await page.evaluate(()=>window.lookupCalls),2);
   assert.equal(await page.evaluate(()=>window.lookupEntry.status),'known');
   assert.deepEqual(await page.evaluate(()=>window.statusWrites),[]);
-  await page.waitForFunction(()=>!document.getElementById('blc-lookup-popup').shadowRoot.querySelector('.save-complete'));
   await page.evaluate(()=>window.lookup.close());
   await open('A new pragmatic approach.');
-  await status.waitFor();
-  assert.equal(await status.isEnabled(),true);
-  assert.equal(await card.locator('.save-complete').count(),0);
-  const output=resolve('.upstream/lookup-bookmark');await mkdir(output,{recursive:true});
-  await card.screenshot({path:join(output,'saved.png')});
+  await card.locator('.usage[aria-pressed=true]').waitFor();
   await page.evaluate(()=>{window.failRemove=true;});
-  await status.click();
-  await card.locator('.feedback.err').waitFor();
-  assert.equal(await status.isEnabled(),true);
+  await usage.click();
+  await card.getByRole('button',{name:'移除失败，请重试。'}).waitFor();
   await page.evaluate(()=>{window.failRemove=false;});
-  await status.click();
-  await card.locator('.save:not(.is-saved)').waitFor();
+  await usage.click();
+  await card.locator('.usage[aria-pressed=false]').waitFor();
   assert.deepEqual(await page.evaluate(()=>window.lookupEntry.contexts.map(c=>c.id)),[1]);
-  await page.evaluate(()=>window.lookup.close());
-  await open('A new pragmatic approach.');
-  await card.locator('.save:not(.is-saved):enabled').waitFor();
+  await status.click();
+  await page.locator('#blc-lookup-popup').waitFor({state:'detached'});
+  assert.equal(await page.evaluate(()=>window.viewed),'en::pragmatic');
+  await page.evaluate(()=>{window.firstVisit=true;});
   await page.emulateMedia({reducedMotion:'reduce'});
-  await page.evaluate(()=>window.lookup.close());
   await open('Another pragmatic approach.');
-  await card.locator('.act.save').click();await status.waitFor();
+  const firstBookmark=card.locator('.save:not(.is-saved):enabled');
+  await firstBookmark.waitFor();
+  assert.equal(await usage.count(),0);
+  await firstBookmark.click();
+  await card.locator('.save.is-saved.save-complete').waitFor();
+  assert.equal(await usage.getAttribute('aria-pressed'),'true');
   assert.equal(await status.locator('svg').evaluate(el=>getComputedStyle(el).animationName),'none');
-  console.log('PASS first-slot bookmark, collection-only state, failed save/retry, duplicate click, new-context save, reopen without replay, reduced motion and narrow layout');
+  console.log('PASS first-slot bookmark, collection-only state, failed save/retry, duplicate click, new-context save, independent removal, open entry and narrow layout');
 } finally {await browser.close();}

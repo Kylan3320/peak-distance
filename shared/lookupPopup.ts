@@ -1,5 +1,5 @@
 import { applyAppearance } from './appearance';
-import { t as tr, localize, onDisplayLanguageChange , message, setText, setLocalizedAttribute, type UiText } from './i18n';
+import { localize, onDisplayLanguageChange , message, setText, setLocalizedAttribute, type UiText } from './i18n';
 import { AI_ERROR_LABEL } from './aiErrorLabels';
 import { brandTokens, sharedControls } from './brand';
 import type { DictionarySource } from '@/lib/onlineDictionary';
@@ -70,12 +70,13 @@ interface PinnedState {
   subLine: string | undefined;
   onClose: (() => void) | undefined;
   onContinueAsk: PopupOpenArgs['onContinueAsk'];
+  entryKey?: string;
   savedContextId: number | null;
   vaultId?: string | null;
   checkingSaved: boolean;
   saving?: boolean;
   asking?: boolean;
-  saveError?: boolean;
+  saveError?: 'bookmark' | 'usage';
   definition: string | null;
   result?: LearningResult;
   explanation?: ContextExplanation;
@@ -97,6 +98,7 @@ const LOOKUP_ERROR_LABEL: Record<string, string> = {
 export function createLookupPopup(opts: {
   send: <T>(msg: unknown) => Promise<T>;
   /** 宿主挂载点（默认 documentElement；全屏时由调用方移动节点）。 */
+  viewEntry?: (key: string, vaultId: string | null) => Promise<void>;
   mountParent?: () => HTMLElement | null;
 }): LookupPopup {
   onDisplayLanguageChange(()=>{
@@ -170,13 +172,13 @@ export function createLookupPopup(opts: {
         button:focus-visible, select:focus-visible, a:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--pd-blue); outline-offset: 2px; }
         .card.compact { width: min(290px, calc(100vw - 16px)); }
         .compact .ctx, .compact .sub { display: none; }
-        .compact .feedback:empty { display: none; }
         .card.dragging { user-select: none; }
         .expr { font:400 22px/1.35 var(--pd-font-reading); margin: 0 0 10px; word-break: break-word;
                 cursor: grab; touch-action: none; }
         .ctx { color: var(--pd-muted); font-size: 13px; margin: 4px 0 8px;
                display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
         .sub { color: var(--pd-muted); font-size: 12px; margin: 0 0 16px; }
+        .usage[aria-pressed=true] {color:var(--pd-blue)}
         .def-box { border-top: 1px solid var(--pd-line); padding-top: 12px; margin-top: 12px; }
         .def-state { color: var(--pd-muted); }
         .def-label { font-size: 12px; color: var(--pd-muted); margin: 0 0 8px; }
@@ -213,9 +215,6 @@ export function createLookupPopup(opts: {
         ${readingIconStyles}
         button.ghost { background: transparent; color: var(--pd-ink); border-color:var(--pd-line); }
         button.ghost:hover { background: var(--pd-selected); }
-        .feedback { font-size: 12px; margin-top: 8px; }
-        .feedback:empty {display:none}
-        .feedback.err { color:var(--pd-danger); }
         .err-kind { font-size: 11px; color: var(--pd-muted); margin-top: 2px; }
       `;
       root.appendChild(style);
@@ -262,16 +261,6 @@ export function createLookupPopup(opts: {
     const card2 = host2.shadowRoot!.querySelector('.card') as HTMLDivElement;
     applyDragPos(card2);
     return card2;
-  }
-
-  function setFeedback(ok: boolean, text: string | UiText): void {
-    const el = document
-      .getElementById(POPUP_ID)
-      ?.shadowRoot?.querySelector('#blc-feedback') as HTMLDivElement | undefined;
-    if (el) {
-      el.className = `feedback ${ok ? 'ok' : 'err'}`;
-      setText(el,text);
-    }
   }
 
   function renderPopup(): void {
@@ -326,18 +315,54 @@ export function createLookupPopup(opts: {
     const row = document.createElement('div');
     row.className = 'row actions';
 
-    const saved = p.savedContextId !== null;
+    const busy = p.checkingSaved || !!p.saving;
+    const saved = !!p.entryKey;
     const save = document.createElement('button');
-    save.className = 'act reading-icon save' + (saved ? ' is-saved' : '');
-    save.innerHTML = readingIcon(saved ? 'saved' : 'bookmark');
-    const saveLabel = message(saved ? '取消收藏' : p.saving ? '保存中…' : '保存');
+    save.id = 'blc-bookmark';
+    const retry = p.saveError === 'bookmark';
+    save.className = 'act reading-icon save' + (saved && !retry ? ' is-saved' : '');
+    save.innerHTML = readingIcon(p.checkingSaved ? 'more' : retry ? 'reset' : saved ? 'saved' : 'bookmark');
+    const saveLabel = message(p.checkingSaved ? '正在读取收藏状态' : retry ? (p.vaultId === undefined ? '保存状态读取失败，请重试' : saved ? '工作区未能就绪，请重试' : '保存失败，请重试') : saved ? '已收藏，查看词条' : '收藏词条和当前原句');
     setLocalizedAttribute(save, 'title', saveLabel);
     setLocalizedAttribute(save, 'aria-label', saveLabel);
-    const busy = p.checkingSaved || !!p.saving;
     save.setAttribute('aria-busy', String(busy));
     save.disabled = busy;
-    save.addEventListener('click', () => void toggleSave());
+    save.onclick = async () => {
+      if (pinned !== p || p.saving || p.checkingSaved) return;
+      if (p.vaultId === undefined) { await querySavedContext(); return; }
+      if (!p.entryKey) { await changeUsage(); return; }
+      p.saving = true;
+      save.disabled = true;
+      try {
+        if (opts.viewEntry) await opts.viewEntry(p.entryKey,p.vaultId);
+        else {
+          const result = await send<{ok:boolean}>({type:'viewVocabEntry',key:p.entryKey,vaultId:p.vaultId,fullscreen:!!document.fullscreenElement});
+          if (!result?.ok) throw new Error('open-entry');
+        }
+        if (pinned === p) closePopup();
+      } catch {
+        p.saveError = 'bookmark';
+      } finally {
+        p.saving = false;
+        if (pinned === p) renderPopup();
+      }
+    };
     if (!p.sourceMissing) row.append(save);
+    if (!p.compact && hasSentence && p.entryKey && !p.sourceMissing) {
+      const kept = p.savedContextId !== null;
+      const usage = document.createElement('button');
+      usage.id = 'blc-usage';
+      usage.className = 'act reading-icon usage';
+      usage.disabled = busy;
+      usage.innerHTML = readingIcon(p.saveError === 'usage' ? 'reset' : kept ? 'usageKept' : 'usageAdd');
+      usage.setAttribute('aria-pressed', String(kept));
+      const label = message(p.saveError === 'usage' ? (kept ? '移除失败，请重试' : '保存失败，请重试') : kept ? '已保留，移除此用法' : '保留此用法');
+      setLocalizedAttribute(usage,'title',label);
+      setLocalizedAttribute(usage,'aria-label',label);
+      usage.onclick = () => void changeUsage();
+      row.append(usage);
+    }
+
 
     if (!p.compact && hasSentence) {
       const explain = document.createElement('button');
@@ -389,15 +414,8 @@ export function createLookupPopup(opts: {
     row.appendChild(close);
     footer.appendChild(row);
 
-    // 数据库结果的反馈（非乐观）
-    const fb = document.createElement('div');
-    fb.className = 'feedback';
-    fb.id = 'blc-feedback';
-    fb.setAttribute('role', 'status');
-    footer.appendChild(fb);
-    if (p.saveError) setFeedback(false, message(saved ? '删除失败，重试' : '保存失败，请重试'));
     applyDragPos(card);
-    if (focused === 'blc-explain' || focused === 'blc-dictionary-trigger') root.getElementById(focused)?.focus({preventScroll:true});
+    if (focused && ['blc-explain','blc-dictionary-trigger','blc-usage','blc-bookmark'].includes(focused)) root.getElementById(focused)?.focus({preventScroll:true});
   }
 
   function renderExplanation(p: PinnedState): HTMLElement {
@@ -514,21 +532,33 @@ export function createLookupPopup(opts: {
 
   // ---- 与 background 的交互 ---------------------------------------------------
 
+  let savedRead = 0;
+  browser.runtime.onMessage.addListener((event: {type?:string}) => {
+    if (event.type === 'vocab-changed' && pinned && !pinned.saving && !pinned.sourceMissing) void querySavedContext();
+  });
+
   async function querySavedContext(): Promise<void> {
     if (!pinned) return;
     const p = pinned;
     const snap = p.snapshot;
+    const read = ++savedRead;
     p.checkingSaved = true;
-    p.saveError = false;
+    p.saveError = undefined;
     renderPopup();
     const key = snap.lang ? entryKeyOf(snap.lang, snap.expression) : normalizeExpression(snap.expression);
     const r = await send<GetEntryResult>({ type: 'getEntry', key }).catch(() => undefined);
-    if (pinned !== p) return;
+    if (pinned !== p || savedRead !== read) return;
     p.checkingSaved = false;
-    if (!r?.ok) p.saveError = true;
+    if (!r?.ok) {
+      p.vaultId = undefined;
+      p.entryKey = undefined;
+      p.savedContextId = null;
+      p.saveError = 'bookmark';
+    }
     else {
       p.vaultId = r.vaultId;
       const entry = r.entry;
+      p.entryKey = entry?.key;
       const saved = entry && entry.contexts.find(c => {
         const context = { ...c, entryKey: entry.key };
         return snap.source === 'video'
@@ -587,15 +617,12 @@ export function createLookupPopup(opts: {
     if (pinned === p) renderPopup();
   }
 
-  async function toggleSave(): Promise<void> {
-    if (!pinned || pinned.saving || pinned.checkingSaved) return;
+  async function changeUsage(): Promise<void> {
+    if (!pinned || pinned.saving || pinned.checkingSaved || pinned.vaultId === undefined) return;
     const p = pinned;
-    if (p.vaultId === undefined) {
-      await querySavedContext();
-      if (pinned !== p || p.vaultId === undefined || p.savedContextId !== null) return;
-    }
+    const firstSave = !p.entryKey;
     p.saving = true;
-    p.saveError = false;
+    p.saveError = undefined;
     renderPopup();
     if (p.savedContextId !== null) {
       const r = await send<{ ok: boolean }>({
@@ -603,7 +630,7 @@ export function createLookupPopup(opts: {
       }).catch(() => undefined);
       p.saving = false;
       if (r?.ok) p.savedContextId = null;
-      else p.saveError = true;
+      else p.saveError = 'usage';
       if (pinned === p) renderPopup();
       return;
     }
@@ -617,15 +644,16 @@ export function createLookupPopup(opts: {
     }); } catch { r = undefined; }
     p.saving = false;
     if (r && r.ok) {
+      p.entryKey = r.key;
       p.savedContextId = r.contextId;
       // The save reply already confirms the local database write.
       void backfill(p);
       if (pinned !== p) return;
       renderPopup();
       const button = document.getElementById(POPUP_ID)?.shadowRoot?.querySelector<HTMLButtonElement>('.save');
-      if (button) animateBookmark(button);
+      if (firstSave && button) animateBookmark(button);
     } else {
-      p.saveError = true;
+      p.saveError = firstSave ? 'bookmark' : 'usage';
       if (pinned === p) renderPopup();
     }
   }

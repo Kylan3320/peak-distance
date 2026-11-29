@@ -78,6 +78,7 @@ export type BgcRequest =
   | { type: 'explainContext'; snapshot: LookupSnapshot; targetLang?: LanguageTag; requestId?: string }
   | { type: 'selectionKnowledgeState'; snapshot: import('./panel').SelectionSnapshot; sourceMode: string; targetLang: string; vaultId?: string | null }
   | { type: 'saveSelectionKnowledge'; requestId: string; vaultId: string | null }
+  | { type: 'viewVocabEntry'; key: string; vaultId: string | null; fullscreen?: boolean }
   | { type: 'viewSelectionKnowledge'; id: string; vaultId: string | null }
   | { type: 'clearQueryCache' }
   | { type: 'prepareNativeTranslation' }

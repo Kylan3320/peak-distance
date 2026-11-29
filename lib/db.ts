@@ -340,12 +340,10 @@ export async function listEntries(query?: string, language?: string): Promise<En
 /** 轻量索引：content script 标记与词形解析用，不含上下文。 */
 export async function listIndex(): Promise<VocabIndexItem[]> {
   return withDb(async (db) => {
-    const tx = db.transaction([ENTRIES, CONTEXTS], 'readonly');
+    const tx = db.transaction(ENTRIES, 'readonly');
     const entries = (await px(tx.objectStore(ENTRIES).getAll())) as VocabEntryRecord[];
-    const index = tx.objectStore(CONTEXTS).index('entryKey');
-    const collected = await Promise.all(entries.map(entry => px(index.getKey(entry.key))));
     await txDone(tx);
-    return entries.filter((_, i) => collected[i] !== undefined).map((e) => ({
+    return entries.map((e) => ({
       key: e.key,
       language: e.language,
       expression: e.expression,

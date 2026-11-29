@@ -282,6 +282,18 @@ async function handle(
         changed(); return {ok:true, id:result.record.id, existing:result.existing};
       } catch (error) { return bad(vaultErrorCode(error)); }
     }
+    case 'viewVocabEntry': {
+      if (typeof m.key !== 'string' || (m.vaultId !== null && typeof m.vaultId !== 'string')) return bad('bad-payload');
+      const state = await getEntryState(m.key);
+      if (state.vaultId !== m.vaultId || state.entry?.key !== m.key) return bad('not-found');
+      const tab = sender.tab;
+      if (tab?.id === undefined) return bad('not-found');
+      const focusKey = `vocab-focus:${tab.windowId}`;
+      await browser.storage.session.set({[focusKey]:{key:m.key,vaultId:m.vaultId}});
+      const opened = await openPanel(tab.id,tab.windowId,'list',undefined,nativeOpen);
+      if (!opened.ok) await browser.storage.session.remove(focusKey);
+      return opened;
+    }
     case 'viewSelectionKnowledge': {
       if (typeof m.id !== 'string' || m.vaultId !== null && typeof m.vaultId !== 'string') return bad('bad-payload');
       const state = await listKnowledgeState();

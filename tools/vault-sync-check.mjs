@@ -506,7 +506,7 @@ try {
       for (const c of state.entry.contexts) if (!await db.deleteVocabContext(c.id,state.vaultId)) throw new Error('Failed to remove context');
     }, {key});
     for (const page of [writer,reader]) assert.equal((await page.evaluate(() => Vault.synchronizeVault())).error, undefined);
-    assert.equal(await reader.evaluate(async key=>(await Vault.db.listIndex()).some(e=>e.key===key),key),false);
+    assert.equal(await reader.evaluate(async key=>(await Vault.db.listIndex()).some(e=>e.key===key),key),true);
     assert.equal((await writer.evaluate(removed=>Vault.db.saveSnapshot(removed,{}),removed)).appended,true);
     for (const page of [writer,reader,writer]) assert.equal((await page.evaluate(() => Vault.synchronizeVault())).error, undefined);
     const entry = await reader.evaluate(key=>Vault.db.getEntry(key),key);

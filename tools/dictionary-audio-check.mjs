@@ -24,9 +24,9 @@ for(const [name,executablePath] of Object.entries({chrome:'C:/Program Files/Goog
   await page.evaluate(base=>{window.browser={runtime:{id:'test',getURL:p=>base+p,onMessage:{addListener(){}},sendMessage:async()=>({ok:true,settings:{appearanceTheme:'classic'}})}}},base);
   await page.addScriptTag({content:code});
   await page.evaluate(()=>{window.lookup=LookupTest.createLookupPopup({send:async m=>{
-   if(m.type==='getEntry')return new Promise(r=>window.finishEntry=()=>r({ok:true,entry:{key:'en::explicitly',contexts:[]},vaultId:null}));
+   if(m.type==='getEntry')return new Promise(r=>window.finishEntry=()=>r({ok:true,entry:null,vaultId:null}));
    if(m.type==='lookup')return {ok:true,result:{kind:'dictionary',entry:{source:'cambridge',expression:m.snapshot.expression,headword:m.snapshot.expression,url:'https://dictionary.cambridge.org/dictionary/english-chinese-simplified/explicitly',audioUrl:'https://dictionary.cambridge.org/media/'+(m.source==='youdao'?'test2':'test')+'.mp3',senses:[{definition:'明确地'}]}}};
-   if(m.type==='save')return {ok:true,contextId:1};
+   if(m.type==='save')return {ok:true,key:"en::explicitly",contextId:1};
    if(m.type==='explainContext')return {ok:false,error:'no-key'};
    return {ok:true};
   }});window.openWord=(word,anchor)=>lookup.open({anchor,snapshot:{source:'web',expression:word,sentence:'Say it explicitly.',url:location.href,title:'Audio check',lang:'en'}});openWord('explicitly');});
@@ -45,7 +45,8 @@ for(const [name,executablePath] of Object.entries({chrome:'C:/Program Files/Goog
   await frame.locator('audio').focus();await disposes(frame,()=>page.keyboard.press('Escape'));await card.waitFor({state:'detached'});
   console.log('PASS',name,'focused Escape closes; untrusted close message ignored');
   await page.evaluate(()=>openWord('explicitly'));await iframe.waitFor();frame=await (await iframe.elementHandle()).contentFrame();await frame.waitForLoadState('load');await frame.locator('audio').waitFor();
-  await disposes(frame,()=>card.locator('select').selectOption('youdao'));await page.waitForFunction(()=>document.getElementById('blc-lookup-popup').shadowRoot.querySelector('iframe').dataset.audioUrl.includes('test2'));assert.equal(frame.isDetached(),true);
+  await card.locator('#blc-dictionary-trigger').click();
+  await disposes(frame,()=>card.locator('#blc-dictionary-menu').getByRole('button',{name:'有道'}).click());await page.waitForFunction(()=>document.getElementById('blc-lookup-popup').shadowRoot.querySelector('iframe').dataset.audioUrl.includes('test2'));assert.equal(frame.isDetached(),true);
   frame=await (await iframe.elementHandle()).contentFrame();await frame.waitForLoadState('load');await frame.locator('audio').waitFor();await disposes(frame,()=>page.evaluate(()=>{const anchor=document.createElement('button');anchor.textContent='clearly';anchor.style.cssText='position:fixed;bottom:4px;left:16px';document.body.append(anchor);openWord('clearly',anchor);}));
   await iframe.waitFor();frame=await (await iframe.elementHandle()).contentFrame();await frame.waitForLoadState('load');await frame.locator('audio').waitFor();failed=true;
   await frame.locator('audio').press('Space');await frame.locator('#failure').waitFor({state:'visible'});assert.ok(await fitsPlayer(frame)>54);const errorToken=await frame.evaluate(()=>window.errorToken=crypto.randomUUID());await page.setViewportSize({width:320,height:850});
