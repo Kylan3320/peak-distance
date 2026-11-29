@@ -19,12 +19,14 @@ export function parseCollection(text: string, kind: CollectionKind): CollectionD
   const firstLine = normalized.split('\n', 1)[0]!.trimEnd();
   const hasFooter = kind === 'vocab' && firstLine === header + ' v6 -->';
   let metadata: string | undefined;
+  let bookNotes = '';
   if (hasFooter) {
     const marker = '\n<!-- peak-distance:records\n';
     const start = normalized.lastIndexOf(marker);
-    const footer = start < 0 ? null : /^([^<>]+)\n-->[ \t]*\n?$/.exec(normalized.slice(start + marker.length));
+    const footer = start < 0 ? null : /^([^<>]+)\n-->[ \t]*(?:\n|$)/.exec(normalized.slice(start + marker.length));
     if (!footer) throw new Error(`format: ${COLLECTION_FILES[kind]}`);
     metadata = footer[1]!.replaceAll('\n', '');
+    bookNotes = normalized.slice(start + marker.length + footer[0].length);
     normalized = normalized.slice(0, start);
   }
   const separator = new RegExp(`^<!-- peak-distance:${kind} -->[ \\t]*$`, 'gm');
@@ -41,7 +43,7 @@ export function parseCollection(text: string, kind: CollectionKind): CollectionD
     }
   }
   parts.push(normalized.slice(from));
-  const prefix = parts.shift()!;
+  const prefix = parts.shift()! + bookNotes;
   if (!hasFooter) metadata = prefix.match(metadataLine)?.[1];
   if (!hasFooter && firstLine !== header + ' -->' && (firstLine !== header + ' v5 -->' || !metadata)) {
     throw new Error(`format: ${COLLECTION_FILES[kind]}`);
