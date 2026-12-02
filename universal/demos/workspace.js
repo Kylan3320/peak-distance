@@ -9,6 +9,11 @@
     practice: ['逐句精听', 'practice.html', 'listen'],
   };
   const icons = {
+    more: '<circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none"/>',
+    captions:
+      '<rect class="caption-frame" x="2" y="4" width="20" height="16" rx="1"/><path class="caption-glyph" d="M5 9h8M9 7v2m3 0c-1 3-3 5-6 6m.5-4.5c.8 1.7 2.1 3 4 4M13 17l3-7 3 7m-5-2h4"/>',
+    settings:
+      '<path d="M3 6h6m4 0h8M3 12h11m4 0h3M3 18h2m4 0h12"/><circle cx="11" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="7" cy="18" r="2"/>',
     list: '<path d="M8 6h12M8 12h12M8 18h12"/><path d="M4 6h.01M4 12h.01M4 18h.01" stroke-width="3"/>',
     screen: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/>',
     listen:
@@ -91,6 +96,7 @@
     resumeOnClose = false,
     autoPause = false,
     loop = false,
+    bilingualOn = true,
     showTranslation = true,
     blind = false,
     revealed = false,
@@ -118,26 +124,35 @@
     )
     .join('');
   app.innerHTML = `
-  <header class="topbar"><div class="top-inner">
-    <div class="brand"><img src="../../public/brand/peak-icon.png" alt=""><strong>Peak Distance</strong></div>
-    <nav aria-label="比较演示版本" class="variants">${nav}</nav>
-    <div class="top-actions">${btn('theme', 'theme', '切换主题')}<button type="button" class="pick" data-act="library">${icon('search')}<span>选片</span></button></div>
-  </div></header>
-  <div class="page"><header class="lesson-head"><div><h1>${lesson.chinese}</h1><p><span lang="en">${lesson.title}</span><span class="dot">·</span>英语原声<span class="dot">·</span>6 句</p></div><span class="sample-note">本地样片</span></header>
-  <div class="desk">
-    <section class="stage-panel" aria-label="视频播放器"><div class="film-wrap"><div class="film">
-      <video id="movie" playsinline preload="auto" poster="media/moon-cover.jpg" aria-label="读懂月球表面，英语旁白"></video>
-      <button class="film-hit" data-act="play" aria-label="播放视频"><span>${icon('play')}</span></button>
-      <div class="full-caption"></div></div>
-      <div class="transport">${btn('play', 'play', '播放视频')}<span class="time"><span id="elapsed">0:00</span> / 0:28</span><input id="scrub" type="range" min="0" max="${lesson.duration}" step="0.01" value="0" aria-label="视频进度">${btn('volume', 'volume', '静音')}${btn('fullscreen', 'expand', '全屏播放')}</div>
-    </div><p class="media-error" hidden>当前浏览器未能播放样片。<a href="media/reading-the-moon.mp4">打开视频文件</a></p></section>
-    <section class="focus-panel" aria-label="当前字幕"><div class="focus-top"><span class="section-label" id="focus-name"></span><span class="cue-count"></span></div><div class="focus-lines"></div><div class="focus-actions"></div><div class="practice-tools"></div><div id="focus-card"></div></section>
-    <section class="side-panel" aria-label="字幕与收藏"><div class="side-tabs"><div class="tabs" aria-label="视频学习内容"></div><button class="locate" data-act="follow" title="跟随当前句" aria-label="跟随当前句">${icon('locate')}</button></div>
-      <div class="sidebar-card"></div><div id="list" tabindex="0" aria-label="字幕、词语或收藏列表"></div></section>
-  </div></div>
+  <div class="page">
+    <section class="stage-panel" aria-label="视频和双语字幕">
+      <div class="film-wrap"><div class="film">
+        <video id="movie" playsinline preload="auto" poster="media/moon-cover.jpg" aria-label="读懂月球表面，英语旁白"></video>
+        <button class="film-hit" data-act="surface" aria-label="播放视频"><span>${icon('play')}</span></button>
+        <div class="transport"><input id="scrub" type="range" min="0" max="${lesson.duration}" step="0.01" value="0" aria-label="视频进度">
+          <div class="player-row"><span class="time"><span id="elapsed">0:00</span> / 0:28</span><span class="spacer"></span>
+          ${btn('volume', 'volume', '静音')}${btn('bilingual', 'captions', '关闭双语字幕')}${btn('fullscreen', 'expand', '全屏播放')}</div>
+        </div>
+      </div></div>
+      <div class="caption-band"><div class="focus-lines" aria-label="当前字幕"></div></div>
+      <p class="media-error" hidden>无法播放此视频。<a href="media/reading-the-moon.mp4">打开视频文件</a></p>
+    </section>
+    <div class="watch-title"><h1>${esc(lesson.chinese)}</h1><button id="workspace-toggle" type="button" class="icon-btn" data-act="outline" aria-controls="workspace" aria-expanded="false" title="打开学习面板" aria-label="打开学习面板">${icon('more')}</button></div>
+    <div id="focus-card"></div>
+    <section id="workspace" hidden aria-label="学习面板">
+      <div class="side-tabs"><div class="tabs" aria-label="视频学习内容"></div>
+        <button class="locate icon-btn" data-act="follow" title="跟随当前句" aria-label="跟随当前句">${icon('locate')}</button>
+        <button class="icon-btn" id="settings-toggle" data-act="settings" title="学习设置与选片" aria-label="学习设置与选片" aria-controls="settings" aria-expanded="false">${icon('settings')}</button></div>
+      <div id="settings" hidden><div class="practice-tools"></div>
+        <div class="other-tools"><button data-act="library">${icon('search')}选片</button><button data-act="theme">${icon('theme')}切换主题</button></div>
+        <nav class="variants" aria-label="学习视图">${nav}</nav></div>
+      <div class="focus-actions"></div><div class="sidebar-card"></div>
+      <div id="list" tabindex="0" aria-label="字幕、词语或收藏列表"></div>
+    </section>
+  </div>
   <dialog id="word-sheet" aria-label="词义"><div class="sheet-grip"></div><div id="sheet-card"></div></dialog>
   <dialog id="library" aria-labelledby="lib-title"><div class="dialog-heading"><h2 id="lib-title">选片</h2>${btn('library-close', 'close', '关闭选片')}</div>
-  <div class="library-tabs"><button data-act="search-mode" class="active">搜索样片</button><button data-act="share-mode">模拟分享</button></div>
+  <div class="library-tabs"><button data-act="search-mode" class="active">搜索</button><button data-act="share-mode">打开片段</button></div>
   <div id="library-content"></div></dialog>
   <div id="notice" role="status" aria-live="polite"></div>`;
   const video = $('#movie'),
@@ -211,50 +226,33 @@
     if (!opened) return '';
     const { i, word } = opened,
       [pos, meaning, ipa] = lesson.words[word];
-    return (
-      '<article class="word-card"><div class="card-head"><strong lang="en">' +
-      esc(word) +
-      '</strong>' +
-      saveButton(i, word) +
-      btn('word-close', 'close', '关闭词卡') +
-      '</div><p class="word-meaning"><small>' +
-      esc(pos) +
-      '</small> ' +
-      esc(meaning) +
-      '</p>' +
-      (ipa ? '<p class="ipa">' + esc(ipa) + '</p>' : '') +
-      '<div class="word-example"><p lang="en">' +
-      esc(cues[i][1]) +
-      '</p><small>' +
-      esc(cues[i][2]) +
-      '</small></div><button class="text-action" data-jump="' +
-      i +
-      '">' +
-      icon('replay') +
-      '听原句 <time>' +
-      clock(starts[i]) +
-      '</time></button></article>'
-    );
+    return `<article class="word-card"><div class="card-head"><strong lang="en">${esc(word)}</strong>
+      ${saveButton(i, word)}${btn('word-close', 'close', '关闭词卡')}</div>
+      <p class="word-meaning"><small>${esc(pos)}</small> ${esc(meaning)}</p>
+      <details class="word-example"><summary>原句与详情</summary>
+        ${ipa ? '<p class="ipa">' + esc(ipa) + '</p>' : ''}
+        <p lang="en">${esc(cues[i][1])}</p><small>${esc(cues[i][2])}</small>
+        <button class="icon-btn" data-jump="${i}" title="听原句" aria-label="听原句">${icon('replay')}</button>
+      </details></article>`;
   }
-  const focusName = { reader: '当前字幕', cinema: '正在播放', practice: '逐句精听' };
   function drawFocus() {
     const c = cues[index];
-    $('#focus-name').textContent = focusName[layout];
-    $('.cue-count').textContent = '第 ' + (index + 1) + ' / ' + cues.length + ' 句';
+    $('.caption-band').hidden = !bilingualOn;
     const hidden = layout === 'practice' && blind && !revealed;
-    if (layout === 'practice') $('.side-panel').hidden = hidden;
+    list.hidden = hidden && tab === '字幕';
     $('.focus-lines').innerHTML = hidden
-      ? '<button class="reveal" data-act="reveal">' + icon('eye') + '显示本句字幕</button>'
+      ? btn('reveal', 'eye', '显示本句字幕', 'reveal')
       : '<p class="original" lang="en">' +
         words(c[1], index) +
         '</p>' +
         (showTranslation ? '<p class="translation">' + esc(c[2]) + '</p>' : '');
-    $('.full-caption').textContent = hidden ? '' : c[1] + (showTranslation ? '　' + c[2] : '');
+    const subtitleSwitch = $('[data-act=bilingual]');
+    subtitleSwitch.setAttribute('aria-pressed', String(bilingualOn));
+    subtitleSwitch.title = bilingualOn ? '关闭双语字幕' : '打开双语字幕';
+    subtitleSwitch.setAttribute('aria-label', subtitleSwitch.title);
     $('.focus-actions').innerHTML =
       btn('prev', 'prev', '上一句') +
-      '<button class="replay-btn" data-act="replay">' +
-      icon('replay') +
-      '重听本句</button>' +
+      btn('replay', 'replay', '重听本句') +
       btn('next', 'next', '下一句') +
       '<span class="spacer"></span>' +
       saveButton(index);
@@ -276,7 +274,7 @@
         ? toggle('blind', 'listen', '先听后看', blind) + toggle('loop', 'loop', '循环本句', loop)
         : '');
     $('.film-wrap').classList.toggle('is-playing', !video.paused);
-    $('#focus-card').innerHTML = layout === 'practice' ? wordCard() : '';
+    $('#focus-card').innerHTML = opened && opened.placement === 'caption' ? wordCard() : '';
   }
   function drawList() {
     const prevTop = list.scrollTop;
@@ -320,7 +318,7 @@
             '</div>' +
             saveButton(i) +
             '</article>' +
-            (layout === 'reader' && opened?.i === i ? wordCard() : ''),
+            (opened?.placement === 'list' && opened.i === i ? wordCard() : ''),
         )
         .join('');
     } else if (tab === '词语') {
@@ -374,17 +372,17 @@
             .join('')
         : '<p class="empty">' + icon('save') + '还没有收藏。点字幕里的单词，或用行尾书签收藏整句。</p>';
     }
-    if (layout === 'reader' && tab !== '字幕') $('.sidebar-card').innerHTML = wordCard();
+    if (opened?.placement === 'list' && tab !== '字幕') $('.sidebar-card').innerHTML = wordCard();
     list.scrollTop = prevTop;
   }
   function draw() {
     drawFocus();
     drawList();
-    if (layout === 'cinema') $('#sheet-card').innerHTML = wordCard();
+    $('#sheet-card').innerHTML = opened?.placement === 'sheet' ? wordCard() : '';
     updateTransport();
   }
   function follow() {
-    if (!following || tab !== '字幕') return;
+    if ($('#workspace').hidden || list.hidden || !following || tab !== '字幕') return;
     const row = list.querySelector('[data-row="' + index + '"]');
     if (!row) return;
     const area = list.getBoundingClientRect(),
@@ -402,11 +400,10 @@
   }
   function updateTransport() {
     const playing = !video.paused && !video.ended;
-    const button = $('.transport [data-act=play]');
-    button.innerHTML = icon(playing ? 'pause' : 'play');
-    button.setAttribute('aria-label', playing ? '暂停视频' : '播放视频');
-    button.title = button.getAttribute('aria-label');
-    $('.film-hit').setAttribute('aria-label', button.title);
+    const surface = $('.film-hit');
+    surface.setAttribute('aria-label', playing ? '显示控件或暂停视频' : '播放视频');
+    surface.title = playing ? '暂停视频' : '播放视频';
+    surface.firstElementChild.innerHTML = icon(playing ? 'pause' : 'play');
     $('.film-wrap').classList.toggle('is-playing', playing);
     const vol = $('[data-act=volume]');
     vol.innerHTML = icon(video.muted ? 'muted' : 'volume');
@@ -469,13 +466,17 @@
     draw();
     if (restoreFocus && old) {
       const dest = all('[data-word]').find(
-        (el) => el.dataset.word === old.word && Number(el.dataset.i) === old.i,
+        (el) =>
+          el.dataset.word === old.word &&
+          Number(el.dataset.i) === old.i &&
+          el.getClientRects().length &&
+          !!el.closest('#workspace') === old.inPanel,
       );
       dest?.focus({ preventScroll: true });
     }
     if (shouldPlay) play();
   }
-  function openWord(word, i) {
+  function openWord(word, i, trigger) {
     if (!Object.hasOwn(lesson.words, word)) return;
     if (opened?.i === i && opened?.word === word) {
       closeWord();
@@ -483,17 +484,20 @@
     }
     if (!opened) resumeOnClose = !video.paused;
     video.pause();
-    sourceButton = { word, i };
-    opened = { word, i };
+    const inPanel = !!trigger.closest('#workspace');
+    sourceButton = { word, i, inPanel };
+    const placement =
+      layout === 'cinema' ? 'sheet' : layout === 'reader' && inPanel ? 'list' : 'caption';
+    opened = { word, i, placement };
     draw();
-    if (layout === 'cinema' && !sheet.open) sheet.showModal();
+    if (placement === 'sheet' && !sheet.open) sheet.showModal();
     const card = document.querySelector('.word-card');
     if (!card) return;
-    if (layout === 'reader' && tab === '字幕') {
+    if (placement === 'list' && tab === '字幕') {
       const rect = card.getBoundingClientRect(),
         lr = list.getBoundingClientRect();
       if (rect.bottom > lr.bottom || rect.top < lr.top) list.scrollTop += rect.top - lr.top - 8;
-    } else if (layout === 'practice') card.scrollIntoView({ block: 'nearest' });
+    } else if (placement === 'caption') card.scrollIntoView({ block: 'nearest' });
     card.querySelector('[data-act=word-close]')?.focus({ preventScroll: true });
   }
   function jump(i) {
@@ -526,14 +530,14 @@
     );
     if (mode === 'share') {
       $('#library-content').innerHTML =
-        '<form id="share-form"><label for="share-time">从官方 App 分享时的播放位置（秒）</label><input id="share-time" type="number" min="0" max="27" step="1" value="9"><p class="hint">此入口模拟接收同一条样片。正式版由安卓分享菜单传入视频链接和时间。</p><button class="action-button" type="submit">' +
+        '<form id="share-form"><label for="share-time">起始时间（秒）</label><input id="share-time" type="number" min="0" max="27" step="1" value="9"><button class="action-button" type="submit">' +
         icon('play') +
         '从该位置打开</button></form>';
     } else {
       $('#library-content').innerHTML =
         '<label class="search-field">' +
         icon('search') +
-        '<input id="search" type="search" aria-label="搜索本地样片" placeholder="搜索片名、原句或单词"></label><div id="results"></div>';
+        '<input id="search" type="search" aria-label="搜索视频" placeholder="搜索片名、原句或单词"></label><div id="results"></div>';
       searchResults('');
       $('#search').focus();
     }
@@ -548,7 +552,7 @@
       (titleHit
         ? '<button class="result-card" data-open-time="0"><img src="media/moon-cover.jpg" alt=""><span><b>' +
           lesson.chinese +
-          '</b><small>本地样片 · 英语 · 0:28</small></span>' +
+          '</b><small>英语 · 0:28</small></span>' +
           icon('play') +
           '</button>'
         : '') +
@@ -564,7 +568,7 @@
             '</span></button>',
         )
         .join('') +
-      (!titleHit && !matches.length ? '<p class="hint">没有匹配的本地样片或字幕。</p>' : '');
+      (!titleHit && !matches.length ? '<p class="hint">没有匹配的视频或字幕。</p>' : '');
   }
   function closeLib(restore = true) {
     if (lib.open) lib.close();
@@ -589,6 +593,32 @@
       document.documentElement.dataset.pdTheme === 'classic' ? '已切换为经典主题' : '已切换为简约主题',
     );
   }
+  function setSettings(open) {
+    $('#settings').hidden = !open;
+    $('#settings-toggle').setAttribute('aria-expanded', String(open));
+  }
+  function toggleWorkspace() {
+    const panel = $('#workspace');
+    const opening = panel.hidden;
+    if (opened) closeWord(true, false);
+    panel.hidden = !opening;
+    $('#workspace-toggle').setAttribute('aria-expanded', String(opening));
+    const label = opening ? '收起学习面板' : '打开学习面板';
+    $('#workspace-toggle').title = label;
+    $('#workspace-toggle').setAttribute('aria-label', label);
+    if (opening) follow();
+    else {
+      setSettings(false);
+      $('#workspace-toggle').focus({ preventScroll: true });
+    }
+  }
+  let idleTimer = 0;
+  function showControls() {
+    const wrap = $('.film-wrap');
+    wrap.classList.add('awake');
+    clearTimeout(idleTimer);
+    if (!video.paused) idleTimer = setTimeout(() => wrap.classList.remove('awake'), 2200);
+  }
   const actions = {
     play: () => {
       closeWord(false, false);
@@ -605,7 +635,7 @@
     fullscreen: async () => {
       try {
         if (document.fullscreenElement) await document.exitFullscreen();
-        else await $('.film-wrap').requestFullscreen();
+        else await app.requestFullscreen();
       } catch {
         notify('当前环境不支持全屏播放');
       }
@@ -638,12 +668,17 @@
       follow();
       drawList();
     },
-    outline: () => {
-      const isOpen = document.body.classList.toggle('outline-open');
-      const b = $('[data-act=outline]');
-      b.innerHTML = icon('list') + (isOpen ? '收起字幕列表' : '查看字幕列表');
-      b.setAttribute('aria-expanded', String(isOpen));
-      if (isOpen) follow();
+    outline: toggleWorkspace,
+    settings: () => setSettings($('#settings').hidden),
+    bilingual: () => {
+      closeWord();
+      bilingualOn = !bilingualOn;
+      drawFocus();
+      showControls();
+    },
+    surface: () => {
+      if (!video.paused && !$('.film-wrap').classList.contains('awake')) showControls();
+      else actions.play();
     },
     'word-close': () => closeWord(),
     theme: changeTheme,
@@ -676,7 +711,7 @@
       return;
     }
     if (d.word) {
-      openWord(d.word, Number(d.i));
+      openWord(d.word, Number(d.i), el);
       return;
     }
     if (d.save !== undefined) {
@@ -690,7 +725,7 @@
     if (d.tab) {
       closeWord(false, false);
       tab = d.tab;
-      drawList();
+      draw();
       list.scrollTop = 0;
       if (tab === '字幕') follow();
       return;
@@ -730,10 +765,14 @@
         close();
     });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && opened && !sheet.open) {
-      e.preventDefault();
-      closeWord();
-    }
+    if (e.key !== 'Escape' || sheet.open || lib.open) return;
+    if (opened) closeWord();
+    else if (!$('#settings').hidden) {
+      setSettings(false);
+      $('#settings-toggle').focus();
+    } else if (!$('#workspace').hidden) toggleWorkspace();
+    else return;
+    e.preventDefault();
   });
   for (const ev of ['touchmove', 'wheel'])
     list.addEventListener(
@@ -749,11 +788,13 @@
     updateTransport();
   });
   video.addEventListener('play', () => {
+    showControls();
     updateTransport();
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(tick);
   });
   video.addEventListener('pause', () => {
+    showControls();
     cancelAnimationFrame(frame);
     updateTransport();
   });
@@ -791,13 +832,27 @@
     video.src = path;
   }
   void loadSample();
-  if (layout === 'cinema') {
-    const toggle = document.createElement('button');
-    toggle.type = 'button';
-    toggle.className = 'outline-toggle';
-    toggle.dataset.act = 'outline';
-    toggle.setAttribute('aria-expanded', 'false');
-    toggle.innerHTML = icon('list') + '查看字幕列表';
-    $('.focus-panel').append(toggle);
+  $('.film-wrap').addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'mouse') showControls();
+  });
+  $('.transport').addEventListener('input', showControls);
+  function sizePreview() {
+    const width = 412,
+      height = 915,
+      margin = 16;
+    const desktop =
+      matchMedia('(min-width: 640px) and (hover: hover) and (pointer: fine)').matches &&
+      !document.fullscreenElement;
+    const scale = desktop
+      ? Math.min(1, (innerHeight - margin * 2) / height, (innerWidth - margin * 2) / width)
+      : 1;
+    const root = document.documentElement.style;
+    root.setProperty('--device-width', width + 'px');
+    root.setProperty('--device-height', height + 'px');
+    root.setProperty('--preview-scale', scale);
+    root.setProperty('--sheet-bottom', desktop ? (innerHeight - height * scale) / 2 + 'px' : '0px');
   }
+  window.addEventListener('resize', sizePreview);
+  document.addEventListener('fullscreenchange', sizePreview);
+  sizePreview();
 })();
