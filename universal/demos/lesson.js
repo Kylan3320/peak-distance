@@ -4,6 +4,14 @@ window.peakLesson = {
   title: 'Reading the Moon',
   chinese: '读懂月球表面',
   duration: 27.649,
+  explanations: [
+    'Look closely at … 是祈使句，邀请听者仔细观察。the surface of the Moon 指月球的表面。',
+    '主语是 Dark plains（深色平原），stretch 表示绵延。between brighter highlands 说明平原延伸在较亮的高地之间，brighter 带有比较意味。',
+    'Long ago 交代时间。lava 是主语，flowed into 描写熔岩流动的方向，终点是 large basins（巨大的盆地）。',
+    'As the lava cooled 表示“随着熔岩冷却”。后半句的 it 指前面的 lava，formed 描写冷却后形成岩石的结果。',
+    'Bright craters 是主语。record 在这里是动词，表示月面留下撞击的痕迹。from space 修饰 impacts。',
+    'Each mark 用单数，所以谓语用 tells。a part of the Moon’s story 把月面的痕迹比作一段可以读出的历史。',
+  ],
   cues: [
     [0, 'Look closely at the surface of the Moon.', '仔细看看月球的表面。'],
     [4.099, 'Dark plains stretch between brighter highlands.', '深色平原延伸在较为明亮的高地之间。'],
