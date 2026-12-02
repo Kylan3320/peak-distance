@@ -9,6 +9,7 @@
 - 界面语言与文案：[docs/specs/ui-i18n.md](docs/specs/ui-i18n.md)
 - 技术边界与代码入口：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - 阶段目标与优先顺序：[docs/ROADMAP.md](docs/ROADMAP.md)
+- 安卓、Windows 等通用化工作：[universal/README.md](universal/README.md)
 - 已确认缺陷与单项验收：[GitHub Issues](https://github.com/Kylan3320/peak-distance/issues)
 - 上游来源与许可：[docs/REFERENCES.md](docs/REFERENCES.md)
 - 安装与使用：[README.md](README.md)
