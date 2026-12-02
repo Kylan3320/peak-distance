@@ -2,7 +2,11 @@
 
 以下为已阅读源码或官方资料的候选项。仓库已实际移植的代码及许可保存在[项目来源记录](../docs/REFERENCES.md)。今后采用候选源码时，按[根目录约定](../AGENTS.md)在该记录中补齐上游提交、原文件、本地落点和许可声明。
 
-## 安卓视频 · DualSub Replay
+## 安卓 Firefox 与手机主库
+
+[AnkiConnect Android](https://github.com/KamWithK/AnkiconnectAndroid) 的 Yomitan → Firefox → AnkiDroid 路径可作为本机通信的对照。Peak Distance 的授权、断线补送、数据模型与确认规则由自己的[架构](ARCHITECTURE.md)定义。
+
+## 安卓视频 · DualSub Replay（旧宿主参考）
 
 **核对版本**为 [`e7f250a`](https://github.com/hoangkien1703/dual-sub-replay/tree/e7f250af08d33bdb932cc965b9b3da5ead235fda)，主项目为 [MIT](https://github.com/hoangkien1703/dual-sub-replay/blob/e7f250af08d33bdb932cc965b9b3da5ead235fda/LICENSE)。
 
