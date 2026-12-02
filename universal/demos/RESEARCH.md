@@ -1,0 +1,39 @@
+# 安卓 YouTube 学习竞品调研
+
+研究问题是手机竖屏上，点词时能否保留原句，重听一句需要几步，收藏后能否回到相同位置。下面分别标明了商店截图、产品说明和源码提供的证据。交互方案是 Peak Distance 的设计取舍。
+
+## 学习功能
+
+| 产品 | 一手资料显示的行为 | 对演示的影响 |
+| --- | --- | --- |
+| Language Reactor | 上一句、重播、下一句和自动暂停有各自的操作。收藏可以保留词与原句，也可以保留整句。[播放指南](https://dev.languagereactor.com/help/basic) · [收藏帮助](https://www.languagereactor.com/help/export) | 分开「重听本句」和「逐句暂停」，点词与整句书签各有入口。 |
+| Migaku | 官方移动端发布记录说明可从应用内打开 YouTube、查看双语字幕、点词。卡片可保留原句与媒体材料。[移动端发布记录](https://migaku.com/blog/changelog) · [官方说明](https://migaku.com/faq/goals) | 学习动作发生在视频页。收藏记录自己保存时的字幕时间，选择记录可以重听。 |
+
+## 手机 UI 与交互
+
+| 产品 | 在 Android 商店截图中看到的布局 | 值得比较的取舍 |
+| --- | --- | --- |
+| Trancy | 竖屏顶部是视频，下方是双语字幕。点词示例中，底部词卡覆盖部分字幕，背景还能看见视频和原句。精听示例保留视频，突出一张单句卡。[播放页](https://play-lh.googleusercontent.com/kd4bMM1qKvuQLq0CJ3sGpLtSXGHJOgUxT9_MYMlK4EHSSX6egCv59iT9A0BsJGIr9ijrPd8knRvDB0dX6J5LQg=h800) · [词卡](https://play-lh.googleusercontent.com/h2MEpoB4ZgyQVFvEUylumIZEF2mDT19QCDdGRs2SJboAjT2TUvYLsgaMyc9BzkxHYw8sZu8rZYpVMZnf2BbIrvA=h800) · [精听页](https://play-lh.googleusercontent.com/dqCnvc2wFXE7BK9R6EiwEREx6U8P8fyFQeDi8ANXX-Gh1F5mMhtoVi17DNJERx0ojWm7cowFEd59zV8IwGonmck=h800) | 底部词卡适合临时查一个词。反复听同一句时，把重播键留在句子旁可减少来回移动。 |
+| Language Player 3 | 视频下方依次是播放控制、页签和逐行字幕。官方文档另说明可就词查义。[Android 播放页](https://play-lh.googleusercontent.com/LTXzQVM7XHG6htIetNl1jZYLUwSicv5JrDJKgi0XmE8oFQy1tVYa08BqNxCksvXiLDVkWsRvKGRVsHxZr68qcg=h800) · [词典说明](https://languageplayer.io/docs/vocab/popup-dictionary?l1=en) | 列表适合前后找句子。Peak Distance 用时间按钮重播、点原文查词，避免同一个点击位置承担两个动作。 |
+| LingoTube | 播放器下方集中上句、播放和下句，字幕行上有时间与循环入口。商店说明列有 A/B 循环。[播放截图](https://play-lh.googleusercontent.com/a9hsNvgzjnuMZPN94Epa9JgSpHXexVIHAqeHixldSU14Wv7Lot1VOIK5i-zMeY8wmxB6t1cDkKEo9AuD8kUu=h800) · [Google Play](https://play.google.com/store/apps/details?id=com.springwalk.lingotube) | 连续精听时，给单句导航和重播稳定的位置。 |
+
+## 产品结构与源码
+
+- **DualSub Replay** 把应用内搜索与系统分享接到同一个移动 YouTube 播放器。播放控制器结合视频身份、时间、播放状态和用户跳转处理跟随与重播。保存一条词汇可带原句、视频和片段时间。[固定版本说明](https://github.com/hoangkien1703/dual-sub-replay/blob/e7f250af08d33bdb932cc965b9b3da5ead235fda/README.md) · [播放控制源码](https://github.com/hoangkien1703/dual-sub-replay/blob/e7f250af08d33bdb932cc965b9b3da5ead235fda/app/src/main/java/com/kienhoang/dualsubreplay/ui/StudyPlayback.kt)
+- **asbplayer** 支持流媒体页面与本地视频。字幕集合按播放器时间查找当前及相邻字幕；其采集流程可将字幕、媒体片段和来源送到 Anki。Peak Distance 的演示把相同定位机制接到自己的生词本。[字幕集合源码](https://github.com/asbplayer/asbplayer/blob/d568c0f25a87a0a5a307a438b5693d903a8e9a3a/common/subtitle-collection/subtitle-collection.ts) · [官方采集指南](https://docs.asbplayer.dev/docs/guides/mining-in-depth/)
+
+## 三个可操作的版本
+
+![字幕伴读、画面优先与逐句精听的手机布局，中央示例已打开词卡](preview.jpg)
+
+| 版本 | 适合的动作 | 打开词卡后 |
+| --- | --- | --- |
+| [字幕伴读](index.html) | 前后浏览双语字幕，点时间跳句。桌面上并排看视频与字幕，手机上列表接在播放器下方。 | 释义在字幕行下展开，保留邻近语境。 |
+| [画面优先](cinema.html) | 连续观看，视频下只呈现当前句，需要时展开字幕列表。 | 手机底部弹出词卡，关闭可继续观看。 |
+| [逐句精听](practice.html) | 读当前句、先听后看、单句循环、重听和切换上／下句。 | 释义进入当前句的学习区，可就地回放。 |
+
+三个入口运行同一套 HTML 视频时钟、点词暂停、收藏和回到原句的逻辑，沿用[项目主题](../../shared/tokens.css)。演示使用一段本机样片，在选片窗内搜索样片和原句，可模拟打开带起始时间的分享。接收安卓分享和读取在线 YouTube 字幕属于[正式架构](../ARCHITECTURE.md)。
+
+## 样片素材
+
+《Reading the Moon》是为比较制作的英语旁白样片。英文原句、中文翻译、剪辑和字幕计时为本次制作，英语旁白使用本机系统语音。月面和撞击坑图像来自 NASA 3D Resources。[月球图像](https://github.com/nasa/NASA-3D-Resources/blob/11ebb4ee043715aefbba6aeec8a61746fad67fa7/Images%20and%20Textures/Moon/Moon.jpg) · [撞击坑图像](https://github.com/nasa/NASA-3D-Resources/blob/11ebb4ee043715aefbba6aeec8a61746fad67fa7/Images%20and%20Textures/Moon%20-%20Lunar%20Crater/Moon%20-%20Lunar%20Crater.jpg)
