@@ -1,6 +1,6 @@
 import { isDictionaryAudioUrl } from '../../../shared/dictionaryAudio';
 import { shortPartOfSpeech } from '../../../shared/vocab';
-import { action, el, pressed } from './ui';
+import { action, el, paintBookmark } from './ui';
 import { command, type Item, type ReplyData } from './context';
 
 export class LearningCard {
@@ -61,53 +61,59 @@ export class LearningCard {
     this.sheet.append(header);
     return { header, close };
   }
-  private bookmark(item: Item, word: boolean, notice: HTMLElement, toolbar: HTMLElement) {
-    let version = 0, pending = false, saved = false, exists = false;
-    const paint = () => {
-      pressed(glyph,word ? exists : saved);
-      const label = word ? (exists ? '已收藏词条' : '收藏这个词和原句') : (saved ? '已收藏选区' : '收藏选区');
-      glyph.title = label;
-      glyph.setAttribute('aria-label',label);
+  private bookmark(item: Item, word: boolean, note: HTMLElement, toolbar: HTMLElement) {
+    let revision = 0, busy = false, queued = false, saved = false, exists = false, known = false;
+    let failure = '';
+    const paint = (feedback = false) => {
+      const stored = word ? exists : saved;
+      const stage = busy ? 'saving' : queued ? 'pending' : failure ? 'error' : 'empty';
+      const label = busy ? '正在收藏' : queued ? '待同步' : failure ? '重试收藏：' + failure : (word ? '收藏这个词和原句' : '收藏选区');
+      paintBookmark(glyph, stored ? 'saved' : stage, stored ? (word ? (known ? '已掌握词条' : '已收藏词条') : '已收藏选区') : label, feedback);
+      glyph.disabled = !stored && (busy || queued);
       append.hidden = !word || !exists || saved;
+      if (!append.hidden) {
+        paintBookmark(append, stage, stage === 'empty' ? '保存这条原句' : label, false, 'quotation');
+        append.disabled = busy || queued;
+      }
     };
     const save = async () => {
-      if (pending || saved) return;
-      pending = true;
-      version++;
-      append.disabled = glyph.disabled = true;
-      const result = await command(word ? 'saveWord' : 'saveSentence', item);
-      pending = false;
-      if (this.owner !== item) return;
-      append.disabled = glyph.disabled = false;
-      saved = result.status === 'saved';
-      if (saved) exists = true;
+      if (busy || queued || saved) return;
+      busy = true;
+      revision++;
       paint();
-      notice.textContent = saved ? '已收藏' : result.status === 'pending' ? '待同步' : result.message || '收藏失败，请重试';
+      const reply = await command(word ? 'saveWord' : 'saveSentence', item);
+      busy = false;
+      if (this.owner !== item) return;
+      saved = reply.status === 'saved';
+      queued = reply.status === 'pending';
+      failure = saved || queued ? '' : (reply.message || '保存失败');
+      if (saved) exists = true;
+      paint(true);
     };
     const glyph = action('save', word ? '收藏这个词和原句' : '收藏选区', () => {
       if (word && exists) {
         const details = this.sheet.querySelector('details');
         if (details) details.open = true;
-        notice.textContent = saved ? '词条和这条原句均已收藏' : '词条已收藏，可补存这条原句';
       } else void save();
     }, 'mark');
-    const append = el('button','','保存这条原句');
-    append.type = 'button';
-    append.hidden = true;
-    append.onclick = e => { if (e.isTrusted) void save(); };
+    const append = action('save', '保存这条原句', () => void save(), 'mark');
     toolbar.append(append);
+    paint();
     this.refreshState = async () => {
-      const n = ++version;
-      const result = await command('state', item);
-      if (this.owner !== item || n !== version || pending) return;
-      if (result.status === 'pending') { notice.textContent = '待同步'; return; }
-      const data = result.data;
-      if (!data || result.status === 'error') return;
+      if (busy) return;
+      const sequence = ++revision;
+      const reply = await command('state', item);
+      if (this.owner !== item || sequence !== revision || busy) return;
+      if (reply.status === 'pending') { queued = true; paint(); return; }
+      if (reply.status !== 'ok' || !reply.data) return;
+      const data = reply.data;
       this.app.classList.toggle('classic', data.theme === 'classic');
       saved = !!(word ? data.context : data.sentence);
       exists = !!data.word || saved;
+      known = data.status === 'known'; queued = false; failure = '';
       paint();
-      notice.textContent = [data.status === 'known' && word ? '已掌握' : saved ? '已收藏' : '', data.note].filter(Boolean).join(' · ');
+      note.textContent = data.note || '';
+      note.hidden = !data.note;
     };
     this.refresh();
     return glyph;
@@ -121,7 +127,9 @@ export class LearningCard {
     const meaning = el('p', 'meaning', item.definition || item.translation || '');
     const meta = el('small', 'muted');
     const details = el('details'), senses = el('div');
-    details.append(el('summary', '', '原句与详情'), el('blockquote', '', item.text), senses);
+    const personalNote = el('p', 'muted');
+    personalNote.hidden = true;
+    details.append(el('summary', '', '原句与详情'), el('blockquote', '', item.text), senses, personalNote);
     const toolbar = el('div', 'tools');
     let hit: ReplyData | undefined;
     const pronunciation = action('volume', '播放词语发音', () => {
@@ -132,7 +140,7 @@ export class LearningCard {
     });
     pronunciation.hidden = true;
     if (item.word) header.insertBefore(pronunciation, close);
-    header.insertBefore(this.bookmark(item, !!item.word, notice, toolbar), close);
+    header.insertBefore(this.bookmark(item, !!item.word, personalNote, toolbar), close);
     const lookup = async () => {
       retry.disabled = true;
       meaning.textContent = item.word ? '正在查词…' : '正在翻译…';
@@ -208,18 +216,41 @@ export class LearningCard {
       field.value = this.draft;
       note.textContent = this.broadcast;
       log.replaceChildren();
+      const refreshBookmarks: Array<() => void> = [];
       for (const turn of this.messages) {
         log.append(el('p', 'question', turn.question), el('p', 'answer', turn.answer));
         if (!turn.id || !turn.chat) continue;
+        const point = {...turn.item, conversationId:turn.chat, messageId:turn.id};
+        let revision = 0, saving = false;
         const bookmark = action('save', '保存这条回答为知识点', async () => {
+          revision++;
+          saving = true;
           bookmark.disabled = true;
-          const response = await command('savePoint', {...turn.item, conversationId:turn.chat, messageId:turn.id});
-          bookmark.disabled = response.status === 'saved';
-          pressed(bookmark, response.status === 'saved');
-          note.textContent = response.status === 'saved' ? '已保存知识点' : response.status === 'pending' ? '知识点待同步' : response.message || '保存失败';
+          paintBookmark(bookmark,'saving','正在收藏');
+          const response = await command('savePoint', point);
+          saving = false;
+          if (!bookmark.isConnected) return;
+          const saved = response.status === 'saved', pending = response.status === 'pending';
+          bookmark.disabled = saved || pending;
+          paintBookmark(bookmark, saved ? 'saved' : pending ? 'pending' : 'error',
+            saved ? '知识点已收藏' : pending ? '知识点待同步' : '重试保存知识点：' + (response.message || '保存失败'), true);
         }, 'mark');
+        paintBookmark(bookmark,'empty','保存这条回答为知识点');
+        refreshBookmarks.push(async () => {
+          if (saving) return;
+          const version = ++revision;
+          const state = await command('state',point);
+          if (version !== revision || !bookmark.isConnected) return;
+          if (state.status !== 'pending' && state.status !== 'ok') return;
+          const pending = state.status === 'pending', saved = !!state.data?.point;
+          bookmark.disabled = saved || pending;
+          paintBookmark(bookmark, saved ? 'saved' : pending ? 'pending' : 'empty',
+            saved ? '知识点已收藏' : pending ? '知识点待同步' : '保存这条回答为知识点');
+        });
         log.append(bookmark);
       }
+      this.refreshState = () => refreshBookmarks.forEach(refresh => refresh());
+      this.refresh();
       log.scrollTop = log.scrollHeight;
     };
     const compose = el('div', 'compose');

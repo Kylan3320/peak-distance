@@ -73,9 +73,10 @@ try {
   assert.deepEqual(await call('lookup'), {title:'À Paris',url:'https://article.example/read',text:'Le monde avance.',lang:'fr',word:'monde'});
   assert.equal(await btn('播放词语发音').count(), 0);
   await btn('收藏这个词和原句').tap();
-  await page.getByText('已收藏',{exact:true}).waitFor();
+  await btn('已收藏词条').waitFor();
+  assert.equal(await btn('已收藏词条').getAttribute('data-bookmark'),'saved');
   await page.evaluate(()=>{window.learningStatus='known'; window.libraryChange({type:'pd-library-change'});});
-  await page.getByText('已掌握',{exact:true}).waitFor();
+  await btn('已掌握词条').waitFor();
   await page.evaluate(()=>{window.bookmarks=[]; window.libraryChange({type:'pd-library-change'});});
   await page.waitForFunction(()=>document.querySelector('peak-distance-learning').shadowRoot.querySelector('.sheet .mark').getAttribute('aria-pressed')==='false');
   await btn('结合原文提问').tap();
@@ -101,10 +102,29 @@ try {
     return pill.top - range.bottom;
   });
   assert.ok(gap>=47);
+  const pill = page.getByRole('toolbar',{name:'选区操作'});
+  const originalToolbar = await pill.boundingBox();
   await page.evaluate(()=>{window.offline=true;});
   await btn('收藏这个词和原句').tap();
-  await page.getByText('待同步',{exact:true}).waitFor();
-  assert.equal(await btn('收藏这个词和原句').getAttribute('aria-pressed'),'false');
+  await btn('待同步').waitFor();
+  assert.equal(await btn('待同步').getAttribute('aria-pressed'),'false');
+  assert.equal(await btn('待同步').locator('circle').count(),1);
+  assert.equal(await pill.textContent(),'');
+  assert.deepEqual(await pill.boundingBox(),originalToolbar);
+  await page.evaluate(()=>{
+    const m=calls.filter(m=>m.kind==='saveWord').at(-1).item;
+    bookmarks.push(JSON.stringify([m.word,m.text,m.url]));
+    window.offline=false;
+    window.libraryChange({type:'pd-library-change'});
+  });
+  const confirmed = pill.getByRole('button',{name:'已收藏',exact:true});
+  await confirmed.waitFor();
+  assert.equal(await confirmed.getAttribute('aria-pressed'),'true');
+  assert.equal(await confirmed.locator('svg').evaluate(s=>getComputedStyle(s).animationDuration),'0.18s');
+  assert.deepEqual(await pill.boundingBox(),originalToolbar);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  assert.equal(await confirmed.locator('svg').evaluate(s=>getComputedStyle(s).animationName),'none');
+  await page.emulateMedia({reducedMotion:'no-preference'});
 
   const article = (id,user,body) => {
     const link = id === 10 ? '<a href="/' + user + '/status/' + id + '"><time>Today</time></a>' :

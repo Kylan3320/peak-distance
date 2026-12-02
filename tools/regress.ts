@@ -460,7 +460,10 @@ console.log('M5 问答：来源身份与 URL 规范化');
   check(
     'X status ID 解析',
     statusIdFromXUrl('https://x.com/karpathy/status/1841520000000000000?s=20') ===
-      '1841520000000000000' && statusIdFromXUrl('https://x.com/home') === null,
+      '1841520000000000000' && statusIdFromXUrl('https://x.com/jack/status/20') === '20' &&
+      statusIdFromXUrl('https://x.com/jack/status/20oops') === null &&
+      statusIdFromXUrl('https://x.com/home?next=/jack/status/20') === null &&
+      statusIdFromXUrl('https://x.com/home') === null,
   );
   check(
     'sourceKey：视频按 videoId（不同时间 URL 同对话）',

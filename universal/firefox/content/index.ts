@@ -1,5 +1,5 @@
 import { command, pageSelection, type SelectionRef } from './context';
-import { action, css, el } from './ui';
+import { action, css, el, paintBookmark } from './ui';
 import { LearningCard } from './card';
 import { Watch } from './watch';
 import { FirefoxMarks } from './marks';
@@ -96,35 +96,45 @@ function selectionChanged() {
     if (ref) fn(ref);
   }
   if (candidate.word) pill.append(action('search', '查词', () => activate(r => card.inspect(r.word!))));
-  const mark = action('save', candidate.word ? '收藏这个词和原句' : '收藏选区', async () => {
+  const label = candidate.word ? '收藏这个词和原句' : '收藏选区';
+  const material = candidate.word || candidate.excerpt;
+  let paintVersion = 0, saving = false;
+  const mark = action('save', label, async () => {
     navigation();
     if (selected !== candidate || mark.disabled) return;
     showingReceipt = true;
+    saving = true;
+    paintVersion++;
     mark.disabled = true;
-    const result = await command(candidate.word ? 'saveWord' : 'saveSentence', candidate.word || candidate.excerpt);
+    paintBookmark(mark, 'saving', '正在收藏');
+    const result = await command(candidate.word ? 'saveWord' : 'saveSentence', material);
+    saving = false;
     if (selected !== candidate || !mark.isConnected) return;
-    const notice = el('span', 'notice', result.status === 'saved' ? '已收藏' : result.status === 'pending' ? '待同步' : result.message || '收藏失败');
-    notice.setAttribute('role', 'status');
-    mark.setAttribute('aria-pressed',String(result.status === 'saved'));
-    mark.disabled = result.status !== 'error';
-    pill.querySelector('.notice')?.remove();
-    mark.after(notice);
-    pill.style.left = Math.max(4, Math.min(parseFloat(pill.style.left), innerWidth - pill.offsetWidth - 4)) + 'px';
-    refreshPill = async () => {
-      const state = await command('state', candidate.word || candidate.excerpt);
-      if (selected !== candidate || !mark.isConnected) return;
-      if (state.status === 'pending') { notice.textContent = '待同步'; return; }
-      if (state.status !== 'ok' || !state.data) return;
-      const saved = !!(candidate.word ? state.data.context : state.data.sentence);
-      mark.setAttribute('aria-pressed',String(saved));
-      mark.disabled = saved;
-      notice.textContent = saved ? (state.data.status === 'known' ? '已掌握' : '已收藏') : '';
-    };
+    const saved = result.status === 'saved', pending = result.status === 'pending';
+    mark.disabled = saved || pending;
+    paintBookmark(mark, saved ? 'saved' : pending ? 'pending' : 'error',
+      saved ? '已收藏' : pending ? '待同步' : '重试收藏：' + (result.message || '保存失败'), true);
   }, 'mark');
+  paintBookmark(mark, 'empty', label);
+  refreshPill = async () => {
+    if (saving) return;
+    const revision = ++paintVersion;
+    const response = await command('state', material);
+    if (revision !== paintVersion || selected !== candidate || !mark.isConnected) return;
+    if (response.status === 'pending') {
+      mark.disabled = true;
+      paintBookmark(mark, 'pending', '待同步');
+    } else if (response.status === 'ok' && response.data) {
+      const saved = !!(candidate.word ? response.data.context : response.data.sentence);
+      mark.disabled = saved;
+      paintBookmark(mark, saved ? 'saved' : 'empty', saved ? '已收藏' : label);
+    }
+  };
   pill.append(action('translate', '翻译选区', () => activate(r => card.inspect(r.excerpt, true))), mark,
     action('chat', '结合选区提问', () => activate(r => card.ask(r.focus))));
   pill.hidden = false;
   position();
+  void refreshPill();
 }
 function schedule() {
   clearTimeout(timer);

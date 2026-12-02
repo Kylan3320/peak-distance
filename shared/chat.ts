@@ -61,7 +61,7 @@ export function normalizeArticleUrl(raw: string): string {
 
 /** X 帖子 status ID（信息流须经由目标帖子；详情页直接取 URL）。 */
 export function statusIdFromXUrl(raw: string): string | null {
-  const m = raw.match(/\/status\/(\d{5,})/);
+  const m = raw.split(/[?#]/, 1)[0]!.match(/\/status\/(\d+)(?:\/|$)/);
   return m ? m[1]! : null;
 }
 
