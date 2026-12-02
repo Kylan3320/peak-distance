@@ -1090,3 +1090,124 @@
   color: var(--pd-danger);
   font-size: 12px;
 }
+
+.channel-avatar {
+  display: grid;
+  place-items: center;
+  background: #eae6df;
+  color: #4c423a;
+  font: 600 16px/1 var(--pd-font-ui);
+}
+.film-query {
+  display: flex;
+  align-items: center;
+}
+.video-query-choice,
+.youtube-results-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 18px;
+  min-height: 48px;
+  width: 100%;
+  color: var(--ink);
+  text-align: start;
+  font: 400 15px/1.5 var(--pd-font-ui);
+}
+.video-query-choice svg,
+.youtube-results-link svg {
+  width: 17px;
+  color: var(--muted);
+}
+.youtube-results-link {
+  justify-content: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+.vault-setting {
+  border-top: 1px solid var(--line);
+}
+.vault-setting summary,
+.vault-actions button {
+  display: flex;
+  align-items: center;
+  min-height: 46px;
+  font: 400 15px/1.4 var(--pd-font-ui);
+}
+.vault-setting summary {
+  justify-content: space-between;
+  cursor: pointer;
+  list-style: none;
+}
+.vault-setting summary::-webkit-details-marker {
+  display: none;
+}
+.vault-setting summary svg {
+  width: 15px;
+  color: var(--muted);
+}
+.vault-setting[open] summary svg {
+  transform: rotate(180deg);
+}
+.vault-actions {
+  display: grid;
+  padding-inline-start: 12px;
+}
+.vault-actions button {
+  font-size: 14px;
+  text-align: start;
+}
+.vault-status {
+  margin: 2px 0 10px 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.youtube-example {
+  color: #0f0f0f;
+  background: white;
+  min-height: 100%;
+  font-family: Roboto, Arial, sans-serif;
+}
+.youtube-origin {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 14px;
+  color: inherit;
+  text-decoration: none;
+  font-weight: 700;
+}
+.youtube-origin svg {
+  width: 22px;
+  height: 17px;
+}
+.youtube-result {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 14px;
+  text-align: start;
+}
+.youtube-result img {
+  width: 43%;
+  aspect-ratio: 16/9;
+  object-fit: cover;
+  border-radius: 8px;
+}
+.youtube-result strong,
+.youtube-result small {
+  display: block;
+}
+.youtube-result strong {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.youtube-result small {
+  margin-top: 5px;
+  font-size: 12px;
+  color: #606060;
+}

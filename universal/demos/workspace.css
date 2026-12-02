@@ -702,22 +702,12 @@ dialog::backdrop {
   position: relative;
 }
 #app:fullscreen .film {
-  height: min(100dvh, 56.25vw);
+  height: min(calc(100dvh - 100px), 56.25vw);
 }
 #app:fullscreen .caption-band {
-  position: absolute;
-  inset: auto 4% 69px;
-  padding: 0;
-  background: transparent;
-  pointer-events: none;
-}
-#app:fullscreen .focus-lines > * {
-  pointer-events: auto;
-  width: fit-content;
-  margin-inline: auto;
-  padding: 2px 6px;
-  background: #101214b8;
-  border-radius: 3px;
+  position: static;
+  padding: 6px max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom));
+  background: #111516;
 }
 #app:fullscreen .watch-title,
 #app:fullscreen #workspace,
@@ -726,9 +716,6 @@ dialog::backdrop {
 }
 #app:fullscreen .page {
   grid-row: 1/-1;
-}
-#app:fullscreen .stage-panel:has(.film-wrap.is-playing:not(.awake)) .caption-band {
-  bottom: 12px;
 }
 @media (prefers-reduced-motion: reduce) {
   *,

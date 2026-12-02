@@ -26,7 +26,7 @@
 
 [画面优先](cinema.html)是安卓的界面参照。视频页保留深色双语字幕条，点词就地查义，点字幕或选段可以直接提问。收起问答后回到提问前的位置；以后从生词本打开来源，能回到收藏时的那一句。
 
-画面优先版从视频封面进入播放或续看，搜索支持本地片名、字幕和本演示的片段链接。对话按 ChatGPT 移动端的方式组织：左上角打开可搜索的历史，点输入框下方的模型名称，在同一个菜单选择模型和推理强度，闪电键切换受支持模型的 Fast 速度，加号用于选字幕。在观看页点「问这句」直接带入字幕。[ChatGPT 移动端交互](https://help.openai.com/en/articles/20001723-using-the-new-experience-in-the-chatgpt-mobile-app)
+画面优先版从视频封面进入播放或续看，搜索提交到移动 YouTube，内置影片建议可体验从结果回到学习页。对话按 ChatGPT 移动端的方式组织：左上角打开可搜索的历史，点输入框下方的模型名称，在同一个菜单选择模型和推理强度，闪电键切换受支持模型的 Fast 速度，加号用于选字幕。在观看页点「问这句」直接带入字幕。[ChatGPT 移动端交互](https://help.openai.com/en/articles/20001723-using-the-new-experience-in-the-chatgpt-mobile-app)
 
 HTML 演示将收藏和配置保存在当前演示网址的浏览器本地存储中。正式安卓 App 的数据归属和导出要求见[安卓 App 的学习库与导出](../specs/learning-flows.md#安卓-app-的学习库与导出)。
 
@@ -36,8 +36,14 @@ HTML 演示将收藏和配置保存在当前演示网址的浏览器本地存储
 
 ## 样片素材
 
+当前首页选用三部 Blender 开放电影的原片节选，封面从对应片段截取。字幕按对应英文台词和时间对齐，中文由本项目翻译；复制链接时加回片段在原片中的起点。生词本使用的《Sintel》独立句音频来自同一授权片段。历史样片继续供已有收藏和引用回看。
+
+- 《Sintel》从 2:09.400 起取 16 秒。© Blender Foundation · durian.blender.org。[官方原片](https://www.youtube.com/watch?v=eRsGyueVLvQ) · [下载与字幕](https://durian.blender.org/download/) · [CC BY 3.0 使用条件](https://durian.blender.org/sharing/)
+- 《Tears of Steel》从 0:25 起取 11 秒。© Blender Foundation · mango.blender.org。[官方原片](https://www.youtube.com/watch?v=R6MlUcmOul8) · [下载与字幕](https://mango.blender.org/download/) · [CC BY 3.0 使用条件](https://mango.blender.org/about/)
+- 《Elephants Dream》从 0:46.560 起取 14.56 秒。© 2006 Blender Foundation / Netherlands Media Art Institute / www.elephantsdream.org。[官方原片](https://www.youtube.com/watch?v=TLkA0RELQ1g) · [下载与 CC BY 2.5 署名](https://orange.blender.org/download/) · [字幕时间](https://commons.wikimedia.org/wiki/TimedText:Elephants_Dream.ogv.en.srt)
+
 《Reading the Moon》是为比较制作的英语旁白样片。英文原句、中文翻译、剪辑和字幕计时为本次制作，英语旁白使用本机系统语音。月面和撞击坑图像来自 NASA 3D Resources。[月球图像](https://github.com/nasa/NASA-3D-Resources/blob/11ebb4ee043715aefbba6aeec8a61746fad67fa7/Images%20and%20Textures/Moon/Moon.jpg) · [撞击坑图像](https://github.com/nasa/NASA-3D-Resources/blob/11ebb4ee043715aefbba6aeec8a61746fad67fa7/Images%20and%20Textures/Moon%20-%20Lunar%20Crater/Moon%20-%20Lunar%20Crater.jpg)
 
-画面优先版另有两支配音短片，使用原创英中字幕与本机英语语音。《A Curtain of Light》采用极光摄影。[原始照片](https://images.unsplash.com/photo-1483347756197-71ef80e95f73) · [Unsplash 许可](https://unsplash.com/license)。《Inside the Rings》采用 Cassini 的土星照片，图像署名 NASA/JPL/Space Science Institute。[原始照片与署名](https://science.nasa.gov/resource/saturn-four-years-on/)
+早期原型另有两支配音短片，使用原创英中字幕与本机英语语音。《A Curtain of Light》采用极光摄影。[原始照片](https://images.unsplash.com/photo-1483347756197-71ef80e95f73) · [Unsplash 许可](https://unsplash.com/license)。《Inside the Rings》采用 Cassini 的土星照片，图像署名 NASA/JPL/Space Science Institute。[原始照片与署名](https://science.nasa.gov/resource/saturn-four-years-on/)
 
 生词本里的单词发音使用本机英语语音制作。句子音频按字幕时间从上述三支短片的旁白截取。

@@ -55,6 +55,7 @@ window.createCinemaConversation = function ({
     } catch {}
   }
   read();
+  app.addEventListener('libraryrestored', read);
   window.addEventListener('pageshow', (event) => {
     if (event.persisted && !pending.size) read();
   });
@@ -331,7 +332,7 @@ window.createCinemaConversation = function ({
     const q = draft.trim();
     if (!q || pending.has(activeId)) return;
     const s = ensureSession(),
-      m = { q, ref: ref ? { ...ref } : null, a: '', service: '', status: 'pending' };
+      m = { at: Date.now(), q, ref: ref ? { ...ref } : null, a: '', service: '', status: 'pending' };
     s.messages.push(m);
     draft = '';
     ref = null;

@@ -1,5 +1,7 @@
 window.createCinemaBookRows = function ({ book, catalog, icon, esc, clock, notify }) {
   const recordings = new Set([
+    'dragon',
+    'robotics',
     'lava',
     'stretch',
     'collide',
@@ -77,6 +79,7 @@ window.createCinemaBookRows = function ({ book, catalog, icon, esc, clock, notif
     );
   }
   function clip(film, i) {
+    if (film.audioCues && !film.audioCues.includes(i)) return '';
     return audioButton(`data-listen-cue="${i}" data-film-id="${film.id}"`, '播放原句');
   }
   function row(group, { word, sources }, expanded) {

@@ -68,7 +68,8 @@
       .replaceAll('<', '&lt;')
       .replaceAll('>', '&gt;')
       .replaceAll('"', '&quot;');
-  const clock = (t) => '0:' + String(Math.floor(Math.max(0, t))).padStart(2, '0');
+  const clock = (t) =>
+    Math.floor(Math.max(0, t) / 60) + ':' + String(Math.floor(Math.max(0, t)) % 60).padStart(2, '0');
   const starts = cues.map((c) => c[0]);
   const cueAt = (t) =>
     Math.max(
@@ -112,6 +113,7 @@
     frame = 0;
   const $ = (selector) => document.querySelector(selector);
   const all = (selector) => [...document.querySelectorAll(selector)];
+  let stopAt = null;
   const startTime = Math.min(lesson.duration - 0.12, Math.max(0, Number(urlState.get('t')) || 0));
   const app = $('#app');
   app.innerHTML = `
@@ -155,6 +157,10 @@
         <button type="button" role="switch" aria-checked="false" class="setting" data-act="translation">显示译文<i class="switch" aria-hidden="true"></i></button>
         <button type="button" role="switch" aria-checked="false" class="setting" data-act="auto">逐句暂停<i class="switch" aria-hidden="true"></i></button>
       </section>
+      <details class="vault-setting"><summary>学习库${icon('chevron')}</summary>
+        <div class="vault-actions"><button type="button" data-vault="export">导出整库</button><button type="button" data-vault="restore">从文件夹恢复</button></div>
+        <p class="vault-status" role="status" hidden></p>
+      </details>
       <div class="appearance-setting"><span id="appearance-title">外观</span><div role="group" aria-labelledby="appearance-title">
         <button type="button" data-appearance="simple">简约</button><button type="button" data-appearance="classic">经典</button>
       </div></div>
@@ -164,7 +170,28 @@
   const video = $('#movie'),
     list = $('#list'),
     sheet = $('#word-sheet');
-  let currentPage = 'content';
+  let currentPage = 'content',
+    ignoreWordBack = false;
+  window.addEventListener(
+    'popstate',
+    (e) => {
+      if (ignoreWordBack) {
+        ignoreWordBack = false;
+        e.stopImmediatePropagation();
+        return;
+      }
+      if (opened && !e.state?.wordSheet) {
+        e.stopImmediatePropagation();
+        closeWord();
+        return;
+      }
+      if (document.fullscreenElement && !e.state?.filmFullscreen) {
+        e.stopImmediatePropagation();
+        void document.exitFullscreen();
+      }
+    },
+    true,
+  );
   const cinema = window.createCinemaJourney({
     app,
     lesson,
@@ -192,13 +219,17 @@
     clock,
     notify,
     onJump(i, filmId) {
+      pages.rememberBook();
       if (filmId && filmId !== lesson.id) {
-        cinema.openFilm(filmId, catalog.find(filmId).cues[i][0]);
+        const film = catalog.find(filmId);
+        cinema.openFilm(filmId, film.cues[i][0], film.cues[i + 1]?.[0] ?? film.duration);
         return;
       }
       cinema.showPlayer();
       goToPage('content');
+      history.replaceState({ ...history.state, fromBook: true }, '');
       jump(i);
+      stopAt = endOf(i);
     },
     onFindWords(type) {
       cinema.showPlayer();
@@ -513,6 +544,7 @@
     scrub.setAttribute('aria-valuetext', clock(t));
   }
   function play() {
+    if (document.hidden) return;
     if (video.ended || video.currentTime >= lesson.duration - 0.08) {
       seek(0);
     }
@@ -536,7 +568,11 @@
   function tick() {
     cancelAnimationFrame(frame);
     const t = video.currentTime;
-    if (!video.paused && !video.seeking && autoPause && t >= endOf(index) - 0.032) {
+    if (!video.paused && !video.seeking && stopAt !== null && t >= stopAt - 0.032) {
+      video.pause();
+      video.currentTime = Math.max(0, stopAt - 0.04);
+      stopAt = null;
+    } else if (!video.paused && !video.seeking && autoPause && t >= endOf(index) - 0.032) {
       video.pause();
       video.currentTime = Math.max(starts[index], endOf(index) - 0.05);
       boundary = index;
@@ -557,7 +593,16 @@
     opened = null;
     sourceButton = null;
     resumeOnClose = false;
-    if (sheet.open) sheet.close();
+    if (sheet.open) {
+      sheet.close();
+      if (history.state?.wordSheet) {
+        const { wordSheet, ...previous } = history.state;
+        if (restoreFocus) {
+          ignoreWordBack = true;
+          history.back();
+        } else history.replaceState(previous, '');
+      }
+    }
     draw();
     if (restoreFocus && old) {
       const dest = all('[data-word]').find(
@@ -583,7 +628,10 @@
     sourceButton = { word, i, inPanel };
     opened = { word, i };
     draw();
-    if (!sheet.open) sheet.showModal();
+    if (!sheet.open) {
+      sheet.showModal();
+      history.pushState({ ...history.state, wordSheet: true }, '');
+    }
     const card = sheet.querySelector('.word-card');
     card.querySelector('[data-act=word-close]')?.focus({ preventScroll: true });
   }
@@ -610,7 +658,8 @@
     if (currentPage === 'book') pages.showBook();
     if (opened) document.querySelector('.word-card [data-save]')?.focus({ preventScroll: true });
   }
-  function openSample(t, autoplay = true) {
+  function openSample(t, autoplay = true, cueEnd = null) {
+    stopAt = cueEnd;
     goToPage('content');
     following = true;
     tab = '字幕';
@@ -632,6 +681,7 @@
   let settingsResume = false;
   function finishSettings() {
     $('#settings').close();
+    $('.vault-setting').open = false;
     if (settingsResume && currentPage === 'content') play();
     settingsResume = false;
   }
@@ -650,6 +700,12 @@
       cinema.closeSettings();
     }
   }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      settingsResume = false;
+      resumeOnClose = false;
+    }
+  });
   let idleTimer = 0;
   function showControls() {
     const wrap = $('.film-wrap');
@@ -657,6 +713,7 @@
     clearTimeout(idleTimer);
     if (!video.paused) idleTimer = setTimeout(() => wrap.classList.remove('awake'), 2200);
   }
+  window.mountCinemaVault(app);
   const actions = {
     play: () => {
       closeWord(false, false);
@@ -757,6 +814,7 @@
     if (e.target.id === 'scrub') {
       closeWord(false, false);
       following = true;
+      stopAt = null;
       seek(Number(e.target.value));
     }
   });
@@ -848,13 +906,16 @@
     goToPage(history.state.peakPage, false, !!history.state.chatHistory);
   void loadSample();
   cinema.init();
-  window.addEventListener('pageshow', (event) => {
-    if (!event.persisted) return;
+  function refreshLibrary() {
     marks.clear();
     for (const mark of catalog.getMarks(lesson)) marks.add(mark);
     draw();
     if (currentPage === 'book') pages.showBook();
     if (currentPage === 'chat') pages.showChat();
+  }
+  app.addEventListener('libraryrestored', refreshLibrary);
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) refreshLibrary();
   });
   $('.film-wrap').addEventListener('pointermove', (e) => {
     if (e.pointerType === 'mouse') showControls();
@@ -877,6 +938,18 @@
     root.setProperty('--sheet-bottom', desktop ? (innerHeight - height * scale) / 2 + 'px' : '0px');
   }
   window.addEventListener('resize', sizePreview);
-  document.addEventListener('fullscreenchange', sizePreview);
+  document.addEventListener('fullscreenchange', () => {
+    if (document.fullscreenElement && !history.state?.filmFullscreen) {
+      history.pushState({ ...history.state, filmFullscreen: true }, '');
+    } else if (
+      !document.fullscreenElement &&
+      history.state?.filmFullscreen &&
+      !sheet.open &&
+      !cinema.modalOpen
+    ) {
+      history.back();
+    }
+    sizePreview();
+  });
   sizePreview();
 })();
