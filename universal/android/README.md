@@ -1,6 +1,8 @@
 # Peak Distance 安卓
 
-打开 App 时，没有续看记录会直接进入移动 YouTube 首页，有未看完的视频则优先显示本机续看列表。浏览时可点上方「返回学习页」打开生词本或对话。从 YouTube 官方 App 分享常规视频链接会直接打开观看页。学习库在 App 私有空间中，设置内可以整库导出或向空库恢复。界面参照[画面优先 Demo](../demos/cinema.html)，行为约定见[学习场景](../specs/learning-flows.md)。
+本目录维护手机主学习库 APK。Firefox 负责视频、网页和 X 的学习，APK 负责接收、回看、服务配置和 Obsidian 格式导出恢复。[双端交付与验收](../specs/android-v1-handoff.md) · [数据归属](../ARCHITECTURE.md)
+
+安装扩展及首次配对见[安卓 Firefox 安装指南](../firefox/README.md)。在设置中复制配对码后，接收服务仅在本机运行，每次最长两小时，可从通知或设置停止。重新进入「去 Firefox 学习」可再次启动。
 
 ## 本地构建
 
@@ -16,17 +18,15 @@
 
 ## 实现与验收
 
-原生 Activity 只给随包的本地学习页面提供文件夹、播放控制、剪贴板与 AI 服务入口。独立的 YouTube WebView 负责浏览、搜索、播放与可取得的字幕。游客首页的内容由 YouTube 提供。真实词义、用户收藏及对话进入 App 私有数据库。服务商凭据由 Android Keystore 保护。
-
-在仓库根目录可运行以下定向检查。浏览器检查使用受控输入，实际播放与字幕获取需要另用可播放普通 YouTube 视频的安卓环境验收。
+在仓库根目录运行以下定向检查。界面测试使用受控输入，库测试检查覆盖升级、来源、导出与桌面读回。原生接收测试使用 `ANDROID_HOME` 与空闲安卓测试设备，可用 `ANDROID_SERIAL` 指定模拟器。Firefox 的实站流程见[交付验收](../specs/android-v1-handoff.md)。
 
 ```powershell
-node universal/android/tests/player-check.mjs
 node universal/android/tests/watch-check.mjs
 node universal/android/tests/library-check.mjs
+node universal/android/tests/firefox-receiver-check.mjs
 ```
 
-### 候选包的整机结果
+### 历史 · 内嵌播放候选包
 
 2026-12-03 的签名包在 Android 14 模拟器上已确认：无续看记录时打开实际 YouTube 游客首页，点「返回学习页」可使用本地导航。在真实搜索结果中选择视频并返回，仍能看到原结果；点 YouTube 图标回到站点首页时也只有一排底栏。
 

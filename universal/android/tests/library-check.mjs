@@ -11,7 +11,7 @@ const root = fileURLToPath(new URL('../../../', import.meta.url));
 const { outputFiles } = await build({
   stdin: {
     contents:
-      "import * as mobile from './universal/android/web/library'; import * as desktop from './lib/vault/fs'; Object.assign(window,{mobile,desktop});",
+      "import * as mobile from './universal/android/web/library'; import { createFirefoxHandler } from './universal/android/web/firefox-commands'; import * as desktop from './lib/vault/fs'; Object.assign(window,{mobile,desktop,createFirefoxHandler});",
     resolveDir: root,
   },
   bundle: true,
@@ -43,11 +43,24 @@ try {
   browser = await chromium.launch(
     process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' },
   );
-  async function start() {
+  async function start(oldFiles) {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
     await ctx.addInitScript({ content: outputFiles[0].text });
     const page = await ctx.newPage();
     await page.goto('http://127.0.0.1:' + server.address().port);
+    if (oldFiles) await page.evaluate(async (files) => {
+      const old = mobile.readLibraryFiles(files);
+      await new Promise((resolve, reject) => {
+        const request = indexedDB.open('peak-distance-mobile-library', 1);
+        request.onupgradeneeded = () => {
+          request.result.createObjectStore('books').put({...old, chats: new Map()}, 'current');
+          const chats = request.result.createObjectStore('chats', {keyPath:'id'});
+          for (const chat of old.chats.values()) chats.put(chat);
+        };
+        request.onsuccess = () => { request.result.close(); resolve(); };
+        request.onerror = () => reject(request.error);
+      });
+    }, oldFiles);
     await mount(page);
     return page;
   }
@@ -221,6 +234,65 @@ try {
   assert.equal(desktopRead.points[0].record.origin.messageId, 'a');
   assert.deepEqual([desktopRead.materials, desktopRead.chats], [1, 1]);
   assert.equal(desktopRead.pref.defaultComprehensionLang, 'fr');
+  const upgraded = await start(files);
+  const existing = await upgraded.evaluate(async (item) => {
+    const before = lib.wordRecord(item);
+    await lib.saveWord(item, 'upgrade-resend');
+    await lib.removeWord(item);
+    await lib.saveWord(item, 'upgrade-resend');
+    return {
+      status: before.status, note: before.note, conversations: lib.listChats().length,
+      context: lib.hasWordContext(item), sibling: lib.wordRecord(item).contexts.length,
+      language: lib.preference().defaultComprehensionLang,
+    };
+  }, first);
+  assert.deepEqual(existing, { status:'known', note:'外部词条笔记', conversations:1, context:false, sibling:1, language:'fr' });
+  async function legacySentences(ids) {
+    const selectedFiles = ids ? await a.evaluate(({ files, ids }) => {
+      const old = mobile.readLibraryFiles(files);
+      const [original] = old.sentence.values(), note = old.documents.sentence.get(original.id);
+      old.sentence.clear();
+      old.documents.sentence.clear();
+      for (const id of ids) {
+        old.sentence.set(id, { ...original, id });
+        old.documents.sentence.set(id, note);
+      }
+      return mobile.writeLibraryFiles(old);
+    }, {files, ids}) : files;
+    return start(selectedFiles);
+  }
+  for (const oldIds of [null, ['user-defined-sentence'], ['first-custom', 'second-custom']]) {
+    const page = await legacySentences(oldIds);
+    const result = await page.evaluate(async (item) => {
+      const handle = createFirefoxHandler(lib, {}, () => ({ theme:'simple', translation:true, autoPause:false }));
+      const snapshot = { ...item, from:0, to:item.text.length, uniqueLegacyCue:true };
+      const send = (id,kind,item) => handle({id,kind,item});
+      const savedIds = () => lib.forVideo(item.videoId).filter(i => !i.word).map(i => i.id);
+      const beforeIds = savedIds();
+      const read = (await send('query','state',snapshot)).data.sentence;
+      const ambiguous = (await send('other','state',{...snapshot,uniqueLegacyCue:false})).data.sentence;
+      const unrelated = await Promise.all([{trackId:'different'}, {startMs:9}, {text:'Different.'}].map(
+        async (override,n) => (await send('different-' + n,'state',{...snapshot,...override})).data.sentence));
+      const receipt = await send('save-old','saveSentence',{...snapshot,translation:'新译文'});
+      const afterIds = savedIds();
+      await lib.exportLibrary();
+      const text = window.files['句子.md'];
+      await lib.removeSentence(snapshot);
+      const repeated = await send('save-old','saveSentence',snapshot);
+      return {beforeIds,afterIds,read,ambiguous,unrelated,status:receipt.status,text,replayed:repeated.data.sentence};
+    }, first);
+    const unique = !oldIds || oldIds.length === 1;
+    assert.equal(result.read,unique);
+    assert.equal(result.ambiguous,false);
+    assert.deepEqual(result.unrelated,[false,false,false]);
+    assert.equal(result.status,'saved');
+    if (unique) assert.deepEqual(result.afterIds,result.beforeIds);
+    else assert.equal(result.afterIds.length,result.beforeIds.length+1);
+    assert.match(result.text,/外部原句笔记/);
+    assert.match(result.text,/新译文/);
+    assert.equal(result.replayed,false);
+    await page.context().close();
+  }
   const b = await start();
   assert.equal(await b.evaluate(() => lib.restoreLibrary()), '');
   const material = Object.keys(files).find((p) => p.startsWith('材料/'));
@@ -311,8 +383,8 @@ try {
   await b.getByRole('button', { name: '确认删除', exact: true }).click();
   await b.waitForFunction((item) => !lib.hasWord(item), first);
   const rangeIds = await b.evaluate(async (item) => {
-    const a = { ...item, from: 0, to: 4 },
-      b = { ...item, from: 5, to: 9 };
+    const a = { ...item, from: 0, to: 4, uniqueLegacyCue:false },
+      b = { ...item, from: 5, to: 9, uniqueLegacyCue:false };
     const legacyUnique = lib.matchSentences([a])[0];
     const ambiguous = lib.matchSentences([a, b]);
     await Promise.all([lib.saveSentence(a), lib.saveSentence(b)]);

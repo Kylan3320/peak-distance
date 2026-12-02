@@ -36,3 +36,49 @@
 .mobile-notebook .book-entry-actions .book-danger {
   color: var(--pd-danger);
 }
+.book-edit {
+  margin-block: 8px;
+  color: var(--muted);
+  font: 400 14px/1.5 var(--pd-font-ui);
+}
+.book-edit summary { cursor: pointer; padding-block: 8px; }
+.book-edit label { display: block; margin-block: 8px; }
+.book-edit textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 70px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  background: var(--paper);
+  font: inherit;
+}
+.book-review-choice input { margin-inline-end: 8px; }
+#app .book-review {
+  margin: auto;
+  inset: 0;
+  width: min(calc(100vw - 32px), 480px);
+  height: fit-content;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--paper);
+}
+.book-review .dialog-heading { padding: 0; }
+.book-review h3 { margin-block: 8px; font-size: 22px; }
+.book-review .book-original { margin-block: 12px; }
+.book-review-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.book-review-gap {
+  padding: 3px 12px;
+  border-bottom: 1px solid var(--ink);
+  color: var(--ink);
+  font: inherit;
+}
+.book-review details { padding-block: 12px; }
+.book-review .book-review-actions, .book-review select { align-items: center; min-height: 40px; }
+.firefox-setting .settings-detail p { color: var(--muted); font-size: 14px; line-height: 1.5; }
+.firefox-setting button:disabled { opacity: .45; }
+#receiver-status { margin-inline-start: auto; color: var(--muted); font-size: 13px; }

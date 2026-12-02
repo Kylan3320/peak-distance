@@ -1,0 +1,10 @@
+::highlight(peak-distance-saved),
+::highlight(peak-distance-known) {
+  background-color: color-mix(in srgb, #296b63 12%, transparent);
+  text-decoration: underline #296b63;
+}
+::highlight(peak-distance-classic-saved),
+::highlight(peak-distance-classic-known) {
+  background-color: color-mix(in srgb, #1a5fc4 12%, transparent);
+  text-decoration: underline #1a5fc4;
+}

@@ -2,13 +2,16 @@ import { DEFAULT_COMPREHENSION_LANG, entryKeyOf, normalizeLangTag } from '@/shar
 import { validSetting } from '@/shared/settings';
 import {
   generalMeaning,
+  reviewExpressionParts,
   isSentenceRange,
   matchSentenceBookmarks,
   sentenceId,
   type LearningResult,
+  type VocabIndexItem,
   type VideoRef,
 } from '@/shared/vocab';
 import { isDictionaryAudioUrl } from '@/shared/dictionaryAudio';
+import { buildReviewQueue } from '@/shared/review';
 import { fmtClock } from '@/shared/cues';
 import {
   VAULT_FORMAT_VERSION,
@@ -21,6 +24,7 @@ import {
 } from '@/shared/vault';
 import type { MaterialSnapshotRecord } from '@/shared/chat';
 import type { KnowledgeRecord } from '@/shared/knowledge';
+import { knowledgeFromTranslation, selectionSource, translationBody, translationIdentity } from '@/shared/knowledge';
 import {
   COLLECTION_FILES,
   emptyCollection,
@@ -64,13 +68,22 @@ export interface LibraryItem {
   endMs?: number;
   from?: number;
   to?: number;
+  /** The current track has exactly one learning sentence at this time with this text. */
+  uniqueLegacyCue?: boolean;
   translation?: string;
   translationSource?: string;
   word?: string;
   definition?: string;
   result?: LearningResult;
   url?: string;
+  lang?: string;
+  targetLang?: string;
+  conversationId?: string;
+  messageId?: string;
 }
+
+export type MobileChat = VaultChatRecord & { localDraft?: { question: string; item: LibraryItem } };
+type CommandReceipt = { conversationId?: string; messageId?: string; draft?: boolean };
 
 interface LibraryContext {
   call(method: string, payload: object): Promise<any>;
@@ -78,7 +91,7 @@ interface LibraryContext {
   ask(item: LibraryItem): void;
   notify(message: string): void;
   openSettings(): void;
-  openVideos?(): void;
+  openFirefox?(): void;
 }
 
 type WordExtra = { translation?: string; endMs?: number };
@@ -98,7 +111,7 @@ function freshLibrary() {
     vocab: new Map<string, VaultVocabRecord>(),
     sentence: new Map<string, VaultSentenceRecord>(),
     knowledge: new Map<string, KnowledgeRecord>(),
-    chats: new Map<string, VaultChatRecord>(),
+    chats: new Map<string, MobileChat>(),
     wordExtras: new Map<string, WordExtra>(),
     documents: { vocab: new Map<string, string>(), sentence: new Map<string, string>() },
     prefixes: new Map<CollectionKind, string>(),
@@ -375,6 +388,7 @@ export function writeLibraryFiles(lib: Library): Files {
     files.set(COLLECTION_FILES[kind], serializeCollection({ ...c, documents }, kind));
   }
   for (const chat of lib.chats.values()) {
+    if (chat.localDraft && !chat.messages.length) continue;
     const path = pathFor(chat.id, '对话', chat.title);
     const links = chat.snapshots.map((s) => {
       const materialPath = pathFor(materialIdOf(chat.id, s.version), '材料', s.label);
@@ -425,7 +439,7 @@ function videoOf(item: LibraryItem): VideoRef {
     startMs: item.startMs!,
   };
 }
-function sourceUrl(v: VideoRef) {
+function sourceUrl(v: Pick<VideoRef, 'videoId' | 'startMs'>) {
   return (
     'https://www.youtube.com/watch?v=' +
     encodeURIComponent(v.videoId) +
@@ -434,14 +448,24 @@ function sourceUrl(v: VideoRef) {
     's'
   );
 }
+function selection(item: LibraryItem) {
+  if (!item.text.trim()) throw Error('请选择原文');
+  const video = item.videoId ? videoOf(item) : undefined;
+  const snapshot = {
+    text: item.text, title: item.title, url: video ? sourceUrl(video) : item.url || '',
+    ...(video && { position: { ...video, endMs: item.endMs ?? video.startMs } }),
+  };
+  if (!selectionSource(snapshot)) throw Error('缺少有效的文章、帖子或视频来源');
+  return snapshot;
+}
 function wordContext(item: LibraryItem): VaultVocabContext {
-  const video = videoOf(item);
+  const snapshot = selection(item);
   return {
     sentence: item.text,
     title: item.title,
-    url: sourceUrl(video),
-    sourceType: 'video',
-    video,
+    url: snapshot.url,
+    sourceType: snapshot.position ? 'video' : 'web',
+    video: snapshot.position ? videoOf(item) : null,
     createdAt: Date.now(),
     definition: item.definition ?? generalMeaning(item.result),
     ...(item.result ? { result: item.result } : {}),
@@ -486,8 +510,33 @@ function sentenceItem(r: VaultSentenceRecord): LibraryItem {
     url: sourceUrl(r.video),
   };
 }
-function sentenceKey(item: LibraryItem) {
-  return sentenceId(videoOf(item), item.text, isSentenceRange(item) ? item : undefined);
+function sentenceKey(item: LibraryItem, records: Map<string, VaultSentenceRecord>) {
+  const video = videoOf(item);
+  const range = isSentenceRange(item) ? item : undefined;
+  const exact = sentenceId(video, item.text, range);
+  if (records.has(exact)) return exact;
+  const named = !range && item.id ? records.get(item.id) : undefined;
+  if (named && sentenceId(named.video, named.text) === exact) return named.id;
+  if (!range || item.uniqueLegacyCue !== true) return exact;
+  const cue = { from: range.from, to: range.to, start: video.startMs, text: item.text };
+  let legacy: string | undefined;
+  for (const record of records.values()) {
+    if (video.videoId !== record.video.videoId || video.startMs !== record.video.startMs) continue;
+    if (!matchSentenceBookmarks(video, [cue], [record])[0]!.saved) continue;
+    if (legacy !== undefined) return exact;
+    legacy = record.id;
+  }
+  return legacy ?? exact;
+}
+export function firefoxSourceUrl(item: LibraryItem) {
+  if (item.videoId) return sourceUrl({ videoId: item.videoId, startMs: item.startMs ?? 0 });
+  const url = new URL(item.url || '');
+  if (!['https:', 'http:'].includes(url.protocol)) throw Error('无法打开此来源');
+  if (item.text.trim() && !url.hash.includes(':~:text=')) {
+    const term = encodeURIComponent(item.text.trim()).replaceAll('-', '%2D');
+    url.hash += ':~:text=' + term;
+  }
+  return url.href;
 }
 function pointItem(point: KnowledgeRecord): LibraryItem {
   const pos = point.origin.type === 'translation' ? point.origin.position : undefined;
@@ -504,7 +553,7 @@ function pointItem(point: KnowledgeRecord): LibraryItem {
     text:
       point.origin.type === 'translation'
         ? point.origin.text
-        : point.quotes.map((q) => q.text).join('\n'),
+        : (point.quotes.find(q => q.id === 'p2') ?? point.quotes[0])?.text ?? '',
   };
 }
 function noteText(markdown?: string) {
@@ -518,10 +567,13 @@ function sentenceNote(markdown?: string) {
 function privateLibrary(changed: (kind: 'book' | 'chat' | 'all') => void) {
   let state = freshLibrary();
   const database = new Promise<IDBDatabase>((resolve, reject) => {
-    const open = indexedDB.open('peak-distance-mobile-library', 1);
-    open.onupgradeneeded = () => {
-      open.result.createObjectStore('books');
-      open.result.createObjectStore('chats', { keyPath: 'id' });
+    const open = indexedDB.open('peak-distance-mobile-library', 2);
+    open.onupgradeneeded = (event) => {
+      if (event.oldVersion < 1) {
+        open.result.createObjectStore('books');
+        open.result.createObjectStore('chats', { keyPath: 'id' });
+      }
+      open.result.createObjectStore('firefoxReceipts');
     };
     open.onsuccess = () => resolve(open.result);
     open.onerror = () => reject(open.error);
@@ -544,19 +596,30 @@ function privateLibrary(changed: (kind: 'book' | 'chat' | 'all') => void) {
         tx.onabort = () => reject(tx.error);
       }),
   );
-  async function editBooks(change: (lib: Library) => void) {
+  async function commandReceipt(id: string): Promise<CommandReceipt | undefined> {
+    const db = await database;
+    return new Promise((resolve, reject) => {
+      const read = db.transaction('firefoxReceipts').objectStore('firefoxReceipts').get(id);
+      read.onsuccess = () => resolve(read.result);
+      read.onerror = () => reject(read.error);
+    });
+  }
+  async function editBooks(change: (lib: Library) => void, commandId?: string) {
     await ready;
     const db = await database;
     return new Promise<void>((resolve, reject) => {
-      const tx = db.transaction('books', 'readwrite'),
+      const tx = db.transaction(commandId ? ['books', 'firefoxReceipts'] : 'books', 'readwrite'),
         store = tx.objectStore('books'),
+        receipt = commandId ? tx.objectStore('firefoxReceipts').get(commandId) : undefined,
         read = store.get('current');
       let updated: Library;
       read.onsuccess = () => {
         try {
           updated = read.result;
+          if (receipt?.result) return;
           change(updated);
           store.put(updated, 'current');
+          if (commandId) tx.objectStore('firefoxReceipts').add({}, commandId);
         } catch (e) {
           tx.abort();
           reject(e);
@@ -571,11 +634,14 @@ function privateLibrary(changed: (kind: 'book' | 'chat' | 'all') => void) {
       tx.onabort = () => reject(tx.error);
     });
   }
-  async function editChat(record: VaultChatRecord | null, id: string) {
+  async function editChat(record: MobileChat | null, id: string, command?: { id: string; receipt: CommandReceipt }) {
     await ready;
     const db = await database;
     return new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(record ? 'chats' : ['books', 'chats'], 'readwrite');
+      const stores = record ? ['chats'] : ['books', 'chats'];
+      if (command) stores.push('firefoxReceipts');
+      const tx = db.transaction(stores, 'readwrite');
+      if (command) tx.objectStore('firefoxReceipts').add(command.receipt, command.id);
       const chats = tx.objectStore('chats');
       if (record) chats.put(record);
       else {
@@ -606,6 +672,32 @@ function privateLibrary(changed: (kind: 'book' | 'chat' | 'all') => void) {
       tx.onabort = () => reject(tx.error);
     });
   }
+  async function finishAnswer(record: VaultChatRecord, messageId: string) {
+    const db = await database;
+    const answer = record.messages.find(m => m.id === messageId)!;
+    return new Promise<MobileChat | undefined>((resolve, reject) => {
+      const tx = db.transaction('chats', 'readwrite');
+      const store = tx.objectStore('chats'), read = store.get(record.id);
+      let saved: MobileChat | undefined;
+      read.onsuccess = () => {
+        const chat: MobileChat | undefined = read.result;
+        const index = chat?.messages.findIndex(m => m.id === messageId && m.requestId === answer.requestId) ?? -1;
+        if (!chat || index < 0) return;
+        chat.messages[index] = answer;
+        chat.updatedAt = Date.now();
+        store.put(chat);
+        saved = chat;
+      };
+      tx.oncomplete = () => {
+        if (saved) {
+          state.chats.set(saved.id, saved);
+          changed('chat');
+        }
+        resolve(saved);
+      };
+      tx.onabort = () => reject(tx.error);
+    });
+  }
   async function restore(next: Library) {
     await ready;
     const db = await database;
@@ -632,7 +724,7 @@ function privateLibrary(changed: (kind: 'book' | 'chat' | 'all') => void) {
       tx.onabort = () => reject(tx.error);
     });
   }
-  return { ready, current: () => state, editBooks, editChat, restore };
+  return { ready, current: () => state, editBooks, editChat, commandReceipt, finishAnswer, restore };
 }
 
 export function mountLibrary(host: HTMLElement, context: LibraryContext) {
@@ -643,25 +735,24 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
   const current = db.current;
   let shown = false;
   const hasWord = (item: LibraryItem) =>
-    Boolean(item.word && current().vocab.has(entryKeyOf(item.trackLang ?? 'und', item.word)));
+    Boolean(item.word && current().vocab.has(entryKeyOf(item.trackLang || item.lang || 'und', item.word)));
   const hasWordContext = (item: LibraryItem) =>
     Boolean(
       item.word &&
-        item.videoId &&
-        item.trackId &&
+        item.text &&
         current()
-          .vocab.get(entryKeyOf(item.trackLang ?? 'und', item.word))
+          .vocab.get(entryKeyOf(item.trackLang || item.lang || 'und', item.word))
           ?.contexts.some(
-            (c) => c.video && sentenceId(c.video, c.sentence) === sentenceId(videoOf(item), item.text),
+            (c) => contextIdentity(c) === contextIdentity(wordContext(item)),
           ),
     );
   const hasSentence = (item: LibraryItem) =>
-    Boolean(item.videoId && item.trackId && current().sentence.has(item.id ?? sentenceKey(item)));
-  function saveWord(item: LibraryItem) {
+    Boolean(item.videoId && item.trackId && current().sentence.has(sentenceKey(item, current().sentence)));
+  function saveWord(item: LibraryItem, commandId?: string) {
     return db.editBooks((lib) => {
       if (!item.word?.trim() || !item.text?.trim()) throw Error('请选择带原句的词语');
       const c = wordContext(item),
-        lang = normalizeLangTag(c.video!.trackLang),
+        lang = normalizeLangTag(item.trackLang || item.lang || 'und'),
         id = entryKeyOf(lang, item.word);
       const r: VaultVocabRecord = lib.vocab.get(id) ?? {
         id,
@@ -685,7 +776,7 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
       lib.wordExtras.set(key, extra);
       r.updatedAt = c.createdAt;
       lib.vocab.set(id, r);
-    });
+    }, commandId);
   }
   function deleteContext(id: string, key: string) {
     return db.editBooks((lib) => {
@@ -704,10 +795,10 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
       lib.documents.vocab.delete(id);
     });
   }
-  function saveSentence(item: LibraryItem) {
+  function saveSentence(item: LibraryItem, commandId?: string) {
     return db.editBooks((lib) => {
       const video = videoOf(item),
-        id = sentenceKey(item),
+        id = sentenceKey(item, lib.sentence),
         old = lib.sentence.get(id);
       if (!item.text.trim() || !Number.isFinite(item.endMs) || item.endMs! < video.startMs)
         throw Error('字幕缺少完整时间范围');
@@ -723,7 +814,7 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
         translationSource: item.translationSource || old?.translationSource,
         createdAt: old?.createdAt ?? Date.now(),
       });
-    });
+    }, commandId);
   }
   const deleteSentence = (id: string) =>
     db.editBooks((lib) => {
@@ -735,6 +826,37 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
       lib.knowledge.delete(id);
       lib.deletedKnowledge.add(id);
     });
+  function selectionPoint(item: LibraryItem, target: string, lib = current()) {
+    const identity = translationIdentity(selection(item), item.trackLang || item.lang || 'auto', target);
+    return [...lib.knowledge.values()].find((p) => p.origin.type === 'translation' && p.origin.identity === identity);
+  }
+  function saveSelection(item: LibraryItem, target: string, commandId: string) {
+    return db.editBooks((lib) => {
+      const existing = selectionPoint(item, target, lib);
+      if (existing) {
+        const origin = existing.origin;
+        if (item.translation && origin.type === 'translation' && !origin.translation &&
+          !origin.bodyEdited && existing.body === translationBody(origin)) {
+          origin.translation = item.translation;
+          existing.body = translationBody(origin);
+          existing.updatedAt = Date.now();
+        }
+        return;
+      }
+      const now = Date.now();
+      const point = knowledgeFromTranslation(selection(item), item.trackLang || item.lang || 'auto', target, item.translation);
+      const id = crypto.randomUUID();
+      lib.knowledge.set(id, { ...point, id, createdAt: now, updatedAt: now });
+    }, commandId);
+  }
+  function savePoint(r: KnowledgeRecord, commandId?: string) {
+    return db.editBooks((lib) => {
+      if (lib.knowledge.has(r.id)) return;
+      parseKnowledge(serializeKnowledge(r));
+      lib.knowledge.set(r.id, r);
+      lib.deletedKnowledge.delete(r.id);
+    }, commandId);
+  }
 
   host.classList.add('mobile-notebook');
   let tab: CollectionKind = 'vocab',
@@ -810,7 +932,102 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
   });
   const search = iconButton('search', '搜索收藏', toggleSearch, 'icon-btn');
   const settings = iconButton('settings', '设置', () => context.openSettings(), 'icon-btn');
-  bar.append(tabs, search, settings);
+  const review = el('dialog', 'book-review');
+  review.setAttribute('aria-label', '原句复习');
+  const startReview = iconButton('replay', '原句复习', () => {
+    const queue = buildReviewQueue([...current().vocab.values()].map(entry => ({
+      ...entry, key: entry.id, kind: entry.expression.includes(' ') ? 'phrase' : 'word',
+      contexts: entry.contexts.map((c, id) => ({ ...c, id })),
+    })));
+    let index = 0;
+    const languages = new Map(queue.map(item => [item.key, current().vocab.get(item.key)!.language]));
+    const languageTags = [...new Set(languages.values())];
+    let language = languageTags.length === 1 ? languageTags[0] : '';
+    const move = (next: number) => { index = next; drawCard(); };
+    function drawCard() {
+      const close = iconButton('close', '结束复习', () => review.close());
+      const row = el('div', 'dialog-heading');
+      row.append(el('h2', '', '原句复习'), close);
+      review.replaceChildren(row);
+      if (!queue.length) {
+        review.append(paragraph('book-meaning', '当前没有参与复习的原句。'));
+        return;
+      }
+      if (languageTags.length > 1) {
+        const choose = el('select');
+        choose.setAttribute('aria-label', '复习语言');
+        choose.add(new Option('选择复习语言', ''));
+        const names = new Intl.DisplayNames(['zh-Hans'], {type:'language'});
+        for (const lang of languageTags) choose.add(new Option(lang === 'und' ? '待确认' : names.of(lang), lang));
+        choose.value = language || '';
+        choose.onchange = () => { language = choose.value; move(0); };
+        review.append(choose);
+        if (!language) return;
+      }
+      const visible = queue.filter(item => {
+        const entry = current().vocab.get(item.key);
+        return entry && entry.status !== 'known' && entry.language === language &&
+          entry.contexts.some(c => contextIdentity(c) === contextIdentity(item));
+      });
+      index = Math.min(index, visible.length);
+      const item = visible[index], navigation = el('div', 'book-review-actions');
+      const previous = iconButton('prev', '上一条', () => move(index - 1));
+      previous.disabled = !index;
+      const jump = el('select');
+      jump.setAttribute('aria-label', '跳转题目');
+      visible.forEach((_, n) => jump.add(new Option((n + 1) + ' / ' + visible.length, String(n))));
+      jump.selectedIndex = item ? index : -1;
+      jump.onchange = () => move(jump.selectedIndex);
+      const next = iconButton('next', index === visible.length - 1 ? '完成复习' : '下一条', () => move(index + 1));
+      next.disabled = !item;
+      const shuffle = el('button', 'soft-button', '打乱');
+      shuffle.disabled = visible.length < 2;
+      shuffle.onclick = () => {
+        for (let n = queue.length - 1; n > 0; n--) {
+          const k = Math.floor(Math.random() * (n + 1));
+          [queue[n], queue[k]] = [queue[k]!, queue[n]!];
+        }
+        move(0);
+      };
+      navigation.append(previous, jump, next, shuffle);
+      review.append(navigation);
+      if (!item) { review.append(paragraph('book-meaning', '本轮复习已完成。')); return; }
+      const sentence = paragraph('book-original'), parts = reviewExpressionParts(item.sentence, item.expression);
+      if (parts.length === 1) parts.push(item.expression);
+      let revealed = false;
+      const gaps: HTMLButtonElement[] = [];
+      parts.forEach((part, n) => {
+        if (n % 2 === 0) { sentence.append(part); return; }
+        const gap = el('button', 'book-review-gap', '···');
+        gap.setAttribute('aria-label', '显示单词');
+        gap.onclick = () => {
+          revealed = !revealed;
+          gaps.forEach((g, k) => {
+            g.textContent = revealed ? parts[k * 2 + 1]! : '···';
+            g.setAttribute('aria-label', revealed ? '隐藏单词' : '显示单词');
+          });
+        };
+        gaps.push(gap); sentence.append(gap);
+      });
+      const meaning = el('details'), summary = el('summary', '', '释义');
+      meaning.append(summary, paragraph('book-meaning', item.definition || generalMeaning(item.reference) || '此原句尚未保存释义'));
+      const source = el('button','soft-button','返回来源'), known = el('button','soft-button','移出复习');
+      source.onclick = () => context.openSource({ ...item.video, url:item.url, title:item.title, text:item.sentence });
+      known.onclick = () => {
+        known.disabled = true;
+        void db.editBooks(lib => {
+          const word = lib.vocab.get(item.key);
+          if (word) { word.status = 'known'; word.updatedAt = Date.now(); }
+        }).then(drawCard).catch(e => {known.disabled = false; report(e);});
+      };
+      const actions = el('div','book-review-actions');
+      actions.append(source, known);
+      review.append(sentence, meaning, actions);
+    }
+    drawCard();
+    review.showModal();
+  }, 'icon-btn');
+  bar.append(tabs, startReview, search, settings);
   const field = el('div', 'query-field'),
     input = el('input');
   field.id = 'book-query';
@@ -842,7 +1059,7 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
   surface.id = 'book-page';
   surface.setAttribute('aria-label', '生词本');
   if (surface !== host) host.replaceChildren(surface);
-  surface.replaceChildren(header, results);
+  surface.replaceChildren(header, results, review);
   function refreshHeader() {
     kinds.forEach((k, i) => tabButtons[i]!.setAttribute('aria-pressed', String(k === tab)));
     field.hidden = !searching;
@@ -961,8 +1178,30 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
     const meaning = primary && (primary.definition ?? generalMeaning(primary.result));
     if (meaning) row.append(paragraph('book-meaning', meaning));
     if (open) {
+      const editor = el('details', 'book-edit');
+      editor.append(el('summary', '', '笔记与复习'));
+      const note = el('textarea'), label = el('label', '', '我的笔记');
+      note.value = r.note ?? '';
+      label.append(note);
+      const review = el('input'), reviewLabel = el('label', 'book-review-choice', '参与原句复习');
+      review.type = 'checkbox';
+      review.checked = r.status !== 'known';
+      reviewLabel.prepend(review);
+      const save = el('button', 'soft-button', '保存修改');
+      save.onclick = () => {
+        save.disabled = true;
+        void db.editBooks((lib) => {
+          const record = lib.vocab.get(r.id);
+          if (!record) throw Error('词条已删除');
+          record.status = review.checked ? record.status === 'known' ? 'saved' : record.status : 'known';
+          record.note = note.value.trim();
+          record.updatedAt = Date.now();
+        }).then(() => context.notify('词条已更新')).catch(report).finally(() => { save.disabled = false; });
+      };
+      editor.append(label, reviewLabel, save);
       appendNote(row, r.note);
       if (r.status === 'known') row.append(paragraph('book-meaning', '暂不复习'));
+      row.append(editor);
       for (const c of contexts) {
         const item = wordItem(lib, r, c),
           body = el('div', 'book-context');
@@ -1076,14 +1315,14 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
             q
               ? '换个词或原句中的文字试试。'
               : tab === 'vocab'
-                ? '点字幕里的单词，再点书签保存。'
-                : '点字幕行右侧的书签即可保存原句。',
+                ? '在 Firefox 的网页、帖子或字幕里选词，点书签保存。'
+                : '在 Firefox 点字幕旁的书签，保存带时间的原句。',
           ),
         );
-        if (!q && context.openVideos) {
-          const b = el('button', 'soft-button', '回到视频');
+        if (!q && context.openFirefox) {
+          const b = el('button', 'soft-button', '去 Firefox 学习');
           b.insertAdjacentHTML('beforeend', glyph('arrow'));
-          b.onclick = () => context.openVideos?.();
+          b.onclick = () => context.openFirefox?.();
           empty.append(b);
         }
       }
@@ -1110,6 +1349,7 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
       stopAudio();
     },
     back() {
+      if (review.open) { review.close(); return true; }
       if (!searching) return false;
       toggleSearch();
       return true;
@@ -1119,11 +1359,22 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
     hasWordContext,
     saveSentence,
     hasSentence,
+    selectionPoint,
+    saveSelection,
+    wordRecord(item: LibraryItem) {
+      return item.word ? current().vocab.get(entryKeyOf(item.trackLang || item.lang || 'und', item.word)) : undefined;
+    },
+    commandReceipt: db.commandReceipt,
+    vocabIndex(): Omit<VocabIndexItem, 'key'>[] {
+      return [...current().vocab.values()].map(({ expression, language, status, forms }) =>
+        ({ expression, language, status, forms: [...forms] }));
+    },
+    finishAnswer: db.finishAnswer,
     identity: () => current().identity.vaultId,
     fillWord: (item: LibraryItem, expectedLibraryId: string) =>
       db.editBooks((lib) => {
         if (lib.identity.vaultId !== expectedLibraryId || !item.word) return;
-        const entry = lib.vocab.get(entryKeyOf(item.trackLang ?? 'und', item.word));
+        const entry = lib.vocab.get(entryKeyOf(item.trackLang || item.lang || 'und', item.word));
         const key = contextIdentity(wordContext(item));
         const saved = entry?.contexts.find((c) => contextIdentity(c) === key);
         if (!entry || !saved) return;
@@ -1148,7 +1399,7 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
         entryKeyOf(item.trackLang ?? 'und', item.word ?? ''),
         contextIdentity(wordContext(item)),
       ),
-    removeSentence: (item: LibraryItem) => deleteSentence(item.id ?? sentenceKey(item)),
+    removeSentence: (item: LibraryItem) => deleteSentence(item.id ?? sentenceKey(item, current().sentence)),
     matchSentences(items: LibraryItem[]) {
       if (!items.length) return [];
       const cues = items.map((item) => {
@@ -1159,12 +1410,7 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
         (match) => match.saved?.id ?? null,
       );
     },
-    savePoint: (r: KnowledgeRecord) =>
-      db.editBooks((lib) => {
-        parseKnowledge(serializeKnowledge(r));
-        lib.knowledge.set(r.id, r);
-        lib.deletedKnowledge.delete(r.id);
-      }),
+    savePoint,
     hasPoint: (id: string) => current().knowledge.has(id),
     removePoint,
     pointsForVideo: (videoId: string) =>
@@ -1187,7 +1433,8 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
     listChats: () =>
       structuredClone([...current().chats.values()].sort((a, b) => b.updatedAt - a.updatedAt)),
     chatNotes: (id: string) => noteText(current().chatNotes.get(id)),
-    saveChat: (r: VaultChatRecord) => db.editChat(structuredClone(r), r.id),
+    saveChat: (r: MobileChat, command?: { id: string; receipt: CommandReceipt }) =>
+      db.editChat(structuredClone(r), r.id, command),
     removeChat: (id: string) => db.editChat(null, id),
     preference: () => structuredClone(current().preference),
     setPreference: (pref: VaultPreferenceRecord) =>

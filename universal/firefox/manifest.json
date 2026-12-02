@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "Peak Distance",
+  "description": "在 YouTube、文章和 X 原地学习，将词句收藏到手机上的 Peak Distance。",
+  "version": "1.0.0",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "android-learning@peakdistance.local",
+      "strict_min_version": "142.0",
+      "data_collection_permissions": { "required": ["websiteContent", "browsingActivity"] }
+    },
+    "gecko_android": { "strict_min_version": "142.0" }
+  },
+  "permissions": ["storage", "alarms"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "icons": { "256": "icon.png" },
+  "action": { "default_title": "Peak Distance · 手机学习库" },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "background": { "scripts": ["wire.js", "background.js"] },
+  "content_scripts": [
+    {
+      "matches": ["https://m.youtube.com/*", "https://www.youtube.com/*", "https://youtube.com/*"],
+      "js": ["youtube-main.js"], "world": "MAIN", "run_at": "document_start"
+    },
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "exclude_matches": ["*://127.0.0.1/*", "*://localhost/*", "*://accounts.google.com/*", "*://accounts.firefox.com/*"],
+      "js": ["content.js"], "css": ["content.css"], "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    { "resources": ["predictor.html"], "matches": ["https://m.youtube.com/*", "https://www.youtube.com/*", "https://youtube.com/*"] }
+  ],
+  "content_security_policy": { "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none';" }
+}

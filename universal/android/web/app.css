@@ -1,4 +1,3 @@
-/* Android supplies the system bars, keyboard and the interactive video surface. */
 :root {
   --pd-paper-tile: url('brand/paper-tile.png');
   --sheet-bottom: 0px;
@@ -25,27 +24,6 @@ body {
   inset: auto;
   box-shadow: none;
 }
-body.watching,
-body.watching #app,
-body.watching #content-page {
-  background: transparent;
-}
-#watch {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-}
-#watch #player-slot,
-#watch .stage-panel,
-#watch.watch-full .stage-panel {
-  background: transparent;
-}
-#watch .watch-title,
-#watch #workspace {
-  background: var(--paper);
-}
 #app > dialog,
 body dialog {
   max-width: 100vw;
@@ -53,48 +31,11 @@ body dialog {
 #app dialog {
   --device-width: 100vw;
 }
-body.learning-full .app-nav {
-  display: none;
-}
-#browse-bar {
-  flex: none;
-  background: var(--paper);
-}
-#exit-browse {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 44px;
-  padding-inline: 12px;
-  color: var(--ink);
-  font-size: 13px;
-}
-#exit-browse svg { width: 18px; height: 18px; }
-.film-thumb img {
-  display: block;
-}
-.film-thumb {
-  background: #202521;
-}
-#cinema-home .channel-avatar {
-  flex: none;
-}
-.film-bar:not(.film-tools) {
-  padding: 4px 10px;
-}
 #app .app-nav {
   position: static;
   inset: auto;
   width: 100%;
   transform: none;
-}
-#watch [hidden] {
-  display: none !important;
-}
-@media (max-height: 600px) {
-  #app:not(:fullscreen) #content-page:not([hidden]) {
-    display: flex;
-  }
 }
 @media (min-width: 640px) {
   #app {

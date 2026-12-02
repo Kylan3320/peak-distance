@@ -2,6 +2,7 @@ package io.peakdistance.mobile;
 
 import android.app.Activity;
 import android.content.*;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.*;
@@ -16,20 +17,18 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.regex.*;
 
-/** Only the packaged learning page gets a privileged interface. YouTube has its own WebView. */
-public final class MainActivity extends Activity implements YouTubePlayer.Listener {
+/** Only the packaged learning library gets a privileged interface. Source pages open in Firefox. */
+public final class MainActivity extends Activity {
     private static final String ORIGIN = "https://appassets.androidplatform.net";
     private static final String HOME = ORIGIN + "/ui/index.html";
     private final ExecutorService jobs = Executors.newCachedThreadPool();
     private FrameLayout frame;
     private WebView ui;
-    private YouTubePlayer player;
     private LearningServices services;
     private LibraryFiles libraryFiles;
-    private String mode = "home";
-    private boolean webReady, overlay, full, paused;
-    private double slotHeight, browseInset;
-    private JSONObject shared;
+    private boolean webReady;
+    private String shared;
+    private final List<Runnable> afterPermission = new ArrayList<>();
 
     @Override
     public void onCreate(Bundle state) {
@@ -43,12 +42,19 @@ public final class MainActivity extends Activity implements YouTubePlayer.Listen
                 (v, insets) -> {
                     frame.setPadding(
                             insets.getSystemWindowInsetLeft(),
-                            full ? 0 : insets.getSystemWindowInsetTop(),
+                            insets.getSystemWindowInsetTop(),
                             insets.getSystemWindowInsetRight(),
                             insets.getSystemWindowInsetBottom());
                     return insets.consumeSystemWindowInsets();
                 });
-        updateBars();
+        getWindow()
+                .getDecorView()
+                .setSystemUiVisibility(
+                        View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                                | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                                | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         services = new LearningServices(this);
         libraryFiles = new LibraryFiles(this);
         ui = new WebView(this);
@@ -106,11 +112,12 @@ public final class MainActivity extends Activity implements YouTubePlayer.Listen
                 });
         if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
             WebView.setWebContentsDebuggingEnabled(true);
-        player = new YouTubePlayer(this, this);
         frame.addView(ui, new FrameLayout.LayoutParams(-1, -1));
-        frame.addView(player.view(), new FrameLayout.LayoutParams(-1, 1));
-        player.view().setVisibility(View.GONE);
-        receiveShare(getIntent());
+        if (state != null && state.containsKey("pendingShare")) {
+            shared = state.getString("pendingShare");
+        } else {
+            receiveShare(getIntent());
+        }
         ui.loadUrl(HOME);
     }
 
@@ -122,51 +129,6 @@ public final class MainActivity extends Activity implements YouTubePlayer.Listen
                 "Not Found",
                 Collections.emptyMap(),
                 new ByteArrayInputStream(new byte[0]));
-    }
-
-    private void updateBars() {
-        int flags =
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-                        | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-        if (full)
-            flags |=
-                    View.SYSTEM_UI_FLAG_FULLSCREEN
-                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
-        getWindow().getDecorView().setSystemUiVisibility(flags);
-    }
-
-    private void layoutPlayer() {
-        boolean search = "search".equals(mode), watch = "watch".equals(mode);
-        View media = player.view();
-        if (!watch && !search) {
-            media.setVisibility(View.GONE);
-            return;
-        }
-        int height =
-                search
-                        ? -1
-                        : Math.max(
-                                1,
-                                (int)
-                                        Math.round(
-                                                slotHeight
-                                                        * getResources()
-                                                                .getDisplayMetrics()
-                                                                .density));
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) media.getLayoutParams();
-        int top = search ? (int) Math.round(browseInset * getResources().getDisplayMetrics().density) : 0;
-        if (lp.height != height || lp.topMargin != top) {
-            lp.height = height;
-            lp.topMargin = top;
-            media.setLayoutParams(lp);
-        }
-        media.setVisibility(View.VISIBLE);
-        if (overlay && watch) ui.bringToFront();
-        else media.bringToFront();
     }
 
     private class Bridge {
@@ -201,60 +163,45 @@ public final class MainActivity extends Activity implements YouTubePlayer.Listen
                             switch (method) {
                                 case "ready":
                                     webReady = true;
+                                    FirefoxReceiver.attach(MainActivity.this);
                                     result = shared == null ? "launcher" : "share";
                                     break;
                                 case "finish":
                                     finish();
                                     break;
-                                case "layout":
-                                    if ("search".equals(mode) && "home".equals(p.getString("mode")))
-                                        player.closeBrowse();
-                                    mode = p.getString("mode");
-                                    overlay = p.optBoolean("overlay");
-                                    slotHeight = p.optDouble("height", 0);
-                                    browseInset = p.optDouble("browseInset", 0);
-                                    if (full != p.optBoolean("full")) {
-                                        full = p.optBoolean("full");
-                                        updateBars();
-                                        frame.requestApplyInsets();
-                                    }
-                                    layoutPlayer();
+                                case "firefox.start":
+                                case "firefox.pairing":
+                                    Uri target =
+                                            "firefox.pairing".equals(method)
+                                                    ? null
+                                                    : source(
+                                                            p.optString(
+                                                                    "url",
+                                                                    "https://m.youtube.com/"));
+                                    startFirefox(target, (value, error) -> reply(id, value, error));
+                                    return;
+                                case "firefox.status":
+                                    result = FirefoxReceiver.status(MainActivity.this);
                                     break;
-                                case "search":
-                                    player.browse(p.getString("query"));
+                                case "firefox.stop":
+                                    FirefoxReceiver.stop();
+                                    result = FirefoxReceiver.status(MainActivity.this);
                                     break;
-                                case "browse":
-                                    if (p.optBoolean("fromResults")) player.browseHomeFromWatch();
-                                    else player.browse("");
+                                case "firefox.revoke":
+                                    FirefoxReceiver.revoke(MainActivity.this);
+                                    result = FirefoxReceiver.status(MainActivity.this);
                                     break;
-                                case "restoreSearch":
-                                    result = player.restoreSearch();
+                                case "firefox.reply":
+                                    FirefoxReceiver.reply(MainActivity.this, p);
                                     break;
-                                case "open":
-                                    player.open(p.getString("videoId"));
+                                case "firefox.copy":
+                                    copyToken();
                                     break;
-                                case "language":
-                                    player.language(p.getString("language"));
-                                    break;
-                                case "control":
-                                    if (!paused || !"play".equals(p.optString("action")))
-                                        player.command(
-                                                p.getString("action"), p.optDouble("seconds", 0));
-                                    break;
-                                case "copy":
-                                    android.content.ClipboardManager cb =
-                                            (android.content.ClipboardManager)
-                                                    getSystemService(CLIPBOARD_SERVICE);
-                                    cb.setPrimaryClip(
-                                            ClipData.newPlainText("YouTube", p.getString("url")));
-                                    break;
-                                case "external":
-                                    Uri external = Uri.parse(p.getString("url"));
-                                    if (!"https".equals(external.getScheme())
-                                            && !"http".equals(external.getScheme()))
-                                        throw new IllegalArgumentException("来源地址无效");
-                                    startActivity(new Intent(Intent.ACTION_VIEW, external));
-                                    break;
+                                case "firefox.open":
+                                    startFirefox(
+                                            source(p.getString("url")),
+                                            (value, error) -> reply(id, value, error));
+                                    return;
                                 default:
                                     throw new IllegalArgumentException("未知操作");
                             }
@@ -292,74 +239,133 @@ public final class MainActivity extends Activity implements YouTubePlayer.Listen
         ui.evaluateJavascript("window.PD." + kind + "(JSON.parse(" + text + "))", null);
     }
 
-    @Override
-    public void onSelection(String id) {
-        JSONObject data = new JSONObject();
-        try {
-            data.put("videoId", id);
-            data.put("entry", "search");
-        } catch (JSONException impossible) {
-            throw new IllegalStateException(impossible);
+    void onEvent(String type, JSONObject data) {
+        runOnUiThread(() -> dispatch("event", new JSONArray().put(type).put(data)));
+    }
+
+    private static Uri source(String raw) {
+        Uri uri = Uri.parse(raw).normalizeScheme();
+        if (!("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
+                || uri.getHost() == null
+                || uri.getUserInfo() != null
+                || raw.indexOf('\\') >= 0
+                || raw.chars().anyMatch(c -> c <= 32 || c == 127))
+            throw new IllegalArgumentException("请选择有效的网页或视频链接");
+        return uri;
+    }
+
+    private interface Started {
+        void complete(JSONObject value, String error);
+    }
+
+    private void startFirefox(Uri destination, Started callback) {
+        Intent browser =
+                destination == null
+                        ? null
+                        : new Intent(Intent.ACTION_VIEW, destination)
+                                .addCategory(Intent.CATEGORY_BROWSABLE)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                .setPackage("org.mozilla.firefox");
+        if (browser != null && browser.resolveActivity(getPackageManager()) == null) {
+            callback.complete(null, "请先安装 Android 版 Firefox 正式版");
+            return;
         }
-        onEvent("selected", data);
+        Runnable start =
+                () ->
+                        FirefoxReceiver.start(
+                                this,
+                                error -> {
+                                    if (isDestroyed() || isFinishing()) return;
+                                    if (error != null) {
+                                        callback.complete(null, error);
+                                        return;
+                                    }
+                                    try {
+                                        JSONObject state = FirefoxReceiver.status(this);
+                                        if (browser == null)
+                                            state.put("token", FirefoxReceiver.token(this));
+                                        else startActivity(browser);
+                                        callback.complete(state, null);
+                                    } catch (ActivityNotFoundException missing) {
+                                        callback.complete(null, "请先安装 Android 版 Firefox 正式版");
+                                    } catch (JSONException impossible) {
+                                        throw new IllegalStateException(impossible);
+                                    }
+                                });
+        SharedPreferences prefs = getSharedPreferences("firefox-receiver-ui", MODE_PRIVATE);
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED
+                && !prefs.getBoolean("notificationAsked", false)) {
+            afterPermission.add(start);
+            if (afterPermission.size() == 1)
+                requestPermissions(
+                        new String[] {android.Manifest.permission.POST_NOTIFICATIONS}, 48127);
+        } else start.run();
     }
 
     @Override
-    public void onEvent(String type, JSONObject data) {
-        runOnUiThread(() -> dispatch("event", new JSONArray().put(type).put(data)));
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] grants) {
+        super.onRequestPermissionsResult(request, permissions, grants);
+        if (request != 48127) return;
+        getSharedPreferences("firefox-receiver-ui", MODE_PRIVATE)
+                .edit()
+                .putBoolean("notificationAsked", true)
+                .apply();
+        List<Runnable> waiting = new ArrayList<>(afterPermission);
+        afterPermission.clear();
+        for (Runnable action : waiting) action.run();
+    }
+
+    private void copyToken() {
+        String token = FirefoxReceiver.token(this);
+        if (token.isEmpty()) throw new IllegalStateException("请先生成配对码");
+        ClipData clip = ClipData.newPlainText("Peak Distance 配对码", token);
+        PersistableBundle sensitive = new PersistableBundle();
+        sensitive.putBoolean("android.content.extra.IS_SENSITIVE", true);
+        clip.getDescription().setExtras(sensitive);
+        getSystemService(android.content.ClipboardManager.class).setPrimaryClip(clip);
     }
 
     private void receiveShare(Intent intent) {
         if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return;
-        String text = intent.getStringExtra(Intent.EXTRA_TEXT);
-        JSONObject item = new JSONObject();
-        try {
-            Matcher links =
-                    Pattern.compile("https?://[^\\s<>\"）]+").matcher(text == null ? "" : text);
-            while (links.find()) {
-                Uri url = Uri.parse(links.group().replaceAll("[,，。)]+$", ""));
-                String host = url.getHost();
-                if (host == null) continue;
-                List<String> parts = url.getPathSegments();
-                String id = null;
-                if (host.equalsIgnoreCase("youtu.be") && parts.size() == 1) id = parts.get(0);
-                if (Arrays.asList(
-                                        "youtube.com",
-                                        "www.youtube.com",
-                                        "m.youtube.com",
-                                        "music.youtube.com")
-                                .contains(host.toLowerCase(Locale.ROOT))
-                        && "/watch".equals(url.getPath())) id = url.getQueryParameter("v");
-                if (id == null || !id.matches("[a-zA-Z0-9_-]{11}")) continue;
-                item.put("videoId", id);
-                item.put("entry", "share");
-                String t = url.getQueryParameter("t");
-                if (t == null) t = url.getQueryParameter("start");
-                if (t != null) {
-                    Matcher m =
-                            Pattern.compile("(?:(\\d{1,5})h)?(?:(\\d{1,7})m)?(\\d{1,9})?s?")
-                                    .matcher(t);
-                    if (m.matches() && !t.isEmpty()) {
-                        long sec = 0;
-                        for (int i = 1; i <= 3; i++)
-                            sec = sec * 60 + (m.group(i) == null ? 0 : Long.parseLong(m.group(i)));
-                        item.put("seconds", sec);
-                    }
-                }
-                break;
-            }
-        } catch (JSONException | IllegalArgumentException e) {
-            item = new JSONObject();
-        }
-        shared = item;
+        CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        Matcher links =
+                Pattern.compile("https?://[^\\s<>\"）]+", Pattern.CASE_INSENSITIVE)
+                        .matcher(text == null ? "" : text);
+        shared = links.find() ? links.group() : "";
+        // Activity recreation must not send the same URL back to Firefox again.
+        setIntent(new Intent(this, MainActivity.class));
         deliverShare();
     }
 
     private void deliverShare() {
         if (!webReady || shared == null) return;
-        JSONObject item = shared;
+        String url = shared;
         shared = null;
-        onEvent(item.has("videoId") ? "selected" : "invalidShare", item);
+        try {
+            startFirefox(
+                    source(url),
+                    (value, error) -> {
+                        if (error != null) shareError(error);
+                    });
+        } catch (IllegalArgumentException invalid) {
+            shareError(invalid.getMessage());
+        }
+    }
+
+    private void shareError(String message) {
+        try {
+            onEvent("invalidShare", new JSONObject().put("message", message));
+        } catch (JSONException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        state.putString("pendingShare", shared);
+        super.onSaveInstanceState(state);
     }
 
     @Override
@@ -371,7 +377,6 @@ public final class MainActivity extends Activity implements YouTubePlayer.Listen
 
     @Override
     public void onBackPressed() {
-        if ("search".equals(mode) && player.back()) return;
         if (!webReady) {
             super.onBackPressed();
             return;
@@ -379,7 +384,8 @@ public final class MainActivity extends Activity implements YouTubePlayer.Listen
         ui.evaluateJavascript(
                 "window.PD.back()",
                 answer -> {
-                    if ("false".equals(answer)) finish();
+                    if ("false".equals(answer)
+                            && !(FirefoxReceiver.running() && moveTaskToBack(true))) finish();
                 });
     }
 
@@ -390,26 +396,12 @@ public final class MainActivity extends Activity implements YouTubePlayer.Listen
     }
 
     @Override
-    protected void onPause() {
-        paused = true;
-        player.pause();
-        onEvent("background", new JSONObject());
-        super.onPause();
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        paused = false;
-        if (player != null) player.resume();
-    }
-
-    @Override
     protected void onDestroy() {
         webReady = false;
         services.close();
         jobs.shutdownNow();
-        player.destroy();
+        FirefoxReceiver.detach(this);
+        afterPermission.clear();
         ui.removeJavascriptInterface("PeakHost");
         ui.destroy();
         super.onDestroy();

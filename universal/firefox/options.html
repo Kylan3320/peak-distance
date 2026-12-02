@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>手机学习库 · Peak Distance</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="options.css">
+<script src="options.js" defer></script></head>
+<body><main>
+<h1>手机学习库</h1>
+<section id="disconnected" hidden>
+  <p>打开 Peak Distance 的 Firefox 配对页面，复制配对码。</p>
+  <div class="pairing"><label for="token">配对码</label>
+    <input id="token" type="password" autocomplete="off" spellcheck="false" required>
+    <button id="pair" type="button">连接学习库</button>
+  </div>
+</section>
+<section id="connected" hidden>
+  <p>已与 Peak Distance 配对</p>
+  <button class="secondary" id="disconnect" type="button">解除配对</button>
+</section>
+<section id="outbox" hidden><p id="count"></p><ul id="failures"></ul><button class="secondary" id="sync" type="button">立即同步</button></section>
+<p id="result" role="status" aria-live="polite"></p>
+</main></body></html>

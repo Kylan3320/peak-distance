@@ -1,6 +1,5 @@
 import { build } from 'esbuild';
 import { cp, mkdir } from 'node:fs/promises';
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { resolve, join } from 'node:path';
 const project = fileURLToPath(new URL('.', import.meta.url)),
@@ -34,4 +33,3 @@ await build({
   minify: true,
   legalComments: 'inline',
 });
-execFileSync(process.execPath, [join(project, 'player-build.mjs'), assets], { stdio: 'inherit' });

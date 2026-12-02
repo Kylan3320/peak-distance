@@ -12,20 +12,23 @@ android {
         versionName '1.0'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
-    sourceSets { main.assets.srcDir(layout.buildDirectory.dir('generated/webAssets')) }
+    sourceSets {
+        main {
+            assets.setSrcDirs([layout.buildDirectory.dir('generated/libraryAssets').get().asFile])
+            java.exclude '**/YouTubePlayer.java'
+        }
+    }
 }
 
 def bundleUi = tasks.register('bundleLearningUI', Exec) {
     workingDir rootProject.projectDir
-    commandLine 'node', 'build-web.mjs', layout.buildDirectory.dir('generated/webAssets').get().asFile.absolutePath
+    commandLine 'node', 'build-web.mjs', layout.buildDirectory.dir('generated/libraryAssets').get().asFile.absolutePath
     inputs.dir rootProject.file('web')
-    inputs.files rootProject.file('build-web.mjs'),rootProject.file('player-build.mjs')
+    inputs.file rootProject.file('build-web.mjs')
     inputs.dir rootProject.file('../../shared')
     inputs.dir rootProject.file('../../lib')
     inputs.file rootProject.file('../../public/THIRD_PARTY_NOTICES.txt')
-    inputs.dir rootProject.file('../../public/subtitle-segmentation')
-    inputs.dir rootProject.file('app/src/main/assets/player')
     inputs.files rootProject.file('../demos/workspace.css'),rootProject.file('../demos/cinema/journey.css'),rootProject.file('../demos/cinema/connection.css'),rootProject.file('../../public/brand/paper-tile.png')
-    outputs.dir layout.buildDirectory.dir('generated/webAssets')
+    outputs.dir layout.buildDirectory.dir('generated/libraryAssets')
 }
 tasks.named('preBuild').configure { dependsOn bundleUi }
