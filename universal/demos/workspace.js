@@ -17,7 +17,8 @@
     history: '<path d="M3 5v5h5M3.5 9a9 9 0 1 1 0 7M12 7v5l3 2"/>',
     send: '<path d="m5 12 7-7 7 7m-7-7v15"/>',
     arrow: '<path d="M4 12h15m-5-5 5 5-5 5"/>',
-    share: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.7 7.6-4.4m-7.6 7 7.6 4.4"/>',
+    share:
+      '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.7 7.6-4.4m-7.6 7 7.6 4.4"/>',
     back: '<path d="m14 5-7 7 7 7"/>',
     more: '<circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none"/>',
     captions:
@@ -175,9 +176,25 @@
   </nav>
   <dialog id="settings" aria-labelledby="settings-title"><div class="sheet-grip"></div>
     <div class="dialog-heading"><h2 id="settings-title">设置</h2>${btn('settings-close', 'close', '关闭设置')}</div>
-    <div class="settings-body"><h3>字幕与播放</h3><div class="practice-tools"></div>
-      ${cinemaEntry ? '' : `<h3>观看方式</h3><nav class="variants" aria-label="学习视图">${nav}</nav>`}
-      <div class="other-tools"><button data-act="theme">${icon('theme')}外观<span id="theme-name"></span></button><button data-act="library">${icon('search')}选片${icon('arrow')}</button></div>
+    <div class="settings-body">${
+      cinemaEntry
+        ? `
+      <section class="connection-setting">
+        <button type="button" data-film="service" aria-expanded="false" aria-controls="settings-connection">
+          <span>AI 服务</span><span class="service-state"></span>${icon('chevron')}</button>
+        <div id="settings-connection" hidden></div>
+      </section>
+      <section class="playback-settings" aria-labelledby="playback-title"><h3 id="playback-title">字幕与播放</h3>
+        <button type="button" role="switch" aria-checked="false" class="setting" data-act="translation">显示译文<i class="switch" aria-hidden="true"></i></button>
+        <button type="button" role="switch" aria-checked="false" class="setting" data-act="auto">逐句暂停<i class="switch" aria-hidden="true"></i></button>
+      </section>
+      <div class="appearance-setting"><span id="appearance-title">外观</span><div role="group" aria-labelledby="appearance-title">
+        <button type="button" data-appearance="simple">简约</button><button type="button" data-appearance="classic">经典</button>
+      </div></div>`
+        : `<h3>字幕与播放</h3><div class="practice-tools"></div>
+      <h3>观看方式</h3><nav class="variants" aria-label="学习视图">${nav}</nav>
+      <div class="other-tools"><button data-act="theme">${icon('theme')}外观<span id="theme-name"></span></button><button data-act="library">${icon('search')}选片${icon('arrow')}</button></div>`
+    }
     </div></dialog>
   <dialog id="word-sheet" aria-label="词义"><div class="sheet-grip"></div><div id="sheet-card"></div></dialog>
   <dialog id="library" aria-labelledby="lib-title"><div class="dialog-heading"><h2 id="lib-title">选片</h2>${btn('library-close', 'close', '关闭选片')}</div>
@@ -408,14 +425,24 @@
       '<span>' +
       label +
       '</span><i class="switch" aria-hidden="true"></i></button>';
-    $('.practice-tools').innerHTML =
-      toggle('translation', 'translate', '译文', showTranslation) +
-      toggle('auto', 'step', '逐句暂停', autoPause) +
-      (layout === 'practice'
-        ? toggle('blind', 'listen', '先听后看', blind) + toggle('loop', 'loop', '循环本句', loop)
-        : '');
-    $('#theme-name').textContent =
-      document.documentElement.dataset.pdTheme === 'classic' ? '经典' : '简约';
+    if (cinemaEntry) {
+      $('#settings [data-act=translation]').setAttribute('aria-checked', String(showTranslation));
+      $('#settings [data-act=auto]').setAttribute('aria-checked', String(autoPause));
+      for (const b of all('[data-appearance]'))
+        b.setAttribute(
+          'aria-pressed',
+          String(b.dataset.appearance === document.documentElement.dataset.pdTheme),
+        );
+    } else {
+      $('.practice-tools').innerHTML =
+        toggle('translation', 'translate', '译文', showTranslation) +
+        toggle('auto', 'step', '逐句暂停', autoPause) +
+        (layout === 'practice'
+          ? toggle('blind', 'listen', '先听后看', blind) + toggle('loop', 'loop', '循环本句', loop)
+          : '');
+      $('#theme-name').textContent =
+        document.documentElement.dataset.pdTheme === 'classic' ? '经典' : '简约';
+    }
     $('.film-wrap').classList.toggle('is-playing', !video.paused);
     $('#focus-card').innerHTML = opened && opened.placement === 'caption' ? wordCard() : '';
   }
@@ -743,16 +770,27 @@
     if (autoplay) play();
     else video.pause();
   }
-  function changeTheme() {
-    document.documentElement.dataset.pdTheme =
-      document.documentElement.dataset.pdTheme === 'classic' ? 'simple' : 'classic';
+  function changeTheme(
+    theme = document.documentElement.dataset.pdTheme === 'classic' ? 'simple' : 'classic',
+  ) {
+    if (theme === document.documentElement.dataset.pdTheme) return;
+    document.documentElement.dataset.pdTheme = theme;
     storePrefs();
     drawFocus();
+    if (cinema) {
+      cinema.refreshProvider();
+      return;
+    }
     notify(
       document.documentElement.dataset.pdTheme === 'classic' ? '已切换为经典主题' : '已切换为简约主题',
     );
   }
   let settingsResume = false;
+  function finishSettings() {
+    $('#settings').close();
+    if (settingsResume && currentPage === 'content') play();
+    settingsResume = false;
+  }
   function setSettings(open, resume = true) {
     const dialog = $('#settings');
     if (open && !dialog.open) {
@@ -762,10 +800,11 @@
       video.pause();
       drawFocus();
       dialog.showModal();
+      if (cinema) cinema.openedSettings(finishSettings);
     } else if (!open && dialog.open) {
-      dialog.close();
-      if (resume && settingsResume && currentPage === 'content') play();
-      settingsResume = false;
+      if (!resume) settingsResume = false;
+      if (cinema) cinema.closeSettings();
+      else finishSettings();
     }
   }
   let idleTimer = 0;
@@ -873,6 +912,10 @@
     const el = e.target.closest('button,a[data-variant]');
     if (!el) return;
     const d = el.dataset;
+    if (d.appearance) {
+      changeTheme(d.appearance);
+      return;
+    }
     if (d.page) {
       goToPage(d.page);
       return;

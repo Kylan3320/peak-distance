@@ -381,22 +381,7 @@ window.createCinemaJourney = function ({
           '</button>',
       );
     content.querySelector('.side-tabs .locate').insertAdjacentHTML('beforebegin', rangeToggle);
-    const settings = app.querySelector('.settings-body');
-    const other = settings.querySelector('.other-tools');
-    other.querySelector('[data-act=library]').remove();
-    other.insertAdjacentHTML(
-      'afterbegin',
-      '<button data-film="service">' +
-        icon('chat') +
-        'AI 服务<span class="service-state"></span>' +
-        icon('arrow') +
-        '</button>',
-    );
-    refreshProvider();
-  }
-  function refreshProvider() {
-    const n = app.querySelector('.service-state');
-    if (n) n.textContent = service.ready() ? service.label() : '配置 API Key';
+    service.refresh();
   }
   app.addEventListener('input', (e) => {
     if (e.target.id === 'film-search') {
@@ -464,7 +449,7 @@ window.createCinemaJourney = function ({
         if (nativeRef) ask(nativeRef);
         break;
       case 'service':
-        service.show(refreshProvider);
+        service.toggleInline(() => leaveLayer('settings'));
         break;
       case 'share': {
         const u = new URL(location.href);
@@ -522,7 +507,8 @@ window.createCinemaJourney = function ({
       home.hidden = true;
       if (getPage() === 'content') openVideo(position, false, false);
     } else openHome(false);
-    history.replaceState({ ...history.state, cinemaWatch: home.hidden }, '');
+    // Reload restores the page, while transient sheets start closed.
+    history.replaceState({ ...history.state, cinemaWatch: home.hidden, cinemaLayer: null }, '');
   }
   window.addEventListener('hashchange', () => {
     const clip = sharedClip(location.href);
@@ -547,7 +533,16 @@ window.createCinemaJourney = function ({
     askAt,
     pickedRows,
     rowActions,
-    refreshProvider,
+    refreshProvider: service.refresh,
+    openedSettings(onClose) {
+      enterLayer('settings', () => {
+        service.finishInline();
+        onClose();
+      });
+    },
+    closeSettings() {
+      leaveLayer('settings');
+    },
     openHome,
     showPlayer() {
       home.hidden = true;

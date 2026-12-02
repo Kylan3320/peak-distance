@@ -1,0 +1,74 @@
+/* The extension owns validation, presets and key storage. These are the phone form's layout rules. */
+:host {
+  display: block;
+  font: 400 14px/1.5 var(--pd-font-ui);
+  color: var(--pd-ink);
+}
+#ai-settings > summary,
+#ai-view {
+  display: none !important;
+}
+#ai-settings {
+  margin: 0;
+}
+.ai-card {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+}
+.ai-row {
+  min-height: 44px;
+}
+.ai-card label,
+#ai-advanced summary {
+  color: var(--pd-muted);
+  font-size: 13px;
+}
+.ai-row select {
+  min-height: 40px;
+  background: transparent;
+  color: var(--pd-ink);
+  font-size: 14px;
+}
+.ai-input-row {
+  margin: 0 0 8px;
+}
+.ai-card input:not([type='range']) {
+  min-height: 44px;
+  border: 1px solid var(--pd-line);
+  border-radius: 9px;
+  background: var(--pd-surface);
+  padding: 8px 11px;
+  font-size: 16px;
+}
+.ai-card input:not([type='range']):focus-visible {
+  border-color: var(--pd-blue);
+  outline: 1px solid var(--pd-blue);
+  outline-offset: 0;
+}
+.ai-card #ai-advanced {
+  border: 0;
+  margin: 0;
+}
+.ai-card #ai-advanced > summary {
+  min-height: 42px;
+  padding-inline: 0;
+}
+.ai-field {
+  margin: 6px 0 10px;
+}
+#save {
+  display: block;
+  margin: 10px 0 2px auto;
+  padding: 8px 16px;
+  min-height: 42px;
+  border-radius: 10px;
+  font-weight: 550;
+}
+#clear,
+#ai-keep,
+#ai-remove {
+  min-height: 40px;
+  min-width: 40px;
+}

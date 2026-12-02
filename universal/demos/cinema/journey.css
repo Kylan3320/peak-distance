@@ -614,16 +614,116 @@
   justify-content: space-between;
   min-height: 50px;
 }
+#settings,
+#cinema-service {
+  border-radius: 20px 20px 0 0;
+  max-height: min(90dvh, var(--device-height));
+}
+#settings {
+  padding: 0 20px max(18px, env(safe-area-inset-bottom));
+}
+#settings .dialog-heading {
+  min-height: 46px;
+  margin-bottom: 8px;
+}
+#settings .dialog-heading h2,
 #cinema-service h2 {
-  font-size: 18px;
+  margin: 0;
+  font: 600 20px/1.35 var(--pd-font-heading);
+}
+#settings .dialog-heading .icon-btn,
+#cinema-service .service-bar .icon-btn {
+  margin-inline-end: -8px;
+}
+.connection-setting {
+  padding: 0 13px;
+  background: var(--pd-nav);
+  border-radius: 13px;
+}
+.connection-setting > button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 50px;
+  gap: 8px;
+  text-align: start;
+  font: 550 15px/1.45 var(--pd-font-ui);
+}
+.connection-setting > button svg {
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+.connection-setting > button[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.connection-setting > button[aria-expanded='true'] .service-state {
+  visibility: hidden;
 }
 .service-state {
-  margin-left: auto;
+  margin-inline-start: auto;
+  color: var(--muted);
+  font: 400 13px/1.4 var(--pd-font-ui);
+}
+#settings-connection {
+  padding: 0 0 10px;
+  border-top: 1px solid var(--line);
+}
+#settings .playback-settings {
+  margin: 18px 0 6px;
+}
+#settings .playback-settings h3 {
+  margin: 0 0 3px;
+  font-size: 12px;
+  font-weight: 500;
+}
+#settings .playback-settings .setting {
+  display: flex;
+  align-items: center;
+  text-align: start;
+  justify-content: space-between;
+  padding: 0;
+  min-height: 46px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 15px;
+}
+.setting[aria-checked='true'] .switch {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.setting[aria-checked='true'] .switch::before {
+  left: 17px;
+  background: white;
+}
+.appearance-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 54px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 15px;
+}
+.appearance-setting [role='group'] {
+  display: flex;
+  align-items: center;
+  padding: 3px;
+  background: var(--pd-nav);
+  border-radius: 10px;
+}
+.appearance-setting button {
+  min-height: 36px;
+  padding: 0 12px;
   color: var(--muted);
   font-size: 13px;
+  border-radius: 8px;
 }
-.other-tools [data-film='service'] svg:last-child {
-  margin-left: 0;
+.appearance-setting [aria-pressed='true'] {
+  background: var(--pd-surface);
+  color: var(--ink);
+  box-shadow: 0 1px 3px #2026241a;
 }
 @media (min-width: 640px) and (hover: hover) and (pointer: fine) {
   #cinema-question[open] {

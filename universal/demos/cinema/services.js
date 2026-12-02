@@ -18,54 +18,122 @@ window.createCinemaServices = function ({ app, icon, enterLayer, leaveLayer }) {
   dialog.setAttribute('aria-label', 'AI 服务');
   dialog.innerHTML = `<div class="sheet-grip"></div><header class="service-bar"><h2></h2><button type="button" class="icon-btn" data-service="close"></button></header><div class="plugin-ai-settings"></div>`;
   app.append(dialog);
-  const root = dialog.querySelector('.plugin-ai-settings').attachShadow({ mode: 'open' });
+  const editor = dialog.querySelector('.plugin-ai-settings');
+  const root = editor.attachShadow({ mode: 'open' });
   root.innerHTML =
-    '<link rel="stylesheet" href="../../shared/theme.css"><style>#ai-settings > summary,#ai-view {display:none!important} #ai-settings {margin:0} .ai-card {border:0; background:transparent; padding:4px 2px 10px}</style>' +
+    '<link rel="stylesheet" href="../../shared/theme.css"><link rel="stylesheet" href="cinema/connection.css">' +
     aiSettingsMarkup;
   localize(root);
-  const controls = mountAiSettings(root.querySelector('#ai-settings'));
+  const byId = (id) => root.getElementById(id);
+  const fields = byId('ai-fields'),
+    key = byId('key'),
+    pluginBack = byId('ai-view');
+  fields.append(byId('save'));
+  key.autocapitalize = 'none';
+  const controls = mountAiSettings(byId('ai-settings'));
   dialog.querySelector('h2').textContent = 'AI 服务';
   const exit = dialog.querySelector('[data-service=close]');
   exit.innerHTML = icon('close');
   exit.setAttribute('aria-label', '关闭 AI 服务');
-  const pluginBack = root.querySelector('#ai-view'),
-    fields = root.querySelector('#ai-fields');
   function current() {
     const { active, profiles } = readAiServices(storedSettings());
     return { ...(profiles[active] || defaultAiProfile(active)), provider: active };
   }
-  function show(onReturn) {
-    root.host.dataset.pdTheme = document.documentElement.dataset.pdTheme || '';
-    dialog.showModal();
+  function updateKeyHint() {
+    const profile = readAiServices(storedSettings()).profiles[byId('ai-provider').value];
+    const same =
+      profile?.apiKey &&
+      profile.protocol === byId('ai-protocol').value &&
+      profile.baseUrl === byId('ai-url').value.trim().replace(/\/+$/, '');
+    key.placeholder = same ? '已保存，输入新密钥可替换' : '粘贴 API Key';
+  }
+  root.addEventListener('change', updateKeyHint);
+  byId('ai-url').addEventListener('input', updateKeyHint);
+  const trigger = app.querySelector('#settings [data-film="service"]');
+  const inline = app.querySelector('#settings-connection');
+  function refresh() {
+    editor.dataset.pdTheme = document.documentElement.dataset.pdTheme || '';
+    const active = current();
+    trigger.querySelector('.service-state').textContent = active.apiKey
+      ? AI_PRESETS[active.provider].label
+      : '未配置';
+  }
+  let observer, exitEditor;
+  function beginEdit(container, onSave, onExit) {
+    container.append(editor);
+    refresh();
     const settings = storedSettings();
     controls.load(settings);
     controls.show(true);
     if (fields.hidden) pluginBack.click();
     if (settings.readError) controls.report('设置读取失败，请重新打开设置重试');
-    const saved = new MutationObserver(() => {
-      if (fields.hidden && current().apiKey) leaveLayer('service');
+    updateKeyHint();
+    exitEditor = onExit;
+    observer = new MutationObserver(() => {
+      if (fields.hidden && current().apiKey) onSave();
+      else updateKeyHint();
     });
-    saved.observe(fields, { attributes: true, attributeFilter: ['hidden'] });
+    observer.observe(fields, { attributes: true, attributeFilter: ['hidden'] });
+    observer.observe(byId('clear'), { attributes: true, attributeFilter: ['hidden'] });
+  }
+  function endEdit() {
+    observer?.disconnect();
+    exitEditor = null;
+    if (!fields.hidden) pluginBack.click();
+    key.value = '';
+    dialog.append(editor);
+  }
+  function collapseInline() {
+    trigger.setAttribute('aria-expanded', 'false');
+    inline.hidden = true;
+    refresh();
+  }
+  function finishInline() {
+    if (editor.parentElement === inline) endEdit();
+    collapseInline();
+  }
+  function toggleInline(onExit) {
+    if (!inline.hidden) {
+      collapseInline();
+      return;
+    }
+    inline.hidden = false;
+    trigger.setAttribute('aria-expanded', 'true');
+    if (editor.parentElement !== inline)
+      beginEdit(
+        inline,
+        () => {
+          finishInline();
+          trigger.focus({ preventScroll: true });
+        },
+        onExit,
+      );
+    trigger.focus({ preventScroll: true });
+  }
+  function close() {
+    leaveLayer('service');
+  }
+  function show(onReturn) {
+    dialog.showModal();
+    beginEdit(dialog, close, close);
     enterLayer('service', () => {
-      saved.disconnect();
+      endEdit();
       dialog.close();
-      if (!fields.hidden) pluginBack.click();
       onReturn?.();
     });
   }
-  const close = () => leaveLayer('service');
   exit.onclick = close;
   dialog.addEventListener('cancel', (e) => {
     e.preventDefault();
     close();
   });
-  dialog.addEventListener(
+  editor.addEventListener(
     'keydown',
     (e) => {
       if (e.key === 'Escape' && !root.querySelector('select:open')) {
         e.preventDefault();
         e.stopPropagation();
-        close();
+        exitEditor?.();
       }
     },
     true,
@@ -100,6 +168,9 @@ window.createCinemaServices = function ({ app, icon, enterLayer, leaveLayer }) {
   }
   return {
     show,
+    toggleInline,
+    finishInline,
+    refresh,
     ask,
     ready: () => !!current().apiKey,
     label: () => AI_PRESETS[current().provider].label,
