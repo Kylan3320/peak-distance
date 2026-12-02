@@ -144,7 +144,34 @@
   function setMarks(film, marks) {
     return save({ ...read(), [film.id]: [...marks] });
   }
-  window.cinemaCatalog = { films, find, getMarks, setMarks };
+  function points() {
+    return (
+      read().points ?? [
+        {
+          id: 'aurora-collide',
+          title: 'collide with 的搭配',
+          text: aurora.explanations[2],
+          filmId: aurora.id,
+          i: 2,
+        },
+        {
+          id: 'saturn-look',
+          title: 'look 后面为什么接形容词？',
+          text: saturn.explanations[0],
+          filmId: saturn.id,
+          i: 0,
+        },
+      ]
+    );
+  }
+  function togglePoint(point) {
+    const existing = points();
+    const next = existing.some((p) => p.id === point.id)
+      ? existing.filter((p) => p.id !== point.id)
+      : [point, ...existing];
+    return save({ ...read(), points: next });
+  }
+  window.cinemaCatalog = { films, find, getMarks, setMarks, points, togglePoint };
   window.peakLesson =
     find(new URLSearchParams(location.hash.slice(1)).get('video')) ||
     find(new URL(location.href).searchParams.get('film')) ||

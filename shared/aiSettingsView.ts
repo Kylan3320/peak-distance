@@ -59,7 +59,7 @@ const storageKeys = ['aiServices', 'deepseekApiKey'];
 const effortLabels = { '': '服务商默认', off: '关闭推理', low: '低推理强度', high: '高推理强度', max: '最高推理强度' };
 type View = 'quick' | 'connection' | 'model';
 
-const openAiModels = [
+export const openAiModels = [
   ['gpt-6.1-sol', 'GPT-6.1 Sol'],
   ['gpt-6-astra', 'GPT-6 Astra'],
   ['gpt-6.1-terra', 'GPT-6.1 Terra'],
@@ -72,9 +72,16 @@ const openAiModels = [
 
 type AiEndpoint = Pick<AiProfile, 'protocol' | 'baseUrl'>;
 
-function sameEndpoint(a: AiEndpoint, b: AiEndpoint) {
+export function sameEndpoint(a: AiEndpoint, b: AiEndpoint) {
   try { return a.protocol === b.protocol && normalizeAiBaseUrl(a.baseUrl) === normalizeAiBaseUrl(b.baseUrl); }
   catch { return false; }
+}
+
+export function withModel(profile: AiProfile, value: string): AiProfile {
+  const next = { ...profile, model: value };
+  if (next.reasoningEffort && !Object.hasOwn(aiReasoningOptions(next), next.reasoningEffort)) delete next.reasoningEffort;
+  if (!supportsAiFast(next)) delete next.serviceTier;
+  return next;
 }
 
 export function mountAiSettings(section: HTMLDetailsElement) {
@@ -397,13 +404,6 @@ export function mountAiSettings(section: HTMLDetailsElement) {
     event.preventDefault();
     chooseModel(quickModel.value.trim());
   };
-
-  function withModel(profile: AiProfile, value: string): AiProfile {
-    const next = { ...profile, model: value };
-    if (next.reasoningEffort && !Object.hasOwn(aiReasoningOptions(next), next.reasoningEffort)) delete next.reasoningEffort;
-    if (!supportsAiFast(next)) delete next.serviceTier;
-    return next;
-  }
 
   function chooseModel(value: string) {
     const current = active();

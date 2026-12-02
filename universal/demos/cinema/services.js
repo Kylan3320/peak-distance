@@ -7,11 +7,8 @@ window.createCinemaServices = function ({ app, icon, enterLayer, leaveLayer }) {
     aiSettingsMarkup,
     mountAiSettings,
     storedSettings,
-    panelSettings,
-    useModelPanel,
-    previewProfile,
-    toggleFast,
-    supportsAiFast,
+    modelControls,
+    updateModel,
     localize,
     buildAiRequest,
     parseAiResponse,
@@ -27,78 +24,52 @@ window.createCinemaServices = function ({ app, icon, enterLayer, leaveLayer }) {
     aiSettingsMarkup;
   localize(root);
   const controls = mountAiSettings(root.querySelector('#ai-settings'));
-  const header = dialog.querySelector('h2'),
-    exit = dialog.querySelector('[data-service=close]');
+  dialog.querySelector('h2').textContent = 'AI 服务';
+  const exit = dialog.querySelector('[data-service=close]');
+  exit.innerHTML = icon('close');
+  exit.setAttribute('aria-label', '关闭 AI 服务');
   const pluginBack = root.querySelector('#ai-view'),
-    picker = root.querySelector('#ai-model-picker');
-  const fields = root.querySelector('#ai-fields');
-  let quick = false;
+    fields = root.querySelector('#ai-fields');
   function current() {
     const { active, profiles } = readAiServices(storedSettings());
     return { ...(profiles[active] || defaultAiProfile(active)), provider: active };
   }
-  function summary() {
-    const live = current(),
-      profile = live.apiKey ? live : previewProfile();
-    return {
-      model: profile.model,
-      effort: profile.reasoningEffort,
-      fast: profile.serviceTier === 'fast',
-      supportsFast: supportsAiFast(profile),
-    };
-  }
-  function drawHeader() {
-    const back = quick && !picker.hidden;
-    header.textContent = quick ? (back ? '选择模型' : '模型与推理') : 'AI 服务';
-    dialog.setAttribute('aria-label', header.textContent);
-    exit.innerHTML = icon(back ? 'back' : 'close');
-    exit.setAttribute('aria-label', back ? '返回模型设置' : '关闭' + header.textContent);
-  }
-  function show(onReturn, mode = 'connection') {
-    quick = mode === 'model';
-    useModelPanel(quick);
+  function show(onReturn) {
     root.host.dataset.pdTheme = document.documentElement.dataset.pdTheme || '';
     dialog.showModal();
-    const settings = panelSettings();
+    const settings = storedSettings();
     controls.load(settings);
     controls.show(true);
-    if (!quick && fields.hidden) pluginBack.click();
+    if (fields.hidden) pluginBack.click();
     if (settings.readError) controls.report('设置读取失败，请重新打开设置重试');
-    drawHeader();
-    const observer = new MutationObserver(() => {
-      if (!quick && fields.hidden && current().apiKey) leaveLayer('service');
-      else drawHeader();
+    const saved = new MutationObserver(() => {
+      if (fields.hidden && current().apiKey) leaveLayer('service');
     });
-    for (const panel of [picker, fields])
-      observer.observe(panel, { attributes: true, attributeFilter: ['hidden'] });
+    saved.observe(fields, { attributes: true, attributeFilter: ['hidden'] });
     enterLayer('service', () => {
-      observer.disconnect();
+      saved.disconnect();
       dialog.close();
-      if (!picker.hidden || !fields.hidden) pluginBack.click();
-      useModelPanel(false);
+      if (!fields.hidden) pluginBack.click();
       onReturn?.();
     });
   }
-  function back() {
-    if (quick && !picker.hidden) pluginBack.click();
-    else leaveLayer('service');
-  }
-  exit.onclick = back;
+  const close = () => leaveLayer('service');
+  exit.onclick = close;
+  dialog.addEventListener('cancel', (e) => {
+    e.preventDefault();
+    close();
+  });
   dialog.addEventListener(
     'keydown',
     (e) => {
       if (e.key === 'Escape' && !root.querySelector('select:open')) {
         e.preventDefault();
         e.stopPropagation();
-        back();
+        close();
       }
     },
     true,
   );
-  dialog.addEventListener('cancel', (e) => {
-    e.preventDefault();
-    back();
-  });
   async function ask(messages, signal) {
     const config = { ...current() };
     if (!config.apiKey) throw new Error('请先配置 API Key');
@@ -132,7 +103,7 @@ window.createCinemaServices = function ({ app, icon, enterLayer, leaveLayer }) {
     ask,
     ready: () => !!current().apiKey,
     label: () => AI_PRESETS[current().provider].label,
-    summary,
-    toggleFast,
+    summary: modelControls,
+    updateModel,
   };
 };

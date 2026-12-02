@@ -256,6 +256,7 @@
       closeWord(false, false);
       video.pause();
     }
+    if (currentPage === 'book') pages.stopAudio?.();
     const notice = $('#notice');
     clearTimeout(notice.timer);
     notice.classList.remove('shown');

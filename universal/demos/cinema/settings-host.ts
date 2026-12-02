@@ -1,17 +1,18 @@
+import { openAiModels, sameEndpoint, withModel } from '../../../shared/aiSettingsView';
 import {
+  AI_PRESETS,
+  aiReasoningOptions,
+  validateAiProfile,
   defaultAiProfile,
   supportsAiFast,
   type AiProfile,
   type AiServices,
+  type AiReasoningEffort,
 } from '../../../shared/aiConfig';
 
 const settingsKey = 'peak-distance:cinema-ai:v2';
 const oldKey = 'peak-distance:cinema-provider:v1';
 const previewKey = 'peak-distance:cinema-model:v1';
-let modelPanel = false;
-// The shared component enables its quick controls for configured profiles. This token
-// exists only inside that view. The transport reads storedSettings(), never panelSettings().
-const viewToken = String(crypto.getRandomValues(new Uint32Array(4)));
 export function previewProfile(): AiProfile {
   let prefs: Partial<AiProfile> = {};
   try {
@@ -26,34 +27,49 @@ export function previewProfile(): AiProfile {
     serviceTier: prefs.serviceTier,
   };
 }
-export function useModelPanel(value: boolean) {
-  modelPanel = value;
-}
 function savePreview({ model, reasoningEffort, serviceTier }: AiProfile) {
   localStorage.setItem(previewKey, JSON.stringify({ model, reasoningEffort, serviceTier }));
 }
-export async function toggleFast() {
-  await navigator.locks.request('peak-distance-ai-services', () => {
-    const services = storedSettings().aiServices;
-    const live = services?.profiles[services.active];
-    const profile = live?.apiKey ? live : previewProfile();
-    if (!supportsAiFast(profile)) return;
-    profile.serviceTier = profile.serviceTier === 'fast' ? 'default' : 'fast';
-    if (live?.apiKey) localStorage.setItem(settingsKey, JSON.stringify(services));
-    else savePreview(profile);
-  });
-}
-export function panelSettings() {
-  const stored = storedSettings();
-  const real = stored.aiServices;
-  if (!modelPanel || real?.profiles[real.active]?.apiKey) return stored;
+function selection() {
+  const services = storedSettings().aiServices;
+  const configured = services?.profiles[services.active];
   return {
-    ...stored,
-    aiServices: {
-      active: 'openai' as const,
-      profiles: { openai: { ...previewProfile(), apiKey: viewToken } },
-    },
+    services,
+    live: !!configured?.apiKey,
+    profile: configured?.apiKey ? configured : previewProfile(),
   };
+}
+export function modelControls() {
+  const { profile } = selection();
+  const preset = Object.values(AI_PRESETS).find((p) => p.baseUrl && sameEndpoint(p, profile));
+  const models: [string, string][] =
+    preset === AI_PRESETS.openai ? openAiModels.map(([id, label]) => [id, label]) : [];
+  if (preset) models.push([preset.model, preset.model]);
+  if (!models.some(([id]) => id === profile.model)) models.unshift([profile.model, profile.model]);
+  return {
+    model: profile.model,
+    effort: profile.reasoningEffort || '',
+    fast: profile.serviceTier === 'fast',
+    supportsFast: supportsAiFast(profile),
+    levels: Object.keys(aiReasoningOptions(profile)),
+    models,
+  };
+}
+type Change = { model: string } | { effort: AiReasoningEffort | '' } | { toggleFast: true };
+export async function updateModel(change: Change) {
+  await navigator.locks.request('peak-distance-ai-services', () => {
+    const { profile, services, live } = selection();
+    const next = 'model' in change ? withModel(profile, change.model.trim()) : { ...profile };
+    if ('effort' in change) next.reasoningEffort = change.effort || undefined;
+    if ('toggleFast' in change && supportsAiFast(next))
+      next.serviceTier = next.serviceTier === 'fast' ? 'default' : 'fast';
+    const error = validateAiProfile({ ...next, apiKey: next.apiKey || 'preview' });
+    if (error) throw Error(error);
+    if (live && services) {
+      services.profiles[services.active] = next;
+      localStorage.setItem(settingsKey, JSON.stringify(services));
+    } else savePreview(next);
+  });
 }
 
 export function storedSettings(): { aiServices?: AiServices; readError?: boolean } {
@@ -76,13 +92,8 @@ export function storedSettings(): { aiServices?: AiServices; readError?: boolean
 export const browser = {
   storage: {
     local: {
-      get: async () => panelSettings(),
+      get: async () => storedSettings(),
       set: async ({ aiServices }: { aiServices: AiServices }) => {
-        const profile = aiServices.profiles[aiServices.active];
-        if (profile?.apiKey === viewToken) {
-          savePreview(profile);
-          return;
-        }
         localStorage.setItem(settingsKey, JSON.stringify(aiServices));
       },
       // The extension can remove a legacy standalone deepseekApiKey. The demo never had one.

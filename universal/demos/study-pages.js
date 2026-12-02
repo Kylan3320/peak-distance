@@ -16,6 +16,7 @@ window.createStudyPages = function ({
   const book = document.querySelector('#book-page');
   const chat = document.querySelector('#chat-page');
   const cues = lesson.cues;
+  const rows = catalog && window.createCinemaBookRows({ book, catalog, icon, esc, clock, notify });
   let bookTab = 'words',
     query = '',
     openEntry = '';
@@ -69,12 +70,17 @@ window.createStudyPages = function ({
   }
   function showBook() {
     book.innerHTML = `<header class="screen-head"><h1>生词本</h1>${btn('settings', 'settings', '设置')}</header>
-      <div class="book-controls"><label class="search-field">${icon('search')}<input type="search" id="book-search" aria-label="搜索收藏" placeholder="搜索词条或原句" value="${esc(query)}"></label>
-      <div class="tabs" aria-label="收藏类型"><button data-book-tab="words" aria-pressed="${bookTab === 'words'}">生词</button><button data-book-tab="sentences" aria-pressed="${bookTab === 'sentences'}">整句</button></div></div>
+      <div class="book-controls"><label class="search-field">${icon('search')}<input type="search" id="book-search" aria-label="搜索收藏" placeholder="${bookTab === 'points' ? '搜索知识点' : '搜索词条或原句'}" value="${esc(query)}"></label>
+      <div class="tabs" aria-label="收藏类型"><button data-book-tab="words" aria-pressed="${bookTab === 'words'}">${rows ? '词语' : '生词'}</button><button data-book-tab="sentences" aria-pressed="${bookTab === 'sentences'}">${rows ? '句子' : '整句'}</button>${rows ? '<button data-book-tab="points" aria-pressed="' + (bookTab === 'points') + '">知识点</button>' : ''}</div></div>
       <div class="book-results screen-scroll"></div>`;
     drawBookEntries();
   }
   function drawBookEntries() {
+    rows?.stop();
+    if (bookTab === 'points') {
+      book.querySelector('.book-results').innerHTML = rows.points(query);
+      return;
+    }
     const groups = new Map(),
       q = query.trim().toLowerCase();
     for (const film of catalog?.films || [lesson]) {
@@ -103,6 +109,7 @@ window.createStudyPages = function ({
     results.innerHTML = visible
       .map(([group, { word, sources }]) => {
         const expanded = openEntry === group;
+        if (rows) return rows.row(group, { word, sources }, expanded);
         const first = sources[0],
           cue = first.film.cues[first.i];
         const main = word || cue[1],
@@ -137,8 +144,13 @@ window.createStudyPages = function ({
       bookTab = d.bookTab;
       openEntry = '';
       showBook();
-    } else if (d.entry) {
-      openEntry = openEntry === d.entry ? '' : d.entry;
+    } else if (d.entry || d.expandEntry) {
+      const key = d.entry || d.expandEntry;
+      openEntry = openEntry === key ? '' : key;
+      drawBookEntries();
+    } else if (d.removePoint) {
+      const point = catalog.points().find((p) => p.id === d.removePoint);
+      if (point && !catalog.togglePoint(point)) notify('收藏已更新，仅在本次打开时保留');
       drawBookEntries();
     } else if (d.origin !== undefined) onJump(Number(d.origin), d.filmId);
     else if (d.removeMark !== undefined) onRemove(Number(d.cue), d.removeMark, d.filmId);
@@ -148,6 +160,7 @@ window.createStudyPages = function ({
   if (conversation)
     return {
       showBook,
+      stopAudio: rows.stop,
       openBookEntry(word) {
         bookTab = 'words';
         query = '';

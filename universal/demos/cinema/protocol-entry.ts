@@ -3,5 +3,5 @@
 export { AI_PRESETS, defaultAiProfile, readAiServices, supportsAiFast } from '../../../shared/aiConfig';
 export { aiSettingsMarkup, mountAiSettings } from '../../../shared/aiSettingsView';
 export { localize } from '../../../shared/i18n';
-export { storedSettings, panelSettings, useModelPanel, previewProfile, toggleFast } from './settings-host';
+export { storedSettings, modelControls, updateModel } from './settings-host';
 export { buildAiRequest, parseAiResponse } from '../../../lib/aiTransport';

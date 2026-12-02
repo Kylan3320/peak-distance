@@ -36,12 +36,16 @@
 
 三个入口共用视频时钟、词卡、收藏格式和[项目主题](../../shared/tokens.css)。从生词本搜索收藏、展开原句，可以返回保存时的播放位置。字幕伴读和逐句精听使用样片内的离线讲解。
 
-画面优先版从视频封面进入播放或续看，搜索支持本地片名、字幕和本演示的片段链接。对话按 ChatGPT 移动端的方式组织：左上角打开可搜索的历史，输入框下方的模型名称打开模型和推理调节，闪电键切换受支持模型的 Fast 速度，加号用于选字幕。在观看页点「问这句」直接带入字幕。[ChatGPT 移动端交互](https://help.openai.com/en/articles/20001723-using-the-new-experience-in-the-chatgpt-mobile-app)
+画面优先版从视频封面进入播放或续看，搜索支持本地片名、字幕和本演示的片段链接。对话按 ChatGPT 移动端的方式组织：左上角打开可搜索的历史，点输入框下方的模型名称，在同一个菜单选择模型和推理强度，闪电键切换受支持模型的 Fast 速度，加号用于选字幕。在观看页点「问这句」直接带入字幕。[ChatGPT 移动端交互](https://help.openai.com/en/articles/20001723-using-the-new-experience-in-the-chatgpt-mobile-app)
 
 AI 服务直接使用扩展的[设置组件](../../shared/aiSettingsView.ts)和[请求构造](../../lib/aiTransport.ts)。保存后，服务商、密钥和模型偏好保存在当前演示网址的浏览器本地存储中。初次进入时可以调整预设模型并使用本地词句讲解；录入自己的 API Key 后，发送问题才会请求所选服务商。在线 YouTube 字幕和安卓分享入口见[正式架构](../ARCHITECTURE.md)。
+
+画面优先版的生词本沿用插件的词头、原句、释义和来源层级。带发音资源的词可以试听，句子的喇叭只播放对应的原声片段，视频来源链接负责跳回观看。带字幕引用的回答可以收藏到知识点。
 
 ## 样片素材
 
 《Reading the Moon》是为比较制作的英语旁白样片。英文原句、中文翻译、剪辑和字幕计时为本次制作，英语旁白使用本机系统语音。月面和撞击坑图像来自 NASA 3D Resources。[月球图像](https://github.com/nasa/NASA-3D-Resources/blob/11ebb4ee043715aefbba6aeec8a61746fad67fa7/Images%20and%20Textures/Moon/Moon.jpg) · [撞击坑图像](https://github.com/nasa/NASA-3D-Resources/blob/11ebb4ee043715aefbba6aeec8a61746fad67fa7/Images%20and%20Textures/Moon%20-%20Lunar%20Crater/Moon%20-%20Lunar%20Crater.jpg)
 
 画面优先版另有两支配音短片，使用原创英中字幕与本机英语语音。《A Curtain of Light》采用极光摄影。[原始照片](https://images.unsplash.com/photo-1483347756197-71ef80e95f73) · [Unsplash 许可](https://unsplash.com/license)。《Inside the Rings》采用 Cassini 的土星照片，图像署名 NASA/JPL/Space Science Institute。[原始照片与署名](https://science.nasa.gov/resource/saturn-four-years-on/)
+
+生词本里的单词发音使用本机英语语音制作。句子音频按字幕时间从上述三支短片的旁白截取。

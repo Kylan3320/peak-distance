@@ -15,6 +15,7 @@ window.createCinemaConversation = function ({
   leaveLayer,
 }) {
   const catalog = window.cinemaCatalog;
+  const modelMenu = createCinemaModelMenu({ app, service, icon, esc, notify });
   const source = (ref) => catalog.find(ref?.filmId) || catalog.films[0];
   const page = document.querySelector('#chat-page');
   const sheet = document.createElement('dialog');
@@ -100,6 +101,7 @@ window.createCinemaConversation = function ({
       : '';
     return `<article class="turn"><p class="question">${esc(m.q)}</p>${citation}
       <p class="answer" role="status">${busy ? '正在回答…' : esc(m.a || { interrupted: '回答已中断。', stopped: '已停止。' }[m.status] || '')}</p>
+      ${m.status === 'done' && m.ref ? `<button type="button" class="book-icon" data-save-point="${i}" aria-label="收藏这条知识点" aria-pressed="${catalog.points().some((p) => p.id === activeId + '/' + i)}">${icon('save')}</button>` : ''}
       ${failed ? '<button class="reply-action" data-retry="' + i + '">重试</button><button class="reply-action" data-conv="service">服务设置</button>' : ''}</article>`;
   }
   const outline = (paths) =>
@@ -200,16 +202,7 @@ window.createCinemaConversation = function ({
       : '有什么可以帮你？';
     const suggestions =
       !s && ref ? (ref.word ? ['解释这个词', '在这里怎么用？'] : ['解释意思', '分析句子结构']) : [];
-    const model = service.summary();
-    const effort = { off: '关闭', low: '低', high: '高', max: '最高' }[model.effort];
-    const modelName = model.model.startsWith('gpt-')
-      ? model.model
-          .replace('gpt-', 'GPT-')
-          .replace(
-            /-(sol|astra|terra|luna)$/,
-            (_, family) => ' ' + family[0].toUpperCase() + family.slice(1),
-          )
-      : model.model;
+    modelMenu.close();
     root.innerHTML = `<header class="conversation-head">
       ${contextual ? tool('return', 'back', backLabel) : `<button type="button" class="icon-btn" data-conv="history" aria-label="历史对话">${menuIcon}</button>`}
       ${s ? '<h1>' + esc(title(s)) + '</h1>' : '<span class="head-space"></span>'}
@@ -223,8 +216,7 @@ window.createCinemaConversation = function ({
       <form class="cinema-composer">${attachment()}
         <div class="composer-shell"><textarea rows="1" placeholder="发消息" aria-label="输入问题" maxlength="4000">${esc(draft)}</textarea>
           <button type="button" class="composer-plus" data-conv="tools" aria-label="添加引用" aria-expanded="false">${plusIcon}</button>
-          <button type="button" class="compose-model" data-conv="model" aria-label="调整模型与推理强度"><span>${esc(modelName)}</span>${effort ? '<small>· ' + effort + '</small>' : ''}${icon('chevron')}</button>
-          ${model.supportsFast ? `<button type="button" class="compose-fast" data-conv="fast" aria-label="Fast 速度" title="Fast 按更高费率计费" aria-pressed="${model.fast}">${outline('<path d="m14 2-10 12h7l-1 8 10-13h-7z"/>')}</button>` : ''}
+          ${modelMenu.buttons()}
           ${
             busyIndex >= 0
               ? `<button type="button" class="stop-answer" data-stop="${busyIndex}" aria-label="停止回答">${outline('<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/>')}</button>`
@@ -240,8 +232,8 @@ window.createCinemaConversation = function ({
       if (editing) editor?.setSelectionRange(caret, caret);
     }
   }
-  function showService(mode) {
-    service.show(() => render(), mode);
+  function showService() {
+    service.show(() => render());
   }
   function ensureSession() {
     let s = active();
@@ -376,6 +368,20 @@ window.createCinemaConversation = function ({
     const el = e.target.closest('button');
     if (!el) return;
     const d = el.dataset;
+    if (d.savePoint !== undefined) {
+      const m = active().messages[Number(d.savePoint)],
+        r = m.ref;
+      const saved = catalog.togglePoint({
+        id: activeId + '/' + d.savePoint,
+        title: m.q,
+        text: m.a,
+        filmId: source(r).id,
+        i: r.from,
+      });
+      el.setAttribute('aria-pressed', String(el.getAttribute('aria-pressed') !== 'true'));
+      if (!saved) notify('收藏已更新，仅在本次打开时保留');
+      return;
+    }
     if (d.attachCue !== undefined) {
       const i = Number(d.attachCue);
       ref = { filmId: lesson.id, from: i, to: i, text: lesson.cues[i][1] };
@@ -408,16 +414,10 @@ window.createCinemaConversation = function ({
     }
     switch (d.conv) {
       case 'model':
-        showService('model');
+        modelMenu.toggle(el, e.detail === 0);
         break;
       case 'fast':
-        service.toggleFast().then(
-          () => {
-            render();
-            host().querySelector('[data-conv=fast]')?.focus({ preventScroll: true });
-          },
-          () => notify('保存速度设置失败，请重试'),
-        );
+        void modelMenu.fast(el.closest('form'));
         break;
       case 'service':
         showService();
