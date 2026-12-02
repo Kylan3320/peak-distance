@@ -176,9 +176,10 @@ window.createCinemaJourney = function ({
   function drawHome(searching, query = '') {
     const searchControl = searching
       ? B('end-search', 'back', '返回') +
-        '<form class="film-query" action="https://m.youtube.com/results"><input id="film-search" name="search_query" type="search" placeholder="搜索 YouTube" aria-label="搜索 YouTube" enterkeyhint="search" autocomplete="off"><button class="icon-btn" aria-label="提交搜索">' +
-        icon('search') +
-        '</button></form>'
+        `<form class="query-field film-query" action="https://m.youtube.com/results">
+          <button type="submit" class="icon-btn" aria-label="提交搜索">${icon('search')}</button>
+          <input id="film-search" name="search_query" type="search" placeholder="搜索 YouTube" aria-label="搜索 YouTube" enterkeyhint="search" autocomplete="off">
+          ${btn('clear-search', 'close', '清空搜索')}</form>`
       : B('search', 'search', '搜索 YouTube') + btn('settings', 'settings', '设置');
     home.innerHTML = `<header class="film-bar${searching ? '' : ' film-tools'}"><h1 class="visually-hidden">${searching ? '搜索 YouTube' : '看视频'}</h1>
       ${searchControl}</header><div id="film-results"></div>`;
@@ -600,9 +601,6 @@ window.createCinemaJourney = function ({
         break;
       case 'native-ask':
         if (nativeRef) ask(nativeRef);
-        break;
-      case 'service':
-        service.toggleInline(() => leaveLayer('settings'));
         break;
       case 'share': {
         const url = catalog.shareUrl(lesson, video.currentTime);

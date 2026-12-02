@@ -24,7 +24,7 @@ window.createStudyPages = function ({
         <div class="notebook-bar"><div class="tabs" role="group" aria-label="收藏类型">
           <button data-book-tab="words">词语</button><button data-book-tab="sentences">句子</button><button data-book-tab="points">知识点</button>
         </div><button type="button" class="icon-btn" data-study="book-search" aria-controls="book-query">${icon('search')}</button>${btn('settings', 'settings', '设置')}</div>
-        <div id="book-query" hidden><input id="book-search" type="search" aria-label="搜索收藏" autocomplete="off"></div></header>
+        <div class="query-field" id="book-query" hidden><input id="book-search" type="search" aria-label="搜索收藏" autocomplete="off">${btn('clear-search', 'close', '清空搜索')}</div></header>
         <div class="book-results screen-scroll"></div>`;
     }
     for (const tab of book.querySelectorAll('[data-book-tab]'))

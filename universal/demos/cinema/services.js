@@ -50,6 +50,7 @@ window.createCinemaServices = function ({ app, icon, enterLayer, leaveLayer }) {
   root.addEventListener('change', updateKeyHint);
   byId('ai-url').addEventListener('input', updateKeyHint);
   const trigger = app.querySelector('#settings [data-film="service"]');
+  const disclosure = trigger.closest('details');
   const inline = app.querySelector('#settings-connection');
   function refresh() {
     editor.dataset.pdTheme = document.documentElement.dataset.pdTheme || '';
@@ -83,33 +84,22 @@ window.createCinemaServices = function ({ app, icon, enterLayer, leaveLayer }) {
     key.value = '';
     dialog.append(editor);
   }
-  function collapseInline() {
-    trigger.setAttribute('aria-expanded', 'false');
-    inline.hidden = true;
-    refresh();
-  }
   function finishInline() {
     if (editor.parentElement === inline) endEdit();
-    collapseInline();
+    disclosure.open = false;
+    refresh();
   }
-  function toggleInline(onExit) {
-    if (!inline.hidden) {
-      collapseInline();
-      return;
-    }
-    inline.hidden = false;
-    trigger.setAttribute('aria-expanded', 'true');
-    if (editor.parentElement !== inline)
-      beginEdit(
-        inline,
-        () => {
-          finishInline();
-          trigger.focus({ preventScroll: true });
-        },
-        onExit,
-      );
-    trigger.focus({ preventScroll: true });
-  }
+  disclosure.addEventListener('toggle', () => {
+    if (!disclosure.open || editor.parentElement === inline) return;
+    beginEdit(
+      inline,
+      () => {
+        finishInline();
+        trigger.focus({ preventScroll: true });
+      },
+      () => leaveLayer('settings'),
+    );
+  });
   function close() {
     leaveLayer('service');
   }
@@ -168,7 +158,6 @@ window.createCinemaServices = function ({ app, icon, enterLayer, leaveLayer }) {
   }
   return {
     show,
-    toggleInline,
     finishInline,
     refresh,
     ask,

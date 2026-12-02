@@ -55,6 +55,12 @@
   min-height: 42px;
   padding-inline: 0;
 }
+.ai-card #ai-advanced > summary::after {
+  rotate: 45deg;
+}
+.ai-card #ai-advanced[open] > summary::after {
+  rotate: 225deg;
+}
 .ai-field {
   margin: 6px 0 10px;
 }

@@ -41,6 +41,8 @@
     eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/>',
     locate:
       '<circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.6"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/>',
+    export: '<path d="M12 15V3m-4 4 4-4 4 4M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/>',
+    restore: '<path d="M12 3v12m-4-4 4 4 4-4M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/>',
     chevron: '<path d="m8 10 4 4 4-4"/>',
     translate:
       '<path d="M2 6h12M8 3v3m4 0c-.8 5-5.1 9-9 10m2-7c1.2 2.4 3.3 4.7 6 6m2 6 4-10 4 10m-6.6-3h5.2"/>',
@@ -148,22 +150,30 @@
   <dialog id="settings" aria-labelledby="settings-title"><div class="sheet-grip"></div>
     <div class="dialog-heading"><h2 id="settings-title">设置</h2>${btn('settings-close', 'close', '关闭设置')}</div>
     <div class="settings-body">
-      <section class="connection-setting">
-        <button type="button" data-film="service" aria-expanded="false" aria-controls="settings-connection">
-          <span>AI 服务</span><span class="service-state"></span>${icon('chevron')}</button>
-        <div id="settings-connection" hidden></div>
+      <section class="settings-group" aria-labelledby="preferences-title">
+        <h3 id="preferences-title">观看偏好</h3>
+        <div class="settings-list">
+          <button type="button" role="switch" aria-checked="false" class="settings-row" data-act="translation">显示译文<i class="switch" aria-hidden="true"></i></button>
+          <button type="button" role="switch" aria-checked="false" class="settings-row" data-act="auto">逐句暂停<i class="switch" aria-hidden="true"></i></button>
+          <div class="settings-row"><span id="appearance-title">外观</span><div class="theme-options" role="group" aria-labelledby="appearance-title">
+            <button type="button" data-appearance="simple">简约</button><button type="button" data-appearance="classic">经典</button>
+          </div></div>
+        </div>
       </section>
-      <section class="playback-settings" aria-labelledby="playback-title"><h3 id="playback-title">字幕与播放</h3>
-        <button type="button" role="switch" aria-checked="false" class="setting" data-act="translation">显示译文<i class="switch" aria-hidden="true"></i></button>
-        <button type="button" role="switch" aria-checked="false" class="setting" data-act="auto">逐句暂停<i class="switch" aria-hidden="true"></i></button>
+      <section class="settings-group" aria-labelledby="services-title">
+        <h3 id="services-title">服务与数据</h3>
+        <div class="settings-list">
+          <details name="settings-disclosure">
+            <summary class="settings-row" data-film="service"><span>AI 服务</span><span class="service-state"></span>${icon('chevron')}</summary>
+            <div class="settings-detail" id="settings-connection"></div>
+          </details>
+          <details name="settings-disclosure" class="vault-setting">
+            <summary class="settings-row"><span>学习库</span>${icon('chevron')}</summary>
+            <div class="settings-detail"><div class="vault-actions"><button type="button" data-vault="export">${icon('export')}导出整库</button><button type="button" data-vault="restore">${icon('restore')}从文件夹恢复</button></div>
+              <p class="vault-status" role="status" hidden></p></div>
+          </details>
+        </div>
       </section>
-      <details class="vault-setting"><summary>学习库${icon('chevron')}</summary>
-        <div class="vault-actions"><button type="button" data-vault="export">导出整库</button><button type="button" data-vault="restore">从文件夹恢复</button></div>
-        <p class="vault-status" role="status" hidden></p>
-      </details>
-      <div class="appearance-setting"><span id="appearance-title">外观</span><div role="group" aria-labelledby="appearance-title">
-        <button type="button" data-appearance="simple">简约</button><button type="button" data-appearance="classic">经典</button>
-      </div></div>
     </div></dialog>
   <dialog id="word-sheet" aria-label="词义"><div class="sheet-grip"></div><div id="sheet-card"></div></dialog>
   <div id="notice" role="status" aria-live="polite"></div>`;
@@ -714,6 +724,10 @@
     if (!video.paused) idleTimer = setTimeout(() => wrap.classList.remove('awake'), 2200);
   }
   window.mountCinemaVault(app);
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Tab') document.body.classList.add('keyboard-nav');
+  });
+  document.addEventListener('pointerdown', () => document.body.classList.remove('keyboard-nav'), true);
   const actions = {
     play: () => {
       closeWord(false, false);
@@ -777,6 +791,13 @@
     const el = e.target.closest('button');
     if (!el) return;
     const d = el.dataset;
+    if (d.act === 'clear-search') {
+      const input = el.closest('.query-field').querySelector('input');
+      input.value = '';
+      input.focus({ preventScroll: true });
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
     if (d.appearance) {
       changeTheme(d.appearance);
       return;

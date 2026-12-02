@@ -314,25 +314,6 @@ time,
   background: var(--accent);
   inset: auto 0 0;
 }
-#settings {
-  padding: 10px 0;
-  border-bottom: 1px solid var(--line);
-}
-.setting {
-  min-height: 42px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 9px;
-  font-size: 13px;
-  color: var(--muted);
-  border-radius: 5px;
-}
-.setting[aria-pressed='true'] {
-  color: var(--accent);
-  background: var(--pd-selected);
-}
-.setting svg,
 .text-action svg,
 .action-button svg {
   width: 17px;
@@ -905,55 +886,6 @@ dialog::backdrop {
   flex: 1;
   overflow: auto;
   overscroll-behavior: contain;
-}
-#settings {
-  padding: 0 max(18px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom));
-}
-#settings .sheet-grip {
-  margin-bottom: 7px;
-}
-.settings-body h3 {
-  margin: 18px 0 5px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 550;
-}
-.setting {
-  width: 100%;
-  min-height: 46px;
-  gap: 10px;
-  font-size: 14px;
-  color: var(--ink);
-}
-.setting[aria-pressed='true'] {
-  background: transparent;
-  color: var(--ink);
-}
-.switch {
-  margin-left: auto;
-  display: block;
-  width: 33px;
-  height: 19px;
-  border: 1px solid var(--pd-control-line);
-  border-radius: 10px;
-  position: relative;
-}
-.switch::before {
-  content: '';
-  position: absolute;
-  width: 11px;
-  height: 11px;
-  inset: 3px auto auto 3px;
-  background: var(--muted);
-  border-radius: 100%;
-}
-.setting[aria-pressed='true'] .switch {
-  background: var(--accent);
-  border-color: var(--accent);
-}
-.setting[aria-pressed='true'] .switch::before {
-  left: 17px;
-  background: white;
 }
 .book-results {
   padding: 0 20px 16px;

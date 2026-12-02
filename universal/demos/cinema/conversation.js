@@ -2,6 +2,7 @@ window.createCinemaConversation = function ({
   app,
   lesson,
   icon,
+  btn,
   esc,
   clock,
   service,
@@ -112,7 +113,7 @@ window.createCinemaConversation = function ({
   const drawer = document.createElement('dialog');
   drawer.id = 'cinema-history';
   drawer.setAttribute('aria-label', '对话侧栏');
-  drawer.innerHTML = `<div class="conversation-library"><div class="drawer-tools"><label class="history-query">${icon('search')}<input type="search" aria-label="搜索对话" placeholder="搜索对话"></label>
+  drawer.innerHTML = `<div class="conversation-library"><div class="drawer-tools"><div class="query-field history-query">${icon('search')}<input type="search" aria-label="搜索对话" placeholder="搜索对话">${btn('clear-search', 'close', '清空搜索')}</div>
       ${tool('close-history', 'close', '关闭侧栏')}</div>
       <button type="button" class="drawer-action" data-conv="new">${icon('compose')}新对话</button>
       <div class="drawer-history screen-scroll"></div>
