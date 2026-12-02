@@ -2,13 +2,6 @@
   'use strict';
   const lesson = window.peakLesson;
   const cues = lesson.cues;
-  const layout = document.body.dataset.layout;
-  const cinemaEntry = layout === 'cinema' && typeof window.createCinemaJourney === 'function';
-  const layouts = {
-    reader: ['字幕伴读', 'index.html', 'list'],
-    cinema: ['画面优先', 'cinema.html', 'screen'],
-    practice: ['逐句精听', 'practice.html', 'listen'],
-  };
   const icons = {
     book: '<path d="M3 5.5c3.5-1.5 6-1 9 1 3-2 5.5-2.5 9-1v14c-3.5-1.5-6-1-9 1-3-2-5.5-2.5-9-1zM12 6.5v14"/>',
     chat: '<path d="M5 4.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8l-6 4v-4H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2Z"/><path d="M7.5 9h9m-9 4h6"/>',
@@ -86,7 +79,7 @@
   const unique = (s) => [...new Set(s)];
   const keyOf = (i, word = '') => i + '|' + word;
   const sharedPrefs = 'peak-distance:moon-demo:v1';
-  const storageKey = cinemaEntry ? 'peak-distance:cinema-prefs:v1' : sharedPrefs;
+  const storageKey = 'peak-distance:cinema-prefs:v1';
   const urlState = new URLSearchParams(location.hash.slice(1));
   let prefs;
   try {
@@ -99,12 +92,10 @@
     const [n, w] = String(key).split('|');
     return !!cues[n] && (w === '' || Object.hasOwn(lesson.words, w));
   };
-  const catalog = cinemaEntry ? window.cinemaCatalog : null;
+  const catalog = window.cinemaCatalog;
   const transferred = urlState.has('marks')
     ? urlState.get('marks').split(',')
-    : catalog
-      ? catalog.getMarks(lesson)
-      : prefs.marks;
+    : catalog.getMarks(lesson);
   const marks = new Set((Array.isArray(transferred) ? transferred : []).filter(validMark));
   const theme = urlState.get('theme') || prefs.theme;
   document.documentElement.dataset.pdTheme = theme === 'classic' ? 'classic' : 'simple';
@@ -114,11 +105,8 @@
     sourceButton = null,
     resumeOnClose = false,
     autoPause = prefs.autoPause === true,
-    loop = false,
     bilingualOn = prefs.bilingualOn !== false,
     showTranslation = prefs.showTranslation !== false,
-    blind = false,
-    revealed = false,
     following = true,
     boundary = -1,
     frame = 0;
@@ -126,22 +114,6 @@
   const all = (selector) => [...document.querySelectorAll(selector)];
   const startTime = Math.min(lesson.duration - 0.12, Math.max(0, Number(urlState.get('t')) || 0));
   const app = $('#app');
-  const nav = Object.entries(layouts)
-    .map(
-      ([id, [name, url, symbol]]) =>
-        '<a href="' +
-        url +
-        '" class="variant" data-variant="' +
-        id +
-        '" ' +
-        (id === layout ? 'aria-current="page"' : '') +
-        '>' +
-        icon(symbol) +
-        '<span>' +
-        name +
-        '</span></a>',
-    )
-    .join('');
   app.innerHTML = `
   <section class="page" id="content-page" aria-label="当前内容">
     <section class="stage-panel" aria-label="视频和双语字幕">
@@ -158,13 +130,10 @@
     </section>
     <div class="watch-title"><h1>${esc(lesson.chinese)}</h1><div class="context-actions">
       ${btn('ask-cue', 'compose', '就当前句新建对话')}${btn('settings', 'settings', '设置')}</div></div>
-    <div id="focus-card"></div>
     <section id="workspace" aria-label="当前视频学习内容">
       <div class="side-tabs"><div class="tabs" aria-label="视频学习内容"></div>
         <button class="locate icon-btn" data-act="follow" title="跟随当前句" aria-label="跟随当前句">${icon('locate')}</button></div>
-      <div class="sidebar-card"></div>
       <div id="list" tabindex="0" aria-label="字幕、词语或收藏列表"></div>
-      <div class="focus-actions"></div>
     </section>
   </section>
   <section class="app-page" id="book-page" aria-label="生词本" hidden></section>
@@ -176,9 +145,7 @@
   </nav>
   <dialog id="settings" aria-labelledby="settings-title"><div class="sheet-grip"></div>
     <div class="dialog-heading"><h2 id="settings-title">设置</h2>${btn('settings-close', 'close', '关闭设置')}</div>
-    <div class="settings-body">${
-      cinemaEntry
-        ? `
+    <div class="settings-body">
       <section class="connection-setting">
         <button type="button" data-film="service" aria-expanded="false" aria-controls="settings-connection">
           <span>AI 服务</span><span class="service-state"></span>${icon('chevron')}</button>
@@ -190,70 +157,58 @@
       </section>
       <div class="appearance-setting"><span id="appearance-title">外观</span><div role="group" aria-labelledby="appearance-title">
         <button type="button" data-appearance="simple">简约</button><button type="button" data-appearance="classic">经典</button>
-      </div></div>`
-        : `<h3>字幕与播放</h3><div class="practice-tools"></div>
-      <h3>观看方式</h3><nav class="variants" aria-label="学习视图">${nav}</nav>
-      <div class="other-tools"><button data-act="theme">${icon('theme')}外观<span id="theme-name"></span></button><button data-act="library">${icon('search')}选片${icon('arrow')}</button></div>`
-    }
+      </div></div>
     </div></dialog>
   <dialog id="word-sheet" aria-label="词义"><div class="sheet-grip"></div><div id="sheet-card"></div></dialog>
-  <dialog id="library" aria-labelledby="lib-title"><div class="dialog-heading"><h2 id="lib-title">选片</h2>${btn('library-close', 'close', '关闭选片')}</div>
-  <div class="library-tabs"><button data-act="search-mode" class="active">搜索</button><button data-act="share-mode">打开片段</button></div>
-  <div id="library-content"></div></dialog>
   <div id="notice" role="status" aria-live="polite"></div>`;
   const video = $('#movie'),
     list = $('#list'),
-    lib = $('#library'),
     sheet = $('#word-sheet');
   let currentPage = 'content';
-  const cinema =
-    cinemaEntry &&
-    window.createCinemaJourney({
-      app,
-      lesson,
-      icon,
-      btn,
-      esc,
-      clock,
-      video,
-      getCue: () => index,
-      getPage: () => currentPage,
-      wasReading: () => !video.paused || resumeOnClose,
-      closeWord,
-      play,
-      openSample,
-      goToPage,
-      drawList,
-      notify,
-    });
-  const pages = window.createStudyPages({
-    conversation: cinema?.conversation,
-    catalog,
+  const cinema = window.createCinemaJourney({
+    app,
     lesson,
-    marks,
+    icon,
+    btn,
+    esc,
+    clock,
+    video,
+    getCue: () => index,
+    getPage: () => currentPage,
+    wasReading: () => !video.paused || resumeOnClose,
+    closeWord,
+    play,
+    openSample,
+    goToPage,
+    drawList,
+    notify,
+  });
+  const pages = window.createStudyPages({
+    conversation: cinema.conversation,
+    catalog,
     icon,
     btn,
     esc,
     clock,
     notify,
     onJump(i, filmId) {
-      if (cinema && filmId && filmId !== lesson.id) {
+      if (filmId && filmId !== lesson.id) {
         cinema.openFilm(filmId, catalog.find(filmId).cues[i][0]);
         return;
       }
-      if (cinema) cinema.showPlayer();
+      cinema.showPlayer();
       goToPage('content');
       jump(i);
     },
     onFindWords(type) {
-      if (cinema) cinema.showPlayer();
+      cinema.showPlayer();
       goToPage('content');
       tab = type === 'sentences' ? '字幕' : '词语';
       draw();
       list.scrollTop = 0;
     },
     onRemove(i, word, filmId) {
-      if (catalog && filmId !== lesson.id) {
+      if (filmId !== lesson.id) {
         const film = catalog.find(filmId);
         catalog.setMarks(
           film,
@@ -269,7 +224,7 @@
   function goToPage(name, record = true, historyView = false) {
     if (currentPage === name) {
       if (name === 'chat' && !record) pages.showChat(index, historyView);
-      if (name === 'book' && cinema && !record) pages.restoreBook(history.state?.bookView);
+      if (name === 'book' && !record) pages.restoreBook(history.state?.bookView);
       return;
     }
     if (currentPage === 'content') {
@@ -291,12 +246,11 @@
       else button.removeAttribute('aria-current');
     }
     if (name === 'book') {
-      if (cinema) pages.restoreBook(record ? undefined : history.state?.bookView);
-      else pages.showBook();
+      pages.restoreBook(record ? undefined : history.state?.bookView);
     }
     if (name === 'chat') pages.showChat(index, historyView);
     const heading =
-      name === 'content' && cinema && !$('#content-page').hasAttribute('data-library')
+      name === 'content' && !$('#content-page').hasAttribute('data-library')
         ? $('.watch-title h1')
         : $('#' + name + '-page h1');
     heading.tabIndex = -1;
@@ -305,14 +259,13 @@
       history.pushState(
         {
           peakPage: name,
-          ...(cinema ? { cinemaWatch: !$('#content-page').hasAttribute('data-library') } : {}),
+          cinemaWatch: !$('#content-page').hasAttribute('data-library'),
         },
         '',
       );
   }
   window.addEventListener('popstate', (event) => {
     if ($('#settings').open) setSettings(false, false);
-    if (lib.open) closeLib(false);
     if (sheet.open) closeWord(false, false);
     const page = event.state?.peakPage;
     goToPage(['book', 'chat'].includes(page) ? page : 'content', false, !!event.state?.chatHistory);
@@ -330,7 +283,6 @@
         storageKey,
         JSON.stringify({
           theme: document.documentElement.dataset.pdTheme,
-          ...(catalog ? {} : { marks: [...marks] }),
           autoPause,
           bilingualOn,
           showTranslation,
@@ -391,9 +343,9 @@
     const { i, word } = opened,
       [pos, meaning, ipa] = lesson.words[word];
     return `<article class="word-card"><div class="card-head"><strong lang="en">${esc(word)}</strong>
-      ${cinema && marks.has(keyOf(i, word)) ? btn('saved-word', 'save', '查看已收藏的词条', 'mark-btn marked') : saveButton(i, word)}${cinema ? '' : btn('ask-cue', 'chat', '就这个词新建对话')}${btn('word-close', 'close', '关闭词卡')}</div>
+      ${marks.has(keyOf(i, word)) ? btn('saved-word', 'save', '查看已收藏的词条', 'mark-btn marked') : saveButton(i, word)}${btn('word-close', 'close', '关闭词卡')}</div>
       <p class="word-meaning"><small>${esc(pos)}</small> ${esc(meaning)}</p>
-      ${cinema ? '<button class="ask-word" data-act="ask-cue">' + icon('chat') + '结合原句问这个词</button>' : ''}
+      <button class="ask-word" data-act="ask-cue">${icon('chat')}结合原句问这个词</button>
       <details class="word-example"><summary>原句与详情</summary>
         ${ipa ? '<p class="ipa">' + esc(ipa) + '</p>' : ''}
         <p lang="en">${esc(cues[i][1])}</p><small>${esc(cues[i][2])}</small>
@@ -403,55 +355,23 @@
   function drawFocus() {
     const c = cues[index];
     $('.caption-band').hidden = !bilingualOn;
-    const hidden = layout === 'practice' && blind && !revealed;
-    list.hidden = hidden && tab === '字幕';
-    $('.focus-lines').innerHTML = hidden
-      ? btn('reveal', 'eye', '显示本句字幕', 'reveal')
-      : '<p class="original" lang="en">' +
-        words(c[1], index) +
-        '</p>' +
-        (showTranslation ? '<p class="translation">' + esc(c[2]) + '</p>' : '');
+    $('.focus-lines').innerHTML =
+      '<p class="original" lang="en">' +
+      words(c[1], index) +
+      '</p>' +
+      (showTranslation ? '<p class="translation">' + esc(c[2]) + '</p>' : '');
     const subtitleSwitch = $('[data-act=bilingual]');
     subtitleSwitch.setAttribute('aria-pressed', String(bilingualOn));
     subtitleSwitch.title = bilingualOn ? '关闭双语字幕' : '打开双语字幕';
     subtitleSwitch.setAttribute('aria-label', subtitleSwitch.title);
-    const replay =
-      '<button class="replay-action" data-act="replay">' + icon('replay') + '重听本句</button>';
-    $('.focus-actions').innerHTML =
-      btn('prev', 'prev', '上一句') + replay + btn('next', 'next', '下一句');
-    $('.focus-actions').hidden = layout !== 'practice' || tab !== '字幕';
-    $('[data-act=prev]').disabled = index === 0;
-    $('[data-act=next]').disabled = index === cues.length - 1;
-    const toggle = (act, symbol, label, pressed) =>
-      '<button class="setting" type="button" data-act="' +
-      act +
-      '" aria-pressed="' +
-      pressed +
-      '">' +
-      icon(symbol) +
-      '<span>' +
-      label +
-      '</span><i class="switch" aria-hidden="true"></i></button>';
-    if (cinemaEntry) {
-      $('#settings [data-act=translation]').setAttribute('aria-checked', String(showTranslation));
-      $('#settings [data-act=auto]').setAttribute('aria-checked', String(autoPause));
-      for (const b of all('[data-appearance]'))
-        b.setAttribute(
-          'aria-pressed',
-          String(b.dataset.appearance === document.documentElement.dataset.pdTheme),
-        );
-    } else {
-      $('.practice-tools').innerHTML =
-        toggle('translation', 'translate', '译文', showTranslation) +
-        toggle('auto', 'step', '逐句暂停', autoPause) +
-        (layout === 'practice'
-          ? toggle('blind', 'listen', '先听后看', blind) + toggle('loop', 'loop', '循环本句', loop)
-          : '');
-      $('#theme-name').textContent =
-        document.documentElement.dataset.pdTheme === 'classic' ? '经典' : '简约';
-    }
+    $('#settings [data-act=translation]').setAttribute('aria-checked', String(showTranslation));
+    $('#settings [data-act=auto]').setAttribute('aria-checked', String(autoPause));
+    for (const b of all('[data-appearance]'))
+      b.setAttribute(
+        'aria-pressed',
+        String(b.dataset.appearance === document.documentElement.dataset.pdTheme),
+      );
     $('.film-wrap').classList.toggle('is-playing', !video.paused);
-    $('#focus-card').innerHTML = opened && opened.placement === 'caption' ? wordCard() : '';
   }
   function drawList() {
     const prevTop = list.scrollTop;
@@ -471,11 +391,10 @@
       .join('');
     $('.locate').hidden = tab !== '字幕';
     $('.locate').setAttribute('aria-pressed', String(following));
-    $('.sidebar-card').innerHTML = '';
-    cinema?.updateTab?.(tab);
+    cinema.updateTab(tab);
     if (tab === '字幕') {
       list.innerHTML =
-        cinema?.pickedRows?.() ??
+        cinema.pickedRows() ??
         cues
           .map(
             ([time, en, zh], i) =>
@@ -496,9 +415,8 @@
               '</p>' +
               (showTranslation ? '<p class="translation">' + esc(zh) + '</p>' : '') +
               '</div>' +
-              (cinema ? cinema.rowActions(i, saveButton(i)) : saveButton(i)) +
-              '</article>' +
-              (opened?.placement === 'list' && opened.i === i ? wordCard() : ''),
+              cinema.rowActions(i, saveButton(i)) +
+              '</article>',
           )
           .join('');
     } else if (tab === '词语') {
@@ -552,13 +470,12 @@
             .join('')
         : '<p class="empty">' + icon('save') + '还没有收藏。点字幕里的单词，或用行尾书签收藏整句。</p>';
     }
-    if (opened?.placement === 'list' && tab !== '字幕') $('.sidebar-card').innerHTML = wordCard();
     list.scrollTop = prevTop;
   }
   function draw() {
     drawFocus();
     drawList();
-    $('#sheet-card').innerHTML = opened?.placement === 'sheet' ? wordCard() : '';
+    $('#sheet-card').innerHTML = opened ? wordCard() : '';
     updateTransport();
   }
   function follow() {
@@ -573,7 +490,6 @@
   function updateIndex(i) {
     if (index !== i) {
       index = i;
-      revealed = false;
       draw();
       follow();
     }
@@ -620,14 +536,10 @@
   function tick() {
     cancelAnimationFrame(frame);
     const t = video.currentTime;
-    if (!video.paused && !video.seeking && (autoPause || loop) && t >= endOf(index) - 0.032) {
-      if (loop) {
-        seek(starts[index]);
-      } else {
-        video.pause();
-        video.currentTime = Math.max(starts[index], endOf(index) - 0.05);
-        boundary = index;
-      }
+    if (!video.paused && !video.seeking && autoPause && t >= endOf(index) - 0.032) {
+      video.pause();
+      video.currentTime = Math.max(starts[index], endOf(index) - 0.05);
+      boundary = index;
     } else if (!video.seeking) {
       updateIndex(cueAt(t));
     }
@@ -669,22 +581,10 @@
     video.pause();
     const inPanel = !!trigger.closest('#workspace');
     sourceButton = { word, i, inPanel };
-    const placement =
-      layout === 'cinema' || document.fullscreenElement
-        ? 'sheet'
-        : layout === 'reader' && inPanel
-          ? 'list'
-          : 'caption';
-    opened = { word, i, placement };
+    opened = { word, i };
     draw();
-    if (placement === 'sheet' && !sheet.open) sheet.showModal();
-    const card = document.querySelector('.word-card');
-    if (!card) return;
-    if (placement === 'list' && tab === '字幕') {
-      const rect = card.getBoundingClientRect(),
-        lr = list.getBoundingClientRect();
-      if (rect.bottom > lr.bottom || rect.top < lr.top) list.scrollTop += rect.top - lr.top - 8;
-    } else if (placement === 'caption') card.scrollIntoView({ block: 'nearest' });
+    if (!sheet.open) sheet.showModal();
+    const card = sheet.querySelector('.word-card');
     card.querySelector('[data-act=word-close]')?.focus({ preventScroll: true });
   }
   function jump(i) {
@@ -692,7 +592,6 @@
     closeWord(false, false);
     following = true;
     seek(starts[i]);
-    revealed = false;
     drawFocus();
     follow();
     play();
@@ -706,68 +605,12 @@
       marks.add(key);
       notify(word ? '已收藏词条和原句' : '已收藏整句');
     }
-    if (catalog) {
-      if (!catalog.setMarks(lesson, marks)) notify('收藏已更新，仅在本次打开时保留');
-    } else storePrefs();
+    if (!catalog.setMarks(lesson, marks)) notify('收藏已更新，仅在本次打开时保留');
     draw();
     if (currentPage === 'book') pages.showBook();
     if (opened) document.querySelector('.word-card [data-save]')?.focus({ preventScroll: true });
   }
-  let libraryResume = false;
-  function setLibrary(mode) {
-    all('.library-tabs button').forEach((el) =>
-      el.classList.toggle('active', el.dataset.act === mode + '-mode'),
-    );
-    if (mode === 'share') {
-      $('#library-content').innerHTML =
-        '<form id="share-form"><label for="share-time">起始时间（秒）</label><input id="share-time" type="number" min="0" max="27" step="1" value="9"><button class="action-button" type="submit">' +
-        icon('play') +
-        '从该位置打开</button></form>';
-    } else {
-      $('#library-content').innerHTML =
-        '<label class="search-field">' +
-        icon('search') +
-        '<input id="search" type="search" aria-label="搜索视频" placeholder="搜索片名、原句或单词"></label><div id="results"></div>';
-      searchResults('');
-      $('#search').focus();
-    }
-  }
-  function searchResults(query) {
-    const q = query.trim().toLowerCase();
-    const titleHit = !q || (lesson.title + lesson.chinese + ' 月球 英语').toLowerCase().includes(q);
-    const matches = q
-      ? cues.map((c, i) => [i, c]).filter(([, c]) => (c[1] + c[2]).toLowerCase().includes(q))
-      : [];
-    $('#results').innerHTML =
-      (titleHit
-        ? '<button class="result-card" data-open-time="0"><img src="media/moon-cover.jpg" alt=""><span><b>' +
-          lesson.chinese +
-          '</b><small>英语 · 0:28</small></span>' +
-          icon('play') +
-          '</button>'
-        : '') +
-      matches
-        .map(
-          ([i, c]) =>
-            '<button class="result-line" data-open-time="' +
-            c[0] +
-            '"><time>' +
-            clock(c[0]) +
-            '</time><span lang="en">' +
-            esc(c[1]) +
-            '</span></button>',
-        )
-        .join('') +
-      (!titleHit && !matches.length ? '<p class="hint">没有匹配的视频或字幕。</p>' : '');
-  }
-  function closeLib(restore = true) {
-    if (lib.open) lib.close();
-    const back = libraryResume;
-    libraryResume = false;
-    if (restore && back) play();
-  }
   function openSample(t, autoplay = true) {
-    closeLib(false);
     goToPage('content');
     following = true;
     tab = '字幕';
@@ -784,13 +627,7 @@
     document.documentElement.dataset.pdTheme = theme;
     storePrefs();
     drawFocus();
-    if (cinema) {
-      cinema.refreshProvider();
-      return;
-    }
-    notify(
-      document.documentElement.dataset.pdTheme === 'classic' ? '已切换为经典主题' : '已切换为简约主题',
-    );
+    cinema.refreshProvider();
   }
   let settingsResume = false;
   function finishSettings() {
@@ -801,17 +638,16 @@
   function setSettings(open, resume = true) {
     const dialog = $('#settings');
     if (open && !dialog.open) {
-      cinema?.refreshProvider?.();
+      cinema.refreshProvider();
       settingsResume = currentPage === 'content' && (!video.paused || resumeOnClose);
       closeWord(false, false);
       video.pause();
       drawFocus();
       dialog.showModal();
-      if (cinema) cinema.openedSettings(finishSettings);
+      cinema.openedSettings(finishSettings);
     } else if (!open && dialog.open) {
       if (!resume) settingsResume = false;
-      if (cinema) cinema.closeSettings();
-      else finishSettings();
+      cinema.closeSettings();
     }
   }
   let idleTimer = 0;
@@ -828,8 +664,6 @@
       else video.pause();
     },
     replay: () => jump(index),
-    prev: () => jump(index - 1),
-    next: () => jump(index + 1),
     volume: () => {
       video.muted = !video.muted;
       updateTransport();
@@ -849,23 +683,7 @@
     },
     auto: () => {
       autoPause = !autoPause;
-      if (autoPause) loop = false;
       storePrefs();
-      drawFocus();
-    },
-    loop: () => {
-      loop = !loop;
-      if (loop) autoPause = false;
-      storePrefs();
-      drawFocus();
-    },
-    blind: () => {
-      blind = !blind;
-      revealed = false;
-      drawFocus();
-    },
-    reveal: () => {
-      revealed = true;
       drawFocus();
     },
     follow: () => {
@@ -877,12 +695,7 @@
     'settings-close': () => setSettings(false),
     'ask-cue': () => {
       const context = opened ? { cue: opened.i, word: opened.word } : { cue: index };
-      if (cinema) {
-        cinema.askAt(context.cue, context.word);
-        return;
-      }
-      goToPage('chat');
-      pages.startChat(context);
+      cinema.askAt(context.cue, context.word);
     },
     bilingual: () => {
       closeWord();
@@ -897,26 +710,14 @@
     },
     'word-close': () => closeWord(),
     'saved-word': () => {
-      if (!cinema || !opened) return;
+      if (!opened) return;
       const word = opened.word;
       goToPage('book');
       pages.openBookEntry(word);
     },
-    theme: changeTheme,
-    library: () => {
-      libraryResume = !video.paused || resumeOnClose || settingsResume;
-      setSettings(false, false);
-      closeWord(false, false);
-      video.pause();
-      lib.showModal();
-      setLibrary('search');
-    },
-    'library-close': () => closeLib(),
-    'search-mode': () => setLibrary('search'),
-    'share-mode': () => setLibrary('share'),
   };
   document.addEventListener('click', (e) => {
-    const el = e.target.closest('button,a[data-variant]');
+    const el = e.target.closest('button');
     if (!el) return;
     const d = el.dataset;
     if (d.appearance) {
@@ -925,15 +726,6 @@
     }
     if (d.page) {
       goToPage(d.page);
-      return;
-    }
-    if (d.variant) {
-      const hash = new URLSearchParams({
-        t: video.currentTime.toFixed(2),
-        marks: [...marks].join(','),
-        theme: document.documentElement.dataset.pdTheme,
-      });
-      el.href = layouts[d.variant][1] + '#' + hash;
       return;
     }
     if (d.act) {
@@ -960,20 +752,12 @@
       if (tab === '字幕') follow();
       return;
     }
-    if (d.openTime !== undefined) openSample(Number(d.openTime));
   });
   document.addEventListener('input', (e) => {
-    if (e.target.id === 'search') searchResults(e.target.value);
     if (e.target.id === 'scrub') {
       closeWord(false, false);
       following = true;
       seek(Number(e.target.value));
-    }
-  });
-  document.addEventListener('submit', (e) => {
-    if (e.target.id === 'share-form') {
-      e.preventDefault();
-      openSample(Number($('#share-time').value));
     }
   });
   sheet.addEventListener('cancel', (e) => {
@@ -984,12 +768,7 @@
     e.preventDefault();
     setSettings(false);
   });
-  lib.addEventListener('cancel', (e) => {
-    e.preventDefault();
-    closeLib();
-  });
   for (const [dialog, close] of [
-    [lib, closeLib],
     [sheet, closeWord],
     [$('#settings'), () => setSettings(false)],
   ])
@@ -1000,7 +779,7 @@
         close();
     });
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || sheet.open || lib.open || $('#settings').open || cinema?.modalOpen) return;
+    if (e.key !== 'Escape' || sheet.open || $('#settings').open || cinema.modalOpen) return;
     if (opened) closeWord();
     else if (currentPage === 'chat' && history.state?.chatHistory) history.back();
     else if (currentPage !== 'content') goToPage('content');
@@ -1043,7 +822,7 @@
   });
   draw();
   if (urlState.has('marks') || urlState.has('theme')) {
-    if (catalog && urlState.has('marks')) catalog.setMarks(lesson, marks);
+    if (urlState.has('marks')) catalog.setMarks(lesson, marks);
     storePrefs();
     const clean = new URL(location.href);
     clean.hash = startTime ? 't=' + startTime : '';
@@ -1068,16 +847,15 @@
   if (['book', 'chat'].includes(history.state?.peakPage))
     goToPage(history.state.peakPage, false, !!history.state.chatHistory);
   void loadSample();
-  if (cinema) cinema.init();
-  if (catalog)
-    window.addEventListener('pageshow', (event) => {
-      if (!event.persisted) return;
-      marks.clear();
-      for (const mark of catalog.getMarks(lesson)) marks.add(mark);
-      draw();
-      if (currentPage === 'book') pages.showBook();
-      if (currentPage === 'chat') pages.showChat();
-    });
+  cinema.init();
+  window.addEventListener('pageshow', (event) => {
+    if (!event.persisted) return;
+    marks.clear();
+    for (const mark of catalog.getMarks(lesson)) marks.add(mark);
+    draw();
+    if (currentPage === 'book') pages.showBook();
+    if (currentPage === 'chat') pages.showChat();
+  });
   $('.film-wrap').addEventListener('pointermove', (e) => {
     if (e.pointerType === 'mouse') showControls();
   });

@@ -21,7 +21,7 @@
 
 ## 安卓视频
 
-优先考虑在 Android WebView 中打开移动版 YouTube。应用内搜索和系统分享进入同一个视频页面，视频下方承载 Peak Distance 的字幕与学习操作。全屏字幕的承载方式仍待真机确认。内嵌登录受限时，用户仍可从官方 App 的首页和订阅选片。[上游移动端实现](REUSE.md)
+建议用 Android WebView 加载随 App 打包的定稿界面，把移动 YouTube 页面放在独立的播放区域。应用内搜索和系统分享进入同一个视频页面，学习界面读取当前播放器的时间并向它发送暂停、跳转等动作。外部网页无权读写学习库或 AI 凭据。搜索结果采用哪种界面、全屏如何放置字幕，见[安卓首版交接](specs/android-v1-handoff.md)。内嵌登录受限时，用户仍可在官方 App 的首页和订阅选片。[上游移动端实现](REUSE.md)
 
 [桌面字幕入口](../entrypoints/youtube-inject.content.ts)匹配 `www.youtube.com`。移动端候选负责取得字幕、报告时间、执行暂停或跳转。Peak Distance 根据源字幕块和学习句决定何时暂停、跳到哪里，由一套规则控制播放器。[字幕边界与导航规则](../docs/specs/youtube-subtitles.md#逐句暂停与导航)
 

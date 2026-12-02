@@ -1,4 +1,4 @@
-/* Original lesson, narration and translations for all three prototypes. */
+/* Original lunar lesson, narration and translations for the mobile demo. */
 window.peakLesson = {
   id: 'reading-the-moon',
   title: 'Reading the Moon',

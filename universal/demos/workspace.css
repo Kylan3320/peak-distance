@@ -263,9 +263,6 @@ time,
 .caption-band .token.marked {
   text-decoration-color: #a8c5c0;
 }
-.reveal {
-  color: white;
-}
 .watch-title {
   display: flex;
   align-items: center;
@@ -284,11 +281,6 @@ time,
 }
 .side-tabs,
 .tabs,
-.focus-actions,
-.practice-tools,
-.other-tools,
-.variants,
-.library-tabs,
 .dialog-heading,
 .text-action,
 .action-button,
@@ -305,20 +297,17 @@ time,
   gap: 16px;
   padding-left: 4px;
 }
-.tabs button,
-.library-tabs button {
+.tabs button {
   height: 46px;
   position: relative;
   font-size: 14px;
   color: var(--muted);
 }
-.tabs button[aria-pressed='true'],
-.library-tabs button.active {
+.tabs button[aria-pressed='true'] {
   color: var(--accent);
   font-weight: 600;
 }
-.tabs button[aria-pressed='true']::after,
-.library-tabs button.active::after {
+.tabs button[aria-pressed='true']::after {
   content: '';
   position: absolute;
   height: 2px;
@@ -329,15 +318,7 @@ time,
   padding: 10px 0;
   border-bottom: 1px solid var(--line);
 }
-.practice-tools,
-.other-tools,
-.variants {
-  gap: 4px;
-  flex-wrap: wrap;
-}
-.setting,
-.other-tools button,
-.variant {
+.setting {
   min-height: 42px;
   display: inline-flex;
   align-items: center;
@@ -347,31 +328,15 @@ time,
   color: var(--muted);
   border-radius: 5px;
 }
-.setting[aria-pressed='true'],
-.variant[aria-current] {
+.setting[aria-pressed='true'] {
   color: var(--accent);
   background: var(--pd-selected);
 }
-.variants {
-  margin-top: 6px;
-  border-top: 1px solid var(--line);
-  padding-top: 6px;
-}
-.variant {
-  text-decoration: none;
-}
 .setting svg,
-.other-tools svg,
-.variant svg,
 .text-action svg,
 .action-button svg {
   width: 17px;
   height: 17px;
-}
-.focus-actions {
-  min-height: 44px;
-  padding: 3px 0;
-  border-bottom: 1px solid var(--line);
 }
 #list {
   max-height: 47dvh;
@@ -507,13 +472,6 @@ time,
   background: var(--pd-surface);
   padding: 18px 20px;
 }
-.line + .word-card,
-.sidebar-card:not(:empty) {
-  border-bottom: 1px solid var(--line);
-}
-.line + .word-card {
-  margin: 0 10px 0 40px;
-}
 .card-head {
   display: flex;
   align-items: center;
@@ -559,20 +517,11 @@ dialog {
   box-shadow: var(--pd-shadow);
   max-width: calc(100vw - 24px);
 }
-#library {
-  padding: 20px;
-}
 .dialog-heading {
   justify-content: space-between;
 }
 .dialog-heading h2 {
   font-size: 21px;
-}
-.library-tabs {
-  display: flex;
-  gap: 22px;
-  border-bottom: 1px solid var(--line);
-  margin: 2px 0 16px;
 }
 .search-field {
   display: flex;
@@ -595,48 +544,6 @@ dialog {
 }
 .search-field:focus-within {
   outline: 2px solid var(--accent);
-}
-#results {
-  max-height: 44vh;
-  overflow: auto;
-}
-.result-card,
-.result-line {
-  display: flex;
-  width: 100%;
-  text-align: left;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--line);
-}
-.result-card img {
-  width: 87px;
-  border-radius: 4px;
-}
-.result-card span,
-.result-line span {
-  flex: 1;
-}
-.result-card small {
-  display: block;
-  color: var(--muted);
-  font-size: 12px;
-}
-.result-line time {
-  color: var(--accent);
-  font-size: 13px;
-}
-#share-form {
-  display: grid;
-  gap: 10px;
-}
-#share-time {
-  width: 80px;
-  padding: 5px 8px;
-  border: 1px solid var(--pd-control-line);
-  background: var(--paper);
-  border-radius: 5px;
 }
 .action-button {
   width: fit-content;
@@ -687,14 +594,6 @@ dialog {
 .saved-open strong {
   font-family: var(--pd-font-reading);
 }
-#focus-card:not(:empty) {
-  margin: 0 14px 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-.line + .word-card {
-  margin-left: 12px;
-}
 .dialog-heading {
   justify-content: space-between;
 }
@@ -726,8 +625,7 @@ dialog {
   transform: translateX(-50%);
   border-radius: 12px 12px 0 0;
 }
-#word-sheet,
-#library {
+#word-sheet {
   width: min(100vw, var(--device-width));
   max-width: none;
 }
@@ -946,16 +844,6 @@ dialog::backdrop {
 .line > .mark-btn:not(.marked) {
   color: var(--muted);
 }
-.focus-actions {
-  flex: none;
-  min-height: 48px;
-  justify-content: center;
-  gap: 18px;
-  border: 0;
-  border-top: 1px solid var(--line);
-  background: var(--pd-surface);
-}
-.replay-action,
 .soft-button {
   display: inline-flex;
   align-items: center;
@@ -969,16 +857,9 @@ dialog::backdrop {
   font-size: 13px;
   font-weight: 600;
 }
-.replay-action svg,
 .soft-button svg {
   width: 16px;
   height: 16px;
-}
-.sidebar-card:not(:empty),
-#focus-card:not(:empty) {
-  max-height: 34dvh;
-  overflow: auto;
-  flex: none;
 }
 .app-nav {
   grid-row: 2;
@@ -1050,13 +931,7 @@ dialog::backdrop {
   font-size: 12px;
   font-weight: 550;
 }
-.practice-tools,
-.other-tools {
-  display: grid;
-  gap: 0;
-}
-.setting,
-.other-tools button {
+.setting {
   width: 100%;
   min-height: 46px;
   gap: 10px;
@@ -1093,70 +968,19 @@ dialog::backdrop {
   left: 17px;
   background: white;
 }
-.variants {
-  padding: 0;
-  border: none;
-  gap: 3px;
-}
-.variant {
-  flex: 1;
-  justify-content: center;
-  padding: 3px;
-}
-.other-tools {
-  margin-top: 16px;
-  border-top: 1px solid var(--line);
-  padding-top: 5px;
-}
-.other-tools button :last-child:not(:first-child) {
-  margin-left: auto;
-}
-#theme-name {
-  color: var(--muted);
-  font-size: 13px;
-}
-.book-controls {
-  padding: 0 20px;
-}
-.book-controls .tabs {
-  margin-top: 7px;
-  border-bottom: 1px solid var(--line);
-}
 .book-results {
   padding: 0 20px 16px;
 }
 .book-entry {
   border-bottom: 1px solid var(--line);
 }
-.entry-summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  text-align: left;
-  width: 100%;
-  padding: 14px 0;
-  gap: 10px;
-}
-.entry-summary b,
-.entry-summary small,
 .history-list small {
   display: block;
 }
-.entry-summary b {
-  font: 600 22px/1.4 var(--pd-font-reading);
-}
-.entry-summary small,
 .book-context small,
 .history-list small {
   font-size: 13px;
   color: var(--muted);
-}
-.entry-summary svg {
-  width: 17px;
-  color: var(--muted);
-}
-.entry-summary[aria-expanded='true'] svg {
-  transform: rotate(180deg);
 }
 .book-context {
   padding: 10px 12px;

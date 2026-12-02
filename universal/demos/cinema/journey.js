@@ -1,4 +1,4 @@
-/* Cinema-only entry points. The video clock and word book remain shared with the other prototypes. */
+/* Video browsing, search, playback navigation and contextual questions. */
 window.createCinemaJourney = function ({
   app,
   lesson,

@@ -22,19 +22,9 @@
 - **DualSub Replay** 把应用内搜索与系统分享接到同一个移动 YouTube 播放器。播放控制器结合视频身份、时间、播放状态和用户跳转处理跟随与重播。保存一条词汇可带原句、视频和片段时间。[固定版本说明](https://github.com/hoangkien1703/dual-sub-replay/blob/e7f250af08d33bdb932cc965b9b3da5ead235fda/README.md) · [播放控制源码](https://github.com/hoangkien1703/dual-sub-replay/blob/e7f250af08d33bdb932cc965b9b3da5ead235fda/app/src/main/java/com/kienhoang/dualsubreplay/ui/StudyPlayback.kt)
 - **asbplayer** 支持流媒体页面与本地视频。字幕集合按播放器时间查找当前及相邻字幕；其采集流程可将字幕、媒体片段和来源送到 Anki。Peak Distance 的演示把相同定位机制接到自己的生词本。[字幕集合源码](https://github.com/asbplayer/asbplayer/blob/d568c0f25a87a0a5a307a438b5693d903a8e9a3a/common/subtitle-collection/subtitle-collection.ts) · [官方采集指南](https://docs.asbplayer.dev/docs/guides/mining-in-depth/)
 
-## 三个可操作的版本
+## 定稿原型
 
-![412 × 915 移动原型的当前内容、生词本、字幕对话和设置](preview.jpg)
-
-观看页上方沿用插件的深色字幕条，下方可阅读和定位当前视频的字幕。底部导航提供视频、生词本和对话入口。字幕伴读和逐句精听保留了便于比较原型的视图切换；画面优先单独提供从选片到续看的使用路径。
-
-| 版本 | 适合的动作 | 打开词卡后 |
-| --- | --- | --- |
-| [字幕伴读](index.html) | 浏览上下句，点时间跳句。 | 从列表点词时释义在该行下展开，从当前字幕点词时词卡在播放器下方。 |
-| [画面优先](cinema.html) | 从片库或带时间的片段链接开始，顺看视频；可在当前字幕、任意字幕行或连续选段上原位提问。 | 词卡可带着词和原句继续当前对话。收起问答后回到提问前的位置与播放状态。 |
-| [逐句精听](practice.html) | 读当前句、先听后看、单句循环、重听和切换上／下句。 | 释义进入当前句的学习区，可就地回放。 |
-
-三个入口共用视频时钟、词卡、收藏格式和[项目主题](../../shared/tokens.css)。从生词本搜索收藏、展开原句，可以返回保存时的播放位置。字幕伴读和逐句精听使用样片内的离线讲解。
+[画面优先](cinema.html)是安卓的界面参照。视频页保留深色双语字幕条，点词就地查义，点字幕或选段可以直接提问。收起问答后回到提问前的位置；以后从生词本打开来源，能回到收藏时的那一句。
 
 画面优先版从视频封面进入播放或续看，搜索支持本地片名、字幕和本演示的片段链接。对话按 ChatGPT 移动端的方式组织：左上角打开可搜索的历史，点输入框下方的模型名称，在同一个菜单选择模型和推理强度，闪电键切换受支持模型的 Fast 速度，加号用于选字幕。在观看页点「问这句」直接带入字幕。[ChatGPT 移动端交互](https://help.openai.com/en/articles/20001723-using-the-new-experience-in-the-chatgpt-mobile-app)
 
