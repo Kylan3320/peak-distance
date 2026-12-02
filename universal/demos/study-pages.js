@@ -10,6 +10,7 @@ window.createStudyPages = function ({
   onJump,
   onFindWords,
   onRemove,
+  conversation,
 }) {
   const book = document.querySelector('#book-page');
   const chat = document.querySelector('#chat-page');
@@ -105,7 +106,7 @@ window.createStudyPages = function ({
           ? indices
               .map(
                 (i) =>
-                  `<div class="book-context"><p lang="en">${esc(cues[i][1])}</p><small>${esc(cues[i][2])}</small><div>${jumpButton(i)}<button class="icon-btn mark-btn marked" title="取消这条收藏" aria-label="取消这条收藏" data-remove-mark="${esc(word)}" data-cue="${i}">${icon('save')}</button></div></div>`,
+                  `<div class="book-context"><p lang="en">${esc(cues[i][1])}</p><small>${esc(cues[i][2])}</small><div>${jumpButton(i)}${conversation ? '<button class="icon-btn" data-ask-row="' + i + '" data-ref-word="' + esc(word) + '" title="带原句提问" aria-label="带原句提问">' + icon('chat') + '</button>' : ''}<button class="icon-btn mark-btn marked" title="取消这条收藏" aria-label="取消这条收藏" data-remove-mark="${esc(word)}" data-cue="${i}">${icon('save')}</button></div></div>`,
               )
               .join('')
           : '';
@@ -134,6 +135,20 @@ window.createStudyPages = function ({
     else if (d.removeMark !== undefined) onRemove(Number(d.cue), d.removeMark);
     else if (d.study === 'find-marks') onFindWords(bookTab);
   });
+
+  if (conversation)
+    return {
+      showBook,
+      openBookEntry(word) {
+        bookTab = 'words';
+        query = '';
+        openEntry = word;
+        showBook();
+        book.querySelector('[aria-expanded=true]')?.scrollIntoView({ block: 'nearest' });
+      },
+      showChat: conversation.showChat,
+      startChat: (context) => conversation.startChat(context),
+    };
 
   function titleFor(s) {
     return s.messages[0]?.q || s.draft.trim() || (s.context?.word ? s.context.word : '新对话');

@@ -3,6 +3,7 @@
   const lesson = window.peakLesson;
   const cues = lesson.cues;
   const layout = document.body.dataset.layout;
+  const cinemaEntry = layout === 'cinema' && typeof window.createCinemaJourney === 'function';
   const layouts = {
     reader: ['字幕伴读', 'index.html', 'list'],
     cinema: ['画面优先', 'cinema.html', 'screen'],
@@ -166,7 +167,7 @@
   <dialog id="settings" aria-labelledby="settings-title"><div class="sheet-grip"></div>
     <div class="dialog-heading"><h2 id="settings-title">设置</h2>${btn('settings-close', 'close', '关闭设置')}</div>
     <div class="settings-body"><h3>字幕与播放</h3><div class="practice-tools"></div>
-      <h3>观看方式</h3><nav class="variants" aria-label="学习视图">${nav}</nav>
+      ${cinemaEntry ? '' : `<h3>观看方式</h3><nav class="variants" aria-label="学习视图">${nav}</nav>`}
       <div class="other-tools"><button data-act="theme">${icon('theme')}外观<span id="theme-name"></span></button><button data-act="library">${icon('search')}选片${icon('arrow')}</button></div>
     </div></dialog>
   <dialog id="word-sheet" aria-label="词义"><div class="sheet-grip"></div><div id="sheet-card"></div></dialog>
@@ -179,7 +180,28 @@
     lib = $('#library'),
     sheet = $('#word-sheet');
   let currentPage = 'content';
+  const cinema =
+    cinemaEntry &&
+    window.createCinemaJourney({
+      app,
+      lesson,
+      icon,
+      btn,
+      esc,
+      clock,
+      video,
+      getCue: () => index,
+      getPage: () => currentPage,
+      wasReading: () => !video.paused || resumeOnClose,
+      closeWord,
+      play,
+      openSample,
+      goToPage,
+      drawList,
+      notify,
+    });
   const pages = window.createStudyPages({
+    conversation: cinema?.conversation,
     lesson,
     marks,
     icon,
@@ -188,10 +210,12 @@
     clock,
     notify,
     onJump(i) {
+      if (cinema) cinema.showPlayer();
       goToPage('content');
       jump(i);
     },
     onFindWords(type) {
+      if (cinema) cinema.showPlayer();
       goToPage('content');
       tab = type === 'sentences' ? '字幕' : '词语';
       draw();
@@ -222,10 +246,20 @@
     }
     if (name === 'book') pages.showBook();
     if (name === 'chat') pages.showChat(index, historyView);
-    const heading = $('#' + name + '-page h1');
+    const heading =
+      name === 'content' && cinema && !$('#content-page').hasAttribute('data-library')
+        ? $('.watch-title h1')
+        : $('#' + name + '-page h1');
     heading.tabIndex = -1;
     heading.focus({ preventScroll: true });
-    if (record) history.pushState({ peakPage: name }, '');
+    if (record)
+      history.pushState(
+        {
+          peakPage: name,
+          ...(cinema ? { cinemaWatch: !$('#content-page').hasAttribute('data-library') } : {}),
+        },
+        '',
+      );
   }
   window.addEventListener('popstate', (event) => {
     if ($('#settings').open) setSettings(false, false);
@@ -308,8 +342,9 @@
     const { i, word } = opened,
       [pos, meaning, ipa] = lesson.words[word];
     return `<article class="word-card"><div class="card-head"><strong lang="en">${esc(word)}</strong>
-      ${saveButton(i, word)}${btn('ask-cue', 'chat', '就这个词新建对话')}${btn('word-close', 'close', '关闭词卡')}</div>
+      ${cinema && marks.has(keyOf(i, word)) ? btn('saved-word', 'save', '查看已收藏的词条', 'mark-btn marked') : saveButton(i, word)}${cinema ? '' : btn('ask-cue', 'chat', '就这个词新建对话')}${btn('word-close', 'close', '关闭词卡')}</div>
       <p class="word-meaning"><small>${esc(pos)}</small> ${esc(meaning)}</p>
+      ${cinema ? '<button class="ask-word" data-act="ask-cue">' + icon('chat') + '结合原句问这个词</button>' : ''}
       <details class="word-example"><summary>原句与详情</summary>
         ${ipa ? '<p class="ipa">' + esc(ipa) + '</p>' : ''}
         <p lang="en">${esc(cues[i][1])}</p><small>${esc(cues[i][2])}</small>
@@ -378,32 +413,35 @@
     $('.locate').hidden = tab !== '字幕';
     $('.locate').setAttribute('aria-pressed', String(following));
     $('.sidebar-card').innerHTML = '';
+    cinema?.updateTab?.(tab);
     if (tab === '字幕') {
-      list.innerHTML = cues
-        .map(
-          ([time, en, zh], i) =>
-            '<article class="line ' +
-            (i === index ? 'current' : '') +
-            '" data-row="' +
-            i +
-            '" ' +
-            (i === index ? 'aria-current="true"' : '') +
-            '><button class="stamp" data-jump="' +
-            i +
-            '" title="从这句播放" aria-label="从 ' +
-            clock(time) +
-            ' 播放">' +
-            clock(time) +
-            '</button><div class="line-text"><p lang="en">' +
-            words(en, i) +
-            '</p>' +
-            (showTranslation ? '<p class="translation">' + esc(zh) + '</p>' : '') +
-            '</div>' +
-            saveButton(i) +
-            '</article>' +
-            (opened?.placement === 'list' && opened.i === i ? wordCard() : ''),
-        )
-        .join('');
+      list.innerHTML =
+        cinema?.pickedRows?.() ??
+        cues
+          .map(
+            ([time, en, zh], i) =>
+              '<article class="line ' +
+              (i === index ? 'current' : '') +
+              '" data-row="' +
+              i +
+              '" ' +
+              (i === index ? 'aria-current="true"' : '') +
+              '><button class="stamp" data-jump="' +
+              i +
+              '" title="从这句播放" aria-label="从 ' +
+              clock(time) +
+              ' 播放">' +
+              clock(time) +
+              '</button><div class="line-text"><p lang="en">' +
+              words(en, i) +
+              '</p>' +
+              (showTranslation ? '<p class="translation">' + esc(zh) + '</p>' : '') +
+              '</div>' +
+              (cinema ? cinema.rowActions(i, saveButton(i)) : saveButton(i)) +
+              '</article>' +
+              (opened?.placement === 'list' && opened.i === i ? wordCard() : ''),
+          )
+          .join('');
     } else if (tab === '词语') {
       const items = cues.flatMap(([, en], i) =>
         unique(en.toLowerCase().match(/[a-z]+(?:’[a-z]+)?/g) || [])
@@ -667,7 +705,7 @@
     libraryResume = false;
     if (restore && back) play();
   }
-  function openSample(t) {
+  function openSample(t, autoplay = true) {
     closeLib(false);
     goToPage('content');
     following = true;
@@ -675,7 +713,8 @@
     seek(t);
     draw();
     follow();
-    play();
+    if (autoplay) play();
+    else video.pause();
   }
   function changeTheme() {
     document.documentElement.dataset.pdTheme =
@@ -690,6 +729,7 @@
   function setSettings(open, resume = true) {
     const dialog = $('#settings');
     if (open && !dialog.open) {
+      cinema?.refreshProvider?.();
       settingsResume = currentPage === 'content' && (!video.paused || resumeOnClose);
       closeWord(false, false);
       video.pause();
@@ -764,6 +804,10 @@
     'settings-close': () => setSettings(false),
     'ask-cue': () => {
       const context = opened ? { cue: opened.i, word: opened.word } : { cue: index };
+      if (cinema) {
+        cinema.askAt(context.cue, context.word);
+        return;
+      }
       goToPage('chat');
       pages.startChat(context);
     },
@@ -779,6 +823,12 @@
       else actions.play();
     },
     'word-close': () => closeWord(),
+    'saved-word': () => {
+      if (!cinema || !opened) return;
+      const word = opened.word;
+      goToPage('book');
+      pages.openBookEntry(word);
+    },
     theme: changeTheme,
     library: () => {
       libraryResume = !video.paused || resumeOnClose || settingsResume;
@@ -873,7 +923,7 @@
         close();
     });
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || sheet.open || lib.open || $('#settings').open) return;
+    if (e.key !== 'Escape' || sheet.open || lib.open || $('#settings').open || cinema?.modalOpen) return;
     if (opened) closeWord();
     else if (currentPage === 'chat' && history.state?.chatHistory) history.back();
     else if (currentPage !== 'content') goToPage('content');
@@ -940,6 +990,7 @@
   if (['book', 'chat'].includes(history.state?.peakPage))
     goToPage(history.state.peakPage, false, !!history.state.chatHistory);
   void loadSample();
+  if (cinema) cinema.init();
   $('.film-wrap').addEventListener('pointermove', (e) => {
     if (e.pointerType === 'mouse') showControls();
   });

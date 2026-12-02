@@ -1,0 +1,500 @@
+/* Cinema-only entry points. The video clock and word book remain shared with the other prototypes. */
+window.createCinemaJourney = function ({
+  app,
+  lesson,
+  icon,
+  btn,
+  esc,
+  clock,
+  video,
+  getCue,
+  getPage,
+  wasReading,
+  closeWord,
+  play,
+  openSample,
+  goToPage,
+  drawList,
+  notify,
+}) {
+  const cues = lesson.cues,
+    content = app.querySelector('#content-page'),
+    list = app.querySelector('#list');
+  // The system Back action dismisses the top sheet before it leaves the video.
+  const layers = [];
+  function enterLayer(name, onClose) {
+    history.pushState({ ...history.state, cinemaLayer: name }, '');
+    layers.push({ name, onClose, closing: false });
+  }
+  function leaveLayer(name) {
+    const top = layers.at(-1);
+    if (!top || top.name !== name || top.closing) return;
+    top.closing = true;
+    history.back();
+  }
+  window.addEventListener(
+    'popstate',
+    (event) => {
+      const top = layers.at(-1);
+      if (!top || event.state?.cinemaLayer === top.name) return;
+      event.stopImmediatePropagation();
+      layers.pop();
+      top.onClose();
+    },
+    true,
+  );
+  const service = createCinemaServices({ app, icon, esc, enterLayer, leaveLayer });
+  const progressKey = 'peak-distance:cinema-progress:' + lesson.id;
+  let position = 0,
+    resumeQuestion = false,
+    pick = null,
+    nativeRef = null,
+    nativeWasPlaying = false;
+  try {
+    position = Number(localStorage.getItem(progressKey)) || 0;
+  } catch {}
+  const home = document.createElement('section');
+  home.id = 'cinema-home';
+  home.setAttribute('aria-label', '选片');
+  content.prepend(home);
+  const bar = document.createElement('div');
+  bar.id = 'cinema-range';
+  bar.hidden = true;
+  list.before(bar);
+  const conversation = createCinemaConversation({
+    app,
+    lesson,
+    icon,
+    btn,
+    esc,
+    clock,
+    service,
+    getCue,
+    getPage,
+    notify,
+    enterLayer,
+    leaveLayer,
+    onReturn(restore) {
+      if (restore && resumeQuestion && getPage() === 'content' && !content.hasAttribute('data-library'))
+        play();
+      resumeQuestion = false;
+    },
+    onOrigin(i) {
+      openVideo(cues[i][0]);
+    },
+  });
+  const B = (action, glyph, label) =>
+    `<button type="button" class="icon-btn" data-film="${action}" aria-label="${label}" title="${label}">${icon(glyph)}</button>`;
+  function bounds(from, to, word) {
+    return {
+      from,
+      to,
+      word,
+      text: cues
+        .slice(from, to + 1)
+        .map((c) => c[1])
+        .join('\n'),
+    };
+  }
+  function remember() {
+    if (content.hasAttribute('data-library') || video.readyState < 1) return;
+    position = video.ended || video.currentTime >= lesson.duration - 0.25 ? 0 : video.currentTime;
+    try {
+      localStorage.setItem(progressKey, String(position));
+    } catch {}
+  }
+  function openVideo(t, autoplay = true, record = true) {
+    posToStart = null;
+    if (record && content.hasAttribute('data-library') && getPage() === 'content')
+      history.pushState({ peakPage: 'content', cinemaWatch: true }, '');
+    delete content.dataset.library;
+    home.hidden = true;
+    goToPage('content');
+    if (video.readyState >= 1) openSample(t, autoplay);
+    else posToStart = { t, autoplay };
+  }
+  let posToStart = null;
+  video.addEventListener('loadedmetadata', () => {
+    if (posToStart !== null) {
+      const { t, autoplay } = posToStart;
+      posToStart = null;
+      openSample(t, autoplay);
+    }
+  });
+  video.addEventListener('pause', remember);
+  video.addEventListener('ended', remember);
+  window.addEventListener('pagehide', remember);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) remember();
+  });
+  function openHome(navigate = true) {
+    stopSelecting(false);
+    closeWord(false, false);
+    remember();
+    video.pause();
+    content.dataset.library = '';
+    home.hidden = false;
+    if (navigate) {
+      goToPage('content');
+      const url = new URL(location.href);
+      url.hash = '';
+      history.pushState({ peakPage: 'content', cinemaWatch: false }, '', url.href);
+    }
+    home.innerHTML = `<header class="screen-head"><h1>看视频</h1>${btn('settings', 'settings', '设置')}</header>
+      <label class="search-field film-search">${icon('search')}<input type="search" id="film-search" placeholder="搜索片名、字幕或粘贴片段链接" aria-label="搜索视频"></label><div id="film-results"></div>`;
+    results('');
+  }
+  function sharedTime(text) {
+    try {
+      const u = new URL(text),
+        h = new URLSearchParams(u.hash.slice(1));
+      if (
+        u.origin !== location.origin ||
+        u.pathname !== location.pathname ||
+        h.get('video') !== lesson.id
+      )
+        return null;
+      const t = Number(h.get('t') || 0);
+      return Number.isFinite(t) ? Math.max(0, Math.min(t, lesson.duration - 0.1)) : null;
+    } catch {
+      return null;
+    }
+  }
+  function results(input) {
+    const out = home.querySelector('#film-results'),
+      q = input.trim().toLowerCase();
+    const time = sharedTime(input.trim());
+    const matches = q
+      ? cues.map((_, i) => i).filter((i) => (cues[i][1] + cues[i][2]).toLowerCase().includes(q))
+      : [0, 2, 4];
+    const titleMatch =
+      !q || time !== null || (lesson.title + lesson.chinese + ' 月球').toLowerCase().includes(q);
+    const start = time ?? position;
+    out.innerHTML =
+      (titleMatch
+        ? `<button class="film-choice" data-open-film="${start}"><img src="media/moon-cover.jpg" alt=""><span class="film-choice-info"><strong>${esc(lesson.chinese)}</strong><small lang="en">${esc(lesson.title)}</small><span>${icon('play')}${time !== null ? '从 ' + clock(time) + ' 打开' : position > 1 ? '从 ' + clock(position) + ' 继续' : '开始观看'}</span></span></button>`
+        : '') +
+      (matches.length
+        ? `<h2>${q ? '匹配的字幕' : '从片段开始'}</h2>` +
+          matches
+            .map(
+              (i) =>
+                `<button class="chapter" data-open-film="${cues[i][0]}"><time>${clock(cues[i][0])}</time><span lang="en">${esc(cues[i][1])}</span>${icon('play')}</button>`,
+            )
+            .join('')
+        : '') +
+      (!titleMatch && !matches.length ? '<p class="empty">片库中没有找到匹配的视频或字幕。</p>' : '');
+  }
+  function ask(reference) {
+    const r = reference,
+      restore = pick ? pick.resume : nativeRef ? nativeWasPlaying : wasReading();
+    stopSelecting(false);
+    clearNative(false);
+    closeWord(false, false);
+    video.pause();
+    resumeQuestion = getPage() === 'content' && restore;
+    conversation.openAt(r);
+  }
+  function askAt(i, word) {
+    ask(bounds(i, i, word));
+  }
+  function renderBar() {
+    bar.hidden = !pick && !nativeRef;
+    if (pick) {
+      const count = pick.first === null ? 0 : Math.abs((pick.last ?? pick.first) - pick.first) + 1;
+      bar.innerHTML =
+        B('cancel', 'close', '取消选段') +
+        '<span>' +
+        (pick.first === null
+          ? '点选起始句'
+          : pick.last === null
+            ? '可再点一句作为结尾'
+            : '已选 ' + count + ' 句') +
+        '</span><button class="film-primary" data-film="use-range" ' +
+        (count ? '' : 'disabled') +
+        '>' +
+        icon('chat') +
+        '提问' +
+        (count ? ' · ' + count + ' 句' : '') +
+        '</button>';
+    } else if (nativeRef) {
+      bar.innerHTML =
+        B('native-cancel', 'close', '取消选区') +
+        '<span lang="en">' +
+        esc(nativeRef.focus || nativeRef.text) +
+        '</span><button class="film-primary" data-film="native-ask">' +
+        icon('chat') +
+        '问选区</button>';
+    }
+  }
+  function startSelecting() {
+    clearNative(true);
+    const resume = wasReading();
+    closeWord(false, false);
+    video.pause();
+    pick = { first: null, last: null, resume };
+    drawList();
+    renderBar();
+  }
+  function stopSelecting(restore) {
+    if (!pick) return;
+    const resume = pick.resume;
+    pick = null;
+    drawList();
+    renderBar();
+    if (restore && resume) play();
+  }
+  function pickedRows() {
+    if (!pick) return null;
+    const low = Math.min(pick.first, pick.last ?? pick.first),
+      high = Math.max(pick.first, pick.last ?? pick.first);
+    return cues
+      .map(
+        ([t, en], i) =>
+          `<button class="pick-line" data-pick-cue="${i}" aria-pressed="${pick.first !== null && i >= low && i <= high}"><time>${clock(t)}</time><span lang="en">${esc(en)}</span><i>${icon('done')}</i></button>`,
+      )
+      .join('');
+  }
+  function clearNative(restore) {
+    if (!nativeRef) return;
+    const resume = nativeWasPlaying;
+    nativeRef = null;
+    nativeWasPlaying = false;
+    window.getSelection()?.removeAllRanges();
+    renderBar();
+    if (restore && resume) play();
+  }
+  function captureSelection() {
+    if (
+      pick ||
+      conversation.open ||
+      app.querySelector('dialog[open]') ||
+      getPage() !== 'content' ||
+      !home.hidden
+    )
+      return;
+    const sel = window.getSelection();
+    if (!sel?.rangeCount || sel.isCollapsed) {
+      if (nativeRef) clearNative(true);
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    const zone = content.querySelector('.caption-band').contains(range.commonAncestorContainer)
+      ? content.querySelector('.caption-band')
+      : list.contains(range.commonAncestorContainer)
+        ? list
+        : null;
+    if (!zone) return;
+    const pieces = [];
+    for (const p of zone.querySelectorAll('.original,.line-text p[lang="en"]')) {
+      if (!range.intersectsNode(p)) continue;
+      const clipped = range.cloneRange(),
+        whole = new Range();
+      whole.selectNodeContents(p);
+      if (clipped.compareBoundaryPoints(Range.START_TO_START, whole) < 0)
+        clipped.setStart(whole.startContainer, whole.startOffset);
+      if (clipped.compareBoundaryPoints(Range.END_TO_END, whole) > 0)
+        clipped.setEnd(whole.endContainer, whole.endOffset);
+      const text = clipped.toString().trim();
+      if (text) pieces.push({ text, i: Number(p.closest('[data-row]')?.dataset.row ?? getCue()) });
+    }
+    if (!pieces.length) return;
+    if (!nativeRef) {
+      nativeWasPlaying = !video.paused;
+      video.pause();
+    }
+    const from = pieces[0].i,
+      to = pieces.at(-1).i,
+      text = pieces.map((p) => p.text).join('\n');
+    const partial = from === to && text !== cues[from][1];
+    nativeRef = { from, to, text: partial ? cues[from][1] : text, focus: partial ? text : undefined };
+    renderBar();
+  }
+  document.addEventListener('selectionchange', captureSelection);
+  bar.addEventListener('pointerdown', (e) => {
+    if (nativeRef && e.target.closest('button')) e.preventDefault();
+  });
+  const rangeToggle = `<button class="select-range" data-film="range" title="选择一段字幕提问">${icon('list')}选段</button>`;
+  function rowActions(i, bookmark) {
+    return `<div class="line-actions"><button class="icon-btn" data-ask-row="${i}" title="问这句" aria-label="问 ${clock(cues[i][0])} 的字幕">${icon('chat')}</button>${bookmark}</div>`;
+  }
+  function controls() {
+    const heading = content.querySelector('.watch-title');
+    heading.innerHTML =
+      B('home', 'back', '返回选片') +
+      '<h1>' +
+      esc(lesson.chinese) +
+      '</h1>' +
+      btn('replay', 'replay', '重听当前句') +
+      '<button class="ask-current" data-film="ask">' +
+      icon('chat') +
+      '问这句</button>' +
+      btn('settings', 'settings', '设置');
+    app.querySelector('[data-page=content] span').textContent = '看视频';
+    content
+      .querySelector('.player-row [data-act=fullscreen]')
+      .insertAdjacentHTML(
+        'beforebegin',
+        '<button class="icon-btn fullscreen-ask" data-film="ask" aria-label="问这句" title="问这句">' +
+          icon('chat') +
+          '</button>',
+      );
+    content.querySelector('.side-tabs .locate').insertAdjacentHTML('beforebegin', rangeToggle);
+    const settings = app.querySelector('.settings-body');
+    const other = settings.querySelector('.other-tools');
+    other.querySelector('[data-act=library]').remove();
+    other.insertAdjacentHTML(
+      'afterbegin',
+      '<button data-film="service">' +
+        icon('chat') +
+        'AI 服务<span class="service-state"></span>' +
+        icon('arrow') +
+        '</button>',
+    );
+    other.insertAdjacentHTML(
+      'beforeend',
+      '<button data-film="share">' + icon('arrow') + '复制当前片段链接</button>',
+    );
+    refreshProvider();
+  }
+  function refreshProvider() {
+    const n = app.querySelector('.service-state');
+    if (n) n.textContent = service.ready() ? service.label() : '配置 API Key';
+    const share = app.querySelector('[data-film=share]');
+    if (share) share.hidden = content.hasAttribute('data-library') || getPage() !== 'content';
+  }
+  app.addEventListener('input', (e) => {
+    if (e.target.id === 'film-search') results(e.target.value);
+  });
+  app.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    const d = b.dataset;
+    if (d.openFilm !== undefined) {
+      openVideo(Number(d.openFilm));
+      return;
+    }
+    if (d.askRow !== undefined) {
+      askAt(Number(d.askRow), d.refWord || undefined);
+      return;
+    }
+    if (d.pickCue !== undefined) {
+      const i = Number(d.pickCue);
+      if (pick.first === null) pick.first = i;
+      else pick.last = i;
+      drawList();
+      renderBar();
+      return;
+    }
+    if (d.page || d.tab || d.act === 'settings') {
+      stopSelecting(false);
+      clearNative(false);
+    }
+    switch (d.film) {
+      case 'home':
+        openHome();
+        break;
+      case 'ask':
+        askAt(getCue());
+        break;
+      case 'range':
+        if (pick) stopSelecting(true);
+        else startSelecting();
+        break;
+      case 'cancel':
+        stopSelecting(true);
+        break;
+      case 'use-range':
+        if (pick && pick.first !== null) {
+          const end = pick.last ?? pick.first;
+          ask(bounds(Math.min(pick.first, end), Math.max(pick.first, end)));
+        }
+        break;
+      case 'native-cancel':
+        clearNative(true);
+        break;
+      case 'native-ask':
+        if (nativeRef) ask(nativeRef);
+        break;
+      case 'service':
+        service.show(refreshProvider);
+        break;
+      case 'share': {
+        const u = new URL(location.href);
+        u.hash = new URLSearchParams({ video: lesson.id, t: video.currentTime.toFixed(2) });
+        navigator.clipboard?.writeText(u.href).then(
+          () => notify('已复制片段链接'),
+          () => window.prompt('复制片段链接', u.href),
+        );
+        if (!navigator.clipboard) window.prompt('复制片段链接', u.href);
+        break;
+      }
+    }
+  });
+  app.addEventListener(
+    'click',
+    (e) => {
+      if (nativeRef && e.target.closest('[data-word]')) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    },
+    true,
+  );
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'Escape' && (pick || nativeRef)) {
+        stopSelecting(true);
+        clearNative(true);
+        e.preventDefault();
+      }
+    },
+    true,
+  );
+  function init() {
+    controls();
+    const h = new URLSearchParams(location.hash.slice(1));
+    if (h.get('video') === lesson.id || h.has('t')) {
+      home.hidden = true;
+    } else if (history.state?.cinemaWatch) {
+      home.hidden = true;
+      if (getPage() === 'content') openVideo(position, false, false);
+    } else openHome(false);
+    history.replaceState({ ...history.state, cinemaWatch: home.hidden }, '');
+  }
+  window.addEventListener('hashchange', () => {
+    const t = sharedTime(location.href);
+    if (t !== null) openVideo(t, false, false);
+  });
+  window.addEventListener('popstate', (e) => {
+    if (e.state?.peakPage && e.state.peakPage !== 'content') return;
+    if (e.state?.cinemaWatch ?? (sharedTime(location.href) !== null)) {
+      home.hidden = true;
+      delete content.dataset.library;
+    } else if (home.hidden) openHome(false);
+  });
+  return {
+    conversation,
+    init,
+    askAt,
+    pickedRows,
+    rowActions,
+    refreshProvider,
+    openHome,
+    showPlayer() {
+      home.hidden = true;
+      delete content.dataset.library;
+    },
+    get modalOpen() {
+      return conversation.open || !!app.querySelector('#cinema-service[open]');
+    },
+    updateTab(tab) {
+      const b = content.querySelector('.select-range');
+      if (b) b.hidden = tab !== '字幕';
+    },
+    get picking() {
+      return !!pick;
+    },
+  };
+};
