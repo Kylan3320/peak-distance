@@ -269,13 +269,17 @@
   function goToPage(name, record = true, historyView = false) {
     if (currentPage === name) {
       if (name === 'chat' && !record) pages.showChat(index, historyView);
+      if (name === 'book' && cinema && !record) pages.restoreBook(history.state?.bookView);
       return;
     }
     if (currentPage === 'content') {
       closeWord(false, false);
       video.pause();
     }
-    if (currentPage === 'book') pages.stopAudio?.();
+    if (currentPage === 'book') {
+      if (record) pages.rememberBook?.();
+      pages.stopAudio?.();
+    }
     const notice = $('#notice');
     clearTimeout(notice.timer);
     notice.classList.remove('shown');
@@ -286,7 +290,10 @@
       if (place === name) button.setAttribute('aria-current', 'page');
       else button.removeAttribute('aria-current');
     }
-    if (name === 'book') pages.showBook();
+    if (name === 'book') {
+      if (cinema) pages.restoreBook(record ? undefined : history.state?.bookView);
+      else pages.showBook();
+    }
     if (name === 'chat') pages.showChat(index, historyView);
     const heading =
       name === 'content' && cinema && !$('#content-page').hasAttribute('data-library')

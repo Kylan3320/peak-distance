@@ -20,6 +20,8 @@ window.createStudyPages = function ({
   let bookTab = 'words',
     query = '',
     openEntry = '';
+  let searchingBook = false,
+    browseView;
   let currentCue = 0,
     historyVisible = false;
   const chatKey = 'peak-distance:moon-conversations:v1';
@@ -69,11 +71,71 @@ window.createStudyPages = function ({
     return `<button class="return-cue" data-origin="${i}" data-film-id="${film.id}">${icon('replay')}<span>${esc(film.chinese)}</span><time>${clock(film.cues[i][0])}</time></button>`;
   }
   function showBook() {
-    book.innerHTML = `<header class="screen-head"><h1>生词本</h1>${btn('settings', 'settings', '设置')}</header>
-      <div class="book-controls"><label class="search-field">${icon('search')}<input type="search" id="book-search" aria-label="搜索收藏" placeholder="${bookTab === 'points' ? '搜索知识点' : '搜索词条或原句'}" value="${esc(query)}"></label>
-      <div class="tabs" aria-label="收藏类型"><button data-book-tab="words" aria-pressed="${bookTab === 'words'}">${rows ? '词语' : '生词'}</button><button data-book-tab="sentences" aria-pressed="${bookTab === 'sentences'}">${rows ? '句子' : '整句'}</button>${rows ? '<button data-book-tab="points" aria-pressed="' + (bookTab === 'points') + '">知识点</button>' : ''}</div></div>
-      <div class="book-results screen-scroll"></div>`;
+    if (rows) {
+      if (!book.firstElementChild) {
+        book.innerHTML = `<header class="notebook-head"><h1 class="visually-hidden">生词本</h1>
+          <div class="notebook-bar"><div class="tabs" role="group" aria-label="收藏类型">
+            <button data-book-tab="words">词语</button><button data-book-tab="sentences">句子</button><button data-book-tab="points">知识点</button>
+          </div><button type="button" class="icon-btn" data-study="book-search" aria-controls="book-query">${icon('search')}</button>${btn('settings', 'settings', '设置')}</div>
+          <div id="book-query" hidden><input id="book-search" type="search" aria-label="搜索收藏" autocomplete="off"></div></header>
+          <div class="book-results screen-scroll"></div>`;
+      }
+      for (const tab of book.querySelectorAll('[data-book-tab]'))
+        tab.setAttribute('aria-pressed', String(tab.dataset.bookTab === bookTab));
+      const toggle = book.querySelector('[data-study=book-search]');
+      toggle.setAttribute('aria-expanded', String(searchingBook));
+      toggle.title = searchingBook ? '收起搜索' : '搜索收藏';
+      toggle.setAttribute('aria-label', toggle.title);
+      book.querySelector('#book-query').hidden = !searchingBook;
+      const input = book.querySelector('#book-search');
+      input.placeholder = { words: '搜索词语或原句', sentences: '搜索句子或译文', points: '搜索知识点' }[
+        bookTab
+      ];
+      input.value = query;
+    } else {
+      book.innerHTML = `<header class="screen-head"><h1>生词本</h1>${btn('settings', 'settings', '设置')}</header>
+        <div class="book-controls"><label class="search-field">${icon('search')}<input type="search" id="book-search" aria-label="搜索收藏" placeholder="搜索词条或原句" value="${esc(query)}"></label>
+        <div class="tabs" aria-label="收藏类型"><button data-book-tab="words" aria-pressed="${bookTab === 'words'}">生词</button><button data-book-tab="sentences" aria-pressed="${bookTab === 'sentences'}">整句</button></div></div>
+        <div class="book-results screen-scroll"></div>`;
+    }
     drawBookEntries();
+  }
+  function rememberBook() {
+    const view = {
+      tab: bookTab,
+      entry: openEntry,
+      openPoints: [...book.querySelectorAll('[data-point-id][open]')].map(el => el.dataset.pointId),
+      query,
+      search: searchingBook,
+      top: book.querySelector('.book-results').scrollTop,
+    };
+    if (!searchingBook) browseView = view;
+    history.replaceState({ ...history.state, bookView: view }, '');
+  }
+  function restoreBook(view = browseView) {
+    const closingSearch = searchingBook && !view?.search;
+    bookTab = view?.tab || 'words';
+    openEntry = view?.entry || '';
+    query = view?.query || '';
+    searchingBook = !!view?.search;
+    showBook();
+    if (view?.openPoints?.length) {
+      for (const point of book.querySelectorAll('[data-point-id]'))
+        point.open = view.openPoints.includes(point.dataset.pointId);
+    }
+    book.querySelector('.book-results').scrollTop = view?.top || 0;
+    if (closingSearch) book.querySelector('[data-study=book-search]').focus({ preventScroll: true });
+  }
+  function toggleBookSearch() {
+    rememberBook();
+    if (searchingBook) {
+      history.back();
+      return;
+    }
+    const view = { ...browseView, search: true, top: 0 };
+    history.pushState({ ...history.state, bookView: view }, '');
+    restoreBook(view);
+    book.querySelector('#book-search').focus({ preventScroll: true });
   }
   function drawBookEntries() {
     rows?.stop();
@@ -134,16 +196,27 @@ window.createStudyPages = function ({
     if (e.target.id === 'book-search') {
       query = e.target.value;
       drawBookEntries();
+      if (rows) {
+        book.querySelector('.book-results').scrollTop = 0;
+        rememberBook();
+      }
     }
   });
   book.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
     const d = b.dataset;
-    if (d.bookTab) {
+    if (d.study === 'book-search') {
+      toggleBookSearch();
+    } else if (d.bookTab) {
+      if (rows && d.bookTab === bookTab) return;
       bookTab = d.bookTab;
       openEntry = '';
       showBook();
+      if (rows) {
+        book.querySelector('.book-results').scrollTop = 0;
+        rememberBook();
+      }
     } else if (d.entry || d.expandEntry) {
       const key = d.entry || d.expandEntry;
       openEntry = openEntry === key ? '' : key;
@@ -156,17 +229,28 @@ window.createStudyPages = function ({
     else if (d.removeMark !== undefined) onRemove(Number(d.cue), d.removeMark, d.filmId);
     else if (d.study === 'find-marks') onFindWords(bookTab);
   });
+  book.addEventListener('keydown', (e) => {
+    if (searchingBook && e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleBookSearch();
+    }
+  });
 
   if (conversation)
     return {
       showBook,
+      rememberBook,
+      restoreBook,
       stopAudio: rows.stop,
       openBookEntry(word) {
         bookTab = 'words';
         query = '';
+        searchingBook = false;
         openEntry = word;
         showBook();
-        book.querySelector('[aria-expanded=true]')?.scrollIntoView({ block: 'nearest' });
+        book.querySelector('[data-entry][aria-expanded=true]')?.scrollIntoView({ block: 'nearest' });
+        rememberBook();
       },
       showChat: conversation.showChat,
       startChat: (context) => conversation.startChat(context),

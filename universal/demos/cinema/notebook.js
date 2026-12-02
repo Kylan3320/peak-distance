@@ -116,7 +116,7 @@ window.createCinemaBookRows = function ({ book, catalog, icon, esc, clock, notif
       filtered
         .map((p) => {
           const film = catalog.find(p.filmId);
-          return `<details class="book-entry notebook-point"><summary><span>${esc(p.title)}</span>${icon('chevron')}<small>${esc(film.chinese)}</small></summary>
+          return `<details class="book-entry notebook-point" data-point-id="${esc(p.id)}"><summary><span>${esc(p.title)}</span>${icon('chevron')}<small>${esc(film.chinese)}</small></summary>
         <p>${esc(p.text)}</p><div class="book-meta">${source(film, p.i)}${control(`data-remove-point="${esc(p.id)}"`, '取消收藏知识点', 'save', 'is-saved')}</div></details>`;
         })
         .join('') ||
