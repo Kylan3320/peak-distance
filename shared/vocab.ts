@@ -32,6 +32,14 @@ export function generalMeaning(result?: LearningResult): string | null {
     : result.text;
 }
 
+const shortParts: Record<string, string> = {
+  noun:'n.', verb:'v.', adjective:'adj.', adverb:'adv.', preposition:'prep.',
+  pronoun:'pron.', conjunction:'conj.', interjection:'interj.', determiner:'det.', phrase:'phr.',
+};
+export function shortPartOfSpeech(part = ''): string {
+  return shortParts[part.toLowerCase()] ?? part;
+}
+
 export interface ContextExplanation {
   kind: 'ai-context'; source: 'deepseek' | 'ai'; provider?: import('./aiConfig').AiProvider; model?: string; text: string; sentence: string; neighbors?: string;
 }

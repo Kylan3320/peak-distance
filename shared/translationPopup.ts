@@ -7,11 +7,12 @@ import { brandTokens, brandControls } from './brand';
 import { selectionError, MAX_SELECTION_CHARS, type SelectionSnapshot } from './panel';
 import { TARGET_LANGUAGES, isLanguageTag, normalizeLangTag, primaryOfLang } from './languages';
 import { DEFAULT_SETTINGS, type Settings } from './settings';
+import { attachTranslationGloss, translationGlossStyles } from './translationWordGloss';
 
 interface SavedState { ok: boolean; changed?: boolean; vaultId: string | null; connected?: boolean; id?: string; written?: boolean; error?: string }
 type Channel = Settings['selectionTranslationMode'];
 export function createTranslationPopup(send: <T>(msg: unknown) => Promise<T>) {
-  let active: { host: HTMLElement; openedAt: number; page: string; pinned: boolean; close: (restore: boolean) => void; constrain: () => void } | null = null;
+  let active: { host: HTMLElement; openedAt: number; page: string; pinned: boolean; close: (restore: boolean) => void; constrain: () => void; closeGloss: () => void } | null = null;
   let documentPage = location.href;
   let lastPosition: {left: number; top: number} | null = null;
   const close = (restoreFocus = true) => active?.close(restoreFocus);
@@ -36,6 +37,7 @@ export function createTranslationPopup(send: <T>(msg: unknown) => Promise<T>) {
       #original{margin:12px 0 0;font-size:14px;line-height:1.6;color:var(--pd-muted)}#result{margin:12px 0 0;font-size:14px;line-height:1.6;color:var(--pd-ink)}#result:empty{display:none}#query-state{margin:12px 0 0;font-size:13px;color:var(--pd-muted)}#query-state:empty{display:none}.query-feedback{display:flex;flex-wrap:wrap;align-items:center;gap:8px}#retry-inline,#configure-ai{flex-shrink:0;border:0;background:transparent;padding:2px 0;color:var(--pd-blue);font-size:13px}
       #retry-inline svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5}button#retry-inline{width:34px;height:34px}
       main{padding-bottom:20px}footer{flex-shrink:0;padding:8px 12px 8px 20px;border-top:1px solid var(--pd-line)}.actions{display:flex;justify-content:flex-end;align-items:center;gap:2px}.actions button{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;min-height:34px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--pd-muted)}.actions button:hover{background:var(--pd-selected);color:var(--pd-ink)}.actions button:disabled{color:#91979a}#view{color:var(--pd-blue)}#view svg{fill:currentColor;stroke:currentColor}#save[aria-busy=true] svg{opacity:.5}#copy.copied{color:var(--pd-blue)}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}#save-state,#channel-error{display:block;margin:4px 0;font-size:12px;color:var(--pd-muted);overflow-wrap:anywhere}#save-state:empty,#channel-error:empty{display:none}
+      ${translationGlossStyles}
       #more{anchor-name:--translation-more}#more[aria-expanded=true]{background:var(--pd-hover);color:var(--pd-ink)}
       #more-panel{position-anchor:--translation-more;inline-size:max-content;min-inline-size:0}#more-panel:popover-open{display:grid}
       #more-panel button{width:auto;min-height:var(--pd-control-size);justify-content:space-between;gap:12px;font-size:13px}
@@ -62,7 +64,8 @@ export function createTranslationPopup(send: <T>(msg: unknown) => Promise<T>) {
     let owner: string | null = null, ownerReady = false, libraryChanged = false;
     let requestId = '', generation = 0, translated = '', detectedLang = '', targetManual = false, initialized = false, saving = false, savedId = '', copying = 0;
     let positioned = false, dragged = !!lastPosition;
-    const state = {host, openedAt: performance.timeOrigin + performance.now(), page: location.href, pinned:false, close: finish, constrain};
+    const gloss = attachTranslationGloss(root, snapshot, () => to.value, send);
+    const state = {host, openedAt: performance.timeOrigin + performance.now(), page: location.href, pinned:false, close: finish, constrain, closeGloss:gloss.close};
     active = state;
     const current = () => active === state;
     const viewport = () => ({left:visualViewport?.offsetLeft ?? 0, top:visualViewport?.offsetTop ?? 0, width:visualViewport?.width ?? innerWidth, height:visualViewport?.height ?? innerHeight});
@@ -82,10 +85,12 @@ export function createTranslationPopup(send: <T>(msg: unknown) => Promise<T>) {
       card.style.left = `${Math.max(v.left + 12, Math.min(left, v.left + v.width - box.width - 12))}px`;
       card.style.top = `${Math.max(v.top + 12, Math.min(top, v.top + v.height - box.height - 12))}px`;
       positioned = true;
+      gloss.place();
     }
     function finish(restore: boolean) {
       if (!current()) return;
       active = null; generation++; copying++;
+      gloss.close();
       if (requestId) void send({type:'cancelOnline', requestId});
       observer.disconnect(); clearInterval(poll);
       window.removeEventListener('resize', constrain); visualViewport?.removeEventListener('resize', constrain); visualViewport?.removeEventListener('scroll', constrain); document.removeEventListener('fullscreenchange', fullscreen);
@@ -114,6 +119,9 @@ export function createTranslationPopup(send: <T>(msg: unknown) => Promise<T>) {
     function direction() {
       const source = from.value === 'auto' ? detectedLang ? languageLabel(detectedLang) : message('自动检测') : languageLabel(from.value);
       setText(node('direction'), message('{from} → {to}', {from:source, to:languageLabel(to.value)}));
+      if (initialized && !selectionError(snapshot.text)) {
+        gloss.setLanguage(from.value !== 'auto' ? from.value : isLanguageTag(detectedLang) ? detectedLang : 'und');
+      }
     }
     const copyIcon = button('copy').querySelector('svg')!.innerHTML;
     function copyState(key: string) {
@@ -150,6 +158,7 @@ export function createTranslationPopup(send: <T>(msg: unknown) => Promise<T>) {
       if (error) { setText(node('query-state'), message(error, {limit:MAX_SELECTION_CHARS})); return; }
       const previousId = requestId, id = requestId = `selection-${crypto.randomUUID()}`, version = ++generation;
       if (changed) {
+        gloss.close();
         for (const option of Object.values(channelButtons)) setChannelSource(option, '');
         saving = false; setText(node('save-state'),''); translated = ''; detectedLang = ''; savedId = ''; copying++; node('result').textContent = ''; copyState('复制译文');
       }
@@ -284,7 +293,7 @@ export function createTranslationPopup(send: <T>(msg: unknown) => Promise<T>) {
       const delta: Record<string,[number,number]> = {ArrowLeft:[-16,0],ArrowRight:[16,0],ArrowUp:[0,-16],ArrowDown:[0,16]};
       const d=delta[e.key]; if(d){e.preventDefault();move(parseFloat(card.style.left)+d[0],parseFloat(card.style.top)+d[1]);}
     };
-    host.addEventListener('keydown', e => { e.stopPropagation(); if(e.key === 'Escape'){if(root.querySelector('select:open')) return; e.preventDefault(); if(morePanel.matches(':popover-open')) more(false,true); else if(!node('languages').hidden) languages(false,true); else close();} });
+    host.addEventListener('keydown', e => { e.stopPropagation(); if(e.key === 'Escape'){if(root.querySelector('select:open')) return; e.preventDefault(); if(gloss.isOpen()) gloss.close(); else if(morePanel.matches(':popover-open')) more(false,true); else if(!node('languages').hidden) languages(false,true); else close();} });
     host.addEventListener('mousedown', e => e.stopPropagation());
     button('close').focus({preventScroll:true});
     void send({type:'selectionSnapshot',snapshot});
@@ -303,8 +312,9 @@ export function createTranslationPopup(send: <T>(msg: unknown) => Promise<T>) {
       void run(false,true);
     })();
   }
-  document.addEventListener('pointerdown', e => { if(active && !active.pinned && !e.composedPath().includes(active.host)) close(false); }, true);
-  document.addEventListener('pd-popup-outside', e => { const at=(e as CustomEvent<{at?:number}>).detail?.at; if(active && !active.pinned && (at===undefined || at>=active.openedAt)) close(false); });
+  function outside() { if (active?.pinned) active.closeGloss(); else close(false); }
+  document.addEventListener('pointerdown', e => { if(active && !e.composedPath().includes(active.host)) outside(); }, true);
+  document.addEventListener('pd-popup-outside', e => { const at=(e as CustomEvent<{at?:number}>).detail?.at; if(active && (at===undefined || at>=active.openedAt)) outside(); });
   window.addEventListener('pagehide', () => {close(false);lastPosition=null;clearInterval(navigationTimer);});
   return {open,close};
 }

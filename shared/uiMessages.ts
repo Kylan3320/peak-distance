@@ -1,5 +1,6 @@
 /** Product copy only. Source keys stay stable across wording changes and saved material labels. */
 export const UI_MESSAGES: Record<string, readonly [string, string, string, string, string]> = {
+  '原文查词，左右方向键选词，回车查看释义': ['原文查词，左右方向键选词，回车查看释义','原文查詞，左右方向鍵選詞，按 Enter 查看釋義','Original text. Choose a word with the arrow keys and press Enter to look it up.','Ausgangstext. Mit den Pfeiltasten ein Wort wählen und mit Enter nachschlagen.','Texte original. Choisissez un mot avec les flèches et appuyez sur Entrée pour voir son sens.'],
   '重试翻译': ['重试翻译','重試翻譯','Retry translation','Übersetzung erneut versuchen','Réessayer la traduction'],
   '查看知识点': ['查看知识点','查看知識點','View saved note','Gespeicherte Notiz öffnen','Ouvrir la fiche'],
   '重试保存': ['重试保存','重試儲存','Retry save','Speichern erneut versuchen','Réessayer d’enregistrer'],

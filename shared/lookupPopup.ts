@@ -18,6 +18,7 @@ import type {
 } from '@/shared/messages';
 import {
   normalizeExpression,
+  shortPartOfSpeech,
   isDuplicateContext,
   isDuplicateVideoContext,
   type LookupSnapshot,
@@ -530,8 +531,7 @@ export function createLookupPopup(opts: {
         const sense = entry.senses[index]!;
         if (sense.partOfSpeech) {
           const pos = document.createElement('span'); pos.className = 'pos';
-          const short: Record<string,string> = {noun:'n.',verb:'v.',adjective:'adj.',adverb:'adv.',preposition:'prep.',pronoun:'pron.',conjunction:'conj.',interjection:'interj.',determiner:'det.',phrase:'phr.'};
-          pos.textContent = short[sense.partOfSpeech.toLowerCase()] ?? sense.partOfSpeech; node.append(pos);
+          pos.textContent = shortPartOfSpeech(sense.partOfSpeech); node.append(pos);
         }
         node.append(sense.definition);
       };

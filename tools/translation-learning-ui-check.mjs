@@ -75,6 +75,45 @@ async function check() {
  assert.equal((await send({type:'listKnowledge'})).records.length,1);
  await select('a');await popup().locator('#copy:not([disabled])').waitFor();assert.equal(await worker.evaluate(()=>queries.length),1);
  const reused=await popup().locator('.card').boundingBox();assert.equal(Math.round(reused.x),Math.round(draggedBox.x));
+ // Keep the real content-script → worker → dictionary path, controlling only the HTTP response.
+ await send({type:'setSetting',name:'primaryDictionary',value:'youdao'});
+ await worker.evaluate(()=>{
+  const translateFetch=globalThis.fetch;globalThis.wordQueries=[];
+  globalThis.fetch=(url,init)=>{
+   const u=new URL(url);if(u.hostname!=='dict.youdao.com')return translateFetch(url,init);
+   const word=u.searchParams.get('q');
+   return new Promise(resolve=>wordQueries.push({word,reply:definition=>resolve(Response.json({ec:{word:[
+    {'return-phrase':{l:{i:word}},trs:[{tr:[{l:{i:['n. '+definition]}}]}]}
+   ]}}))}));
+  };
+ });
+ const original=popup().locator('#original'),gloss=popup().locator('#word-gloss');
+ const word=name=>original.getByRole('option',{name,exact:true});
+ async function dragWords(first,last){
+  const a=await word(first).boundingBox(),b=await word(last).boundingBox();
+  await web.mouse.move(a.x+1,a.y+a.height/2);await web.mouse.down();
+  await web.mouse.move(b.x+b.width-1,b.y+b.height/2,{steps:12});await web.mouse.up();
+ }
+ await dragWords('policy','policy');
+ await until(()=>worker.evaluate(()=>wordQueries[0]?.word==='policy'));
+ await word('Café').click();
+ await until(()=>worker.evaluate(()=>wordQueries[1]?.word==='café'));
+ await worker.evaluate(()=>{wordQueries[1].reply('咖啡馆');wordQueries[0].reply('政策');});
+ await gloss.filter({hasText:'咖啡馆'}).waitFor();
+ assert.equal(await gloss.locator('small').textContent(),'n.');
+ assert.equal(await popup().locator('#result').textContent(),'美国政策\n咖啡！');
+ await original.press('Escape');assert.equal(await gloss.isVisible(),false);assert.equal(await popup().count(),1);
+ await dragWords('US','policy');
+ assert.equal(await web.evaluate(()=>getSelection().toString()),'US policy');
+ await web.waitForTimeout(350);
+ assert.equal(await web.locator('#blc-lookup-pill').count(),0);
+ assert.equal(await gloss.isVisible(),false);
+ assert.equal(await worker.evaluate(()=>wordQueries.length),2);
+ await original.press('ArrowLeft');await original.press('ArrowLeft');await original.press('Enter');
+ await until(()=>worker.evaluate(()=>wordQueries.at(-1)?.word==='us'));
+ await worker.evaluate(()=>wordQueries.at(-1).reply('美国'));
+ await gloss.filter({hasText:'美国'}).waitFor();
+ console.log('PASS translation word gloss: native drag, rapid word replacement, keyboard lookup, Escape and multiword copy');
  await popup().locator('#view').click();
  const frame=web.frameLocator('#pd-floating-panel iframe');await frame.locator('#view-knowledge:not([hidden])').waitFor();await frame.locator(`.knowledge-row[data-id="${saved.id}"][open]`).waitFor();
  assert.ok((await frame.locator('.knowledge-body').innerText()).includes('美国政策'));
