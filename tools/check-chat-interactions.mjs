@@ -28,6 +28,11 @@ try {
     globalThis.chatRequests = [];
     globalThis.chatReplies = [];
     globalThis.fetch = async (url, init) => {
+      if (String(url).startsWith('https://dictionary.cambridge.org/dictionary/')) {
+        const word=new URL(url).pathname.split('/').pop();
+        const audio=word==='answer'?'<audio><source type="audio/mpeg" src="/media/answer.mp3"></audio>':'';
+        return new Response('<div class="entry-body__el"><b class="headword">'+word+'</b><span class="pos">noun</span>'+audio+'<div class="def-block"><span class="trans dtrans">测试释义</span></div></div>');
+      }
       if (!String(url).startsWith('https://api.deepseek.com/')) throw new Error(`Unexpected request: ${url}`);
       globalThis.chatRequests.push(JSON.parse(init.body));
       return new Response(new ReadableStream({ start(controller) {
@@ -123,6 +128,21 @@ try {
   await panel.waitForFunction(() => document.querySelector('#chat-list .state.done'));
   assert.equal(await input.inputValue(), '下一问草稿');
   assert.ok((await panel.locator('#chat-list').innerText()).includes('Controlled answer'));
+  const gloss=panel.locator('#panel-word-gloss');
+  await context.route('https://dictionary.cambridge.org/media/answer.mp3',route=>route.fulfill({
+    path:resolve('universal/demos/media/pronunciation/surface.mp3'),contentType:'audio/mpeg'
+  }));
+  await panel.locator('.assistant .panel-word').filter({hasText:/^answer$/}).click();
+  await gloss.filter({hasText:'测试释义'}).waitFor();
+  assert.equal(await gloss.locator('iframe').count(),1);
+  const player=await (await gloss.locator('iframe').elementHandle()).contentFrame();
+  await player.locator('button').click();
+  await player.waitForFunction(()=>document.querySelector('audio').currentTime>0);
+  await panel.locator('.assistant .panel-word').filter({hasText:/^Controlled$/}).click();
+  await gloss.filter({hasText:'测试释义'}).waitFor();
+  assert.equal(await gloss.locator('iframe').count(),0);
+  await panel.locator('.a-text').press('Escape');
+  assert.equal(await gloss.isVisible(),false);
   await panel.evaluate(() => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
     document.dispatchEvent(new Event('visibilitychange'));

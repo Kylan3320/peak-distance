@@ -307,7 +307,7 @@ try {
   const vocabPanel=page.frameLocator('#pd-floating-panel iframe');
   await vocabPanel.locator('#list .entry[data-key="en::society"] .expr[aria-expanded=true]').waitFor();
   check('filled subtitle bookmark opens its entry even without usages',true);
-  await control.evaluate(id=>chrome.tabs.sendMessage(id,{type:'pd-panel-show',view:'subs'},{frameId:0}),tabId);
+  await vocabPanel.locator('#views [data-view="subs"]').click();
   await page.frameLocator('#pd-floating-panel iframe').locator('#blc-learning-panel .en').first().waitFor();
   const frame=page.frames().find(f=>f.url().includes('/sidepanel.html'));
   const workspace=frame.locator('#blc-learning-panel'), body=workspace.locator('.body');
@@ -315,6 +315,20 @@ try {
   const button=name=>workspace.getByRole('button',{name,exact:true});
   const runtime=message=>control.evaluate(message=>chrome.runtime.sendMessage(message),message);
   const videoRef={videoId:state.videoId,trackId:state.trackId,trackKind:state.trackKind,trackLang:state.trackLang,startMs:0};
+  await worker.evaluate(()=>{
+    const original=globalThis.fetch;
+    globalThis.fetch=(url,init)=>String(url).includes('dictionary.cambridge.org/dictionary/english-chinese-simplified/binary')
+      ? Promise.resolve(new Response('<div class="entry-body__el"><span class="headword">binary</span><div class="def-block"><span class="trans dtrans">二进制的</span></div></div>'))
+      : original(url,init);
+  });
+  const gloss=frame.locator('#panel-word-gloss');
+  const hit=await row(0).locator('.w').filter({hasText:/^binary$/}).boundingBox();
+  await page.mouse.move(hit.x+1,hit.y+hit.height/2);await page.mouse.down();
+  await page.mouse.move(hit.x+hit.width-1,hit.y+hit.height/2,{steps:10});await page.mouse.up();
+  await gloss.filter({hasText:'二进制的'}).waitFor();
+  assert.equal(await gloss.locator('iframe').count(),0);
+  await row(0).locator('.en').press('Escape');
+  await row(0).locator('.en').evaluate(n=>n.getRootNode().getSelection().removeAllRanges());
   const storedWord='binary';
   for(const [startMs,sentence] of [[0,sentences[0]],[3000,'The binary choice comes up again.']]){
     assert.ok((await runtime({type:'save',snapshot:{source:'video',expression:storedWord,sentence,title:state.title,lang:'en',video:{...videoRef,startMs}},definition:'二元的'})).ok);
@@ -334,6 +348,9 @@ try {
   await collection.locator('.entry-expand').click();
   assert.equal(await collection.locator('.entry').count(),1);
   assert.equal(await collection.locator('.context:visible').count(),2);
+  await collection.locator('.context .panel-word').filter({hasText:/^binary$/}).first().click();
+  await gloss.filter({hasText:'二进制的'}).waitFor();
+  console.log('PASS sidebar subtitle and vocabulary original use the same word gloss');
   await collection.locator('a.source').filter({hasText:'0:03'}).click();
   await page.waitForFunction(()=>Math.abs(document.querySelector('video').currentTime-3)<0.5);
   await collection.locator('.context').filter({hasText:'comes up again'}).getByRole('button',{name:'取消收藏'}).click();
@@ -757,6 +774,7 @@ try {
   const openDensePanel=async()=>{
     await control.evaluate(id=>chrome.tabs.sendMessage(id,{type:'pd-panel-show',view:'subs'},{frameId:0}),denseTab);
     const frame=dense.frameLocator('#pd-floating-panel iframe');
+    await frame.locator('body').evaluate(()=>chrome.runtime.sendMessage({type:'panelOpen',view:'subs'}));
     const list=frame.locator('#blc-learning-panel');
     await list.locator('.en').first().waitFor();
     return list;
@@ -835,6 +853,7 @@ try {
   const failed=page;await failed.bringToFront();await failed.goto('https://www.youtube.com/watch?v=emptyonly');
   await action({type:'pd-panel-show',view:'subs'});
   const disabledToggle=failed.frameLocator('#pd-floating-panel iframe').locator('.full-translation');
+  await failed.frameLocator('#pd-floating-panel iframe').locator('body').evaluate(()=>chrome.runtime.sendMessage({type:'panelOpen',view:'subs'}));
   await disabledToggle.waitFor();
   assert.equal(await disabledToggle.getAttribute('aria-pressed'),'false');
   assert.equal(await disabledToggle.isDisabled(),true);

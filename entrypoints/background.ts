@@ -404,7 +404,12 @@ async function handle(
     }
     case 'explainContext':
     case 'lookup': {
-      const snapshot = parseSnapshot(m.snapshot);
+      const input = m.snapshot;
+      const snapshot = m.type === 'lookup' && input?.source === 'panel'
+        ? typeof input.expression === 'string' && input.expression.trim() && typeof input.sentence === 'string' && isLanguageTag(input.lang)
+          ? {source:'panel' as const, expression:input.expression.slice(0,MAX_EXPRESSION), sentence:input.sentence.slice(0,MAX_SENTENCE), lang:input.lang}
+          : null
+        : parseSnapshot(input);
       if (!snapshot) return bad('bad-payload', 'snapshot');
       // M11：理解语言与查询意图（路由表见 M11 spec 3.3；实际路由随 L 线程接入）。
       if (m.targetLang !== undefined && !isLanguageTag(m.targetLang)) return bad('bad-payload', 'targetLang');

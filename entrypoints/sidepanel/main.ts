@@ -1,3 +1,4 @@
+import { appendGlossText, bindPanelGloss } from './wordGloss';
 import { sendPanelRequest as send, tabSend } from '@/shared/runtime';
 import { SUBTITLE_READER_PORT, type SubtitleReaderDemand } from '@/shared/messages';
 import { applyAppearance } from '@/shared/appearance';
@@ -96,6 +97,15 @@ const settingsView=mountSettings(document.getElementById('settings-body')!, {
   active: () => currentView === 'settings' && activePanel,
   tab: async () => floating ? (panelTabId >= 0 ? panelTabId : undefined) : (await browser.tabs.query({active:true,windowId:panelWindow >= 0 ? panelWindow : undefined,currentWindow:panelWindow < 0 ? true : undefined}))[0]?.id,
 });
+const closeGloss=bindPanelGloss(word=>{
+  const element=word.closest('[data-cue]');
+  const ref=element && videoWorkspace.rowRef(element);
+  const row=ref && rowSnapshot(ref);
+  if (!ref || !row) return;
+  const token=crypto.randomUUID();
+  const paused=sendRowAction(row.tabId,ref,{action:'pauseLookup',token});
+  return ()=>{void paused.then(reply=>{if(reply?.ok)void sendRowAction(row.tabId,ref,{action:'resumeLookup',token});});};
+});
 const selectionPopup=createTranslationPopup(send);
 let closePanelSelectionActions = () => {document.getElementById('panel-selection-actions')?.remove();};
 type EntryFocus = {key:string;vaultId:string|null};
@@ -114,9 +124,6 @@ async function consumeEntryFocus() {
   if (activePanel && currentView === 'list') await showVocabEntry(target);
 }
 const lookupPopup=createLookupPopup({send,viewEntry:async(key,vaultId)=>{await showVocabEntry({key,vaultId});}});
-let hoveredWord:HTMLElement|null=null;
-let wordTimer:ReturnType<typeof setTimeout>|undefined;
-let closeTimer:ReturnType<typeof setTimeout>|undefined;
 let lookupTarget='';
 const currentMain=()=>document.getElementById('view-'+currentView);
 const searchInput = document.querySelector<HTMLInputElement>('#search')!;
@@ -163,6 +170,7 @@ function switchView(view: string): void {
   if (view === currentView) {if(view==='knowledge')void refresh();return;}
   feedback('');
   lookupPopup.close();document.querySelector<HTMLElement>('#language-filter :popover-open')?.hidePopover();closePanelSelectionActions();
+  closeGloss();
   const prev = currentView;
   subsPollGeneration++;
   if (prev === 'subs' && view !== 'review') {articleLearning.follow();returnedVideo=null;}
@@ -304,7 +312,10 @@ async function refreshSentences(): Promise<void> {
 }
 
 function renderSavedSentence(saved: SavedSentence, vaultId: string|null, inVideo = false): HTMLElement {
-  const card = el('article', 'entry'); card.append(el('p', 'sentence', saved.text));
+  const card = el('article', 'entry');
+  const sentence = el('p', 'sentence');
+  appendGlossText(sentence,saved.text,saved.language ?? saved.video.trackLang);
+  card.append(sentence);
   if (saved.zh) card.append(el('p', 'definition', saved.zh));
   const meta = el('div', 'meta');
   const link = savedVideoLink(saved.video);
@@ -569,7 +580,9 @@ function renderEntry(entry: EntryView, vaultId: string | null, scoped = false, i
 
   for (const c of entry.contexts) {
     const box = el('div', 'context');
-    box.appendChild(el('p', 'sentence', c.sentence));
+    const sentence = el('p', 'sentence');
+    appendGlossText(sentence,c.sentence,c.video?.trackLang ?? entryLang ?? 'und');
+    box.append(sentence);
     if (c.result?.kind === 'dictionary') {
       const result = c.result;
       const sense = result.entry.senses[result.selectedSense ?? 0];
@@ -877,7 +890,6 @@ const videoWorkspace=createYoutubeWorkspace({
   openAiSettings:()=>{switchView('settings');settingsView.showAi(true);},
   bindWords:host=>{
     const events=host.shadowRoot!;
-    let selectedAt=0;
     let bubbleRange:Range|null=null,dismissedRange:Range|null=null;
     const sameRange=(a:Range|null,b:Range|null)=>!!a&&!!b&&a.startContainer===b.startContainer&&a.startOffset===b.startOffset&&a.endContainer===b.endContainer&&a.endOffset===b.endOffset;
     const closeSelection=(dismiss=true)=>{if(dismiss) dismissedRange=(bubbleRange??shadowSelection(events)?.range)?.cloneRange()??null;bubbleRange=null;document.getElementById('panel-selection-actions')?.remove();};
@@ -960,19 +972,18 @@ const videoWorkspace=createYoutubeWorkspace({
       const selected=selectedSubtitles(info,state);
       if(!selected)return;
       const {candidate,snapshot}=selected;
-      selectedAt=Date.now();e.stopPropagation();
-      closeSelection(false);bubbleRange=selection.range.cloneRange();
+      e.stopPropagation();
+      closeSelection(false);
+      void send({type:'selectionCandidateSet',tabId,candidate});
+      if(info.kind==='word') return;
+      bubbleRange=selection.range.cloneRange();
       const buttons=el('div','selection-actions');buttons.id='panel-selection-actions';
       buttons.addEventListener('pointerdown',event=>event.preventDefault());
       const rect=info.rect;
-      void send({type:'selectionCandidateSet',tabId,candidate});
-      // 分类表：word=查词+对话；phrase=查词+翻译+对话；sentence/cross-cue=翻译+对话
-      if((info.kind==='word'||info.kind==='phrase')&&info.hasWord&&info.raw.length<=200){
+      if(info.kind==='phrase'&&info.hasWord&&info.raw.length<=200){
         const lookup=iconButton('lookup',message('查词'));lookup.onclick=()=>{closeSelection();void videoAction(info.ref,{action:'lookup',word:info.expression??info.raw});};buttons.append(lookup);
       }
-      if(info.kind!=='word'){
-        const translate=iconButton('translate',message('翻译'));translate.onclick=async()=>{closeSelection();if(await validateRow(info.ref))selectionPopup.open(snapshot,rect);};buttons.append(translate);
-      }
+      const translate=iconButton('translate',message('翻译'));translate.onclick=async()=>{closeSelection();if(await validateRow(info.ref))selectionPopup.open(snapshot,rect);};buttons.append(translate);
       const chat=el('button','blc-chat-add');setLocalizedAttribute(chat, 'title', message('添加到对话'));setLocalizedAttribute(chat, 'aria-label', message('添加到对话'));chat.innerHTML=CHAT_ADD_ICON;
       chat.onmousedown=e=>e.preventDefault();
       chat.onclick=async()=>{closeSelection();if(await validateRow(info.ref))void attachSelectionCandidate(candidate,{tabId});};
@@ -983,20 +994,14 @@ const videoWorkspace=createYoutubeWorkspace({
       buttons.style.top=Math.max(8,below+box.height<=innerHeight-8?below:rect.top-box.height-6)+'px';
     };
     document.addEventListener('mouseup',showSelection);
-    const wordOf=(e:Event)=>(e.composedPath()[0] as Element)?.closest?.('.w') as HTMLElement|null;
-    const openWord = (word: HTMLElement, compact: boolean) => {
-      const ref = refOf(word);
-      if (ref && word.isConnected) void openPanelWord(word.textContent ?? '', ref, word, compact);
-    };
-    events.addEventListener('pointerover',e=>{const word=wordOf(e);if((e as PointerEvent).buttons||!word||word===hoveredWord||(lookupPopup.isOpen()&&!lookupPopup.isCompact()))return;clearTimeout(wordTimer);clearTimeout(closeTimer);wordTimer=setTimeout(()=>{if(!getSelection()?.toString()){hoveredWord=word;openWord(word,true);}},180);});
-    events.addEventListener('pointerdown',()=>{clearTimeout(wordTimer);});
-    events.addEventListener('pointerout',()=>{clearTimeout(wordTimer);closeTimer=setTimeout(()=>{if(lookupPopup.isCompact()){lookupPopup.close();hoveredWord=null;}},220);});
-    events.addEventListener('click',e=>{if(Date.now()-selectedAt<500||getSelection()?.toString())return;const w=wordOf(e);if(!w)return;clearTimeout(wordTimer);clearTimeout(closeTimer);if(w===hoveredWord&&lookupPopup.isOpen()){if(lookupPopup.isCompact())lookupPopup.expand();else lookupPopup.close();}else{hoveredWord=w;openWord(w,false);}});
-    events.addEventListener('focusin',e=>{const w=wordOf(e);if(w&&w!==hoveredWord){hoveredWord=w;openWord(w,true);}});
-    events.addEventListener('keydown',e=>{const key=e as KeyboardEvent,w=wordOf(e);if(w&&(key.key==='Enter'||key.key===' ')){key.preventDefault();hoveredWord=w;openWord(w,false);}});
-    return ()=>{closeSelection();selectionObserver.disconnect();document.removeEventListener('selectionchange',checkSelection);document.removeEventListener('pointerdown',outsideSelection,true);document.removeEventListener('keydown',escapeSelection);document.removeEventListener('pd-popup-outside',clearSelection);document.removeEventListener('mouseup',showSelection);host.removeEventListener('pd-subtitle-selection-clear',clearSelection);};
+    events.addEventListener('scroll',closeGloss,true);
+    return ()=>{closeGloss();events.removeEventListener('scroll',closeGloss,true);closeSelection();selectionObserver.disconnect();document.removeEventListener('selectionchange',checkSelection);document.removeEventListener('pointerdown',outsideSelection,true);document.removeEventListener('keydown',escapeSelection);document.removeEventListener('pd-popup-outside',clearSelection);document.removeEventListener('mouseup',showSelection);host.removeEventListener('pd-subtitle-selection-clear',clearSelection);};
   },
-  words:(parent,text)=>appendSubtitleText(parent,text,cachedVideo?.trackLang || subsState?.trackLang || 'en'),
+  words:(parent,text)=>{
+    const lang=cachedVideo?.trackLang || subsState?.trackLang || 'und';
+    parent.dataset.glossLang=lang;parent.tabIndex=0;
+    appendSubtitleText(parent,text,lang,undefined,false);
+  },
   control:action=>void control(action),
   seek:(ref,play)=>void videoAction(ref,{action:'seek',play}),lookup:(word,ref,anchor)=>void openPanelWord(word,ref,anchor,false),
   save:(ref,vaultId,removeId)=>videoAction(ref,{action:'save',vaultId,removeId}),ask:ref=>void askFromRow(ref),
@@ -1092,7 +1097,6 @@ async function openPanelWord(word: string, ref: SubtitleRowRef, anchor: HTMLElem
   if (!(await sendRowAction(tabId, ref, { action: 'pauseLookup', token }))?.ok) return;
   if (!anchor.isConnected || !rowSnapshot(ref)) { resume(); return; }
   lookupPopup.open({snapshot:{source:'video',expression:word,sentence:cue.text,title:state.title,lang:state.trackLang||undefined,video:{videoId:state.videoId,trackId:state.trackId,trackKind:state.trackKind==='asr'?'asr':'manual',trackLang:state.trackLang,startMs:cue.startMs}},anchor,compact,subLine:'YouTube · '+fmtClock(cue.startMs),onContinueAsk:ctx=>void askFromRow(ref,{expression:ctx.snapshot.expression, definition:ctx.definition}),onClose:resume});
-  const card=lookupPopup.host()?.shadowRoot?.querySelector('.card');card?.addEventListener('pointerenter',()=>clearTimeout(closeTimer));card?.addEventListener('pointerleave',()=>{closeTimer=setTimeout(()=>{if(lookupPopup.isCompact()){lookupPopup.close();hoveredWord=null;}},220);});
 }
 async function videoAction(ref: SubtitleRowRef, operation: SubtitleRowOperation) {
   const row = rowSnapshot(ref);

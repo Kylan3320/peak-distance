@@ -68,7 +68,7 @@ export type BgcRequest =
     }
   | {
       type: 'lookup';
-      snapshot: LookupSnapshot; // 源语言在 snapshot.lang（'und' = 待确认）
+      snapshot: LookupSnapshot | {source:'panel';expression:string;sentence:string;lang:string}; // 源语言在 snapshot.lang（'und' = 待确认）
       source?: DictionarySource;
       /** 理解语言（目标）；缺省用设置解析 */
       targetLang?: LanguageTag;

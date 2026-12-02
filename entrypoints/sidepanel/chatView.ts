@@ -1,3 +1,4 @@
+import { appendGlossText } from './wordGloss';
 import { iconButton, actionMenu, labelIcon, uiIcon } from '@/shared/uiControls';
 import { t as tr, message, setText, setLocalizedAttribute, materialLabel, scopeLabel, type UiText } from '@/shared/i18n';
 import { knowledgeFromAnswer, type KnowledgeRecord } from '@/shared/knowledge';
@@ -820,7 +821,8 @@ function renderAnswerText(box: HTMLElement, msg: ChatMessageRecord): void {
   const valid = validCitationIds(msg);
   for (const token of parseAnswerCitations(msg.text)) {
     if (token.type === 'text') {
-      box.appendChild(document.createTextNode(token.text));
+      if (msg.state === 'streaming') box.appendChild(document.createTextNode(token.text));
+      else appendGlossText(box,token.text);
       continue;
     }
     if (valid.has(token.id)) {

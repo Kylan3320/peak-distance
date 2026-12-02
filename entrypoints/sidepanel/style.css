@@ -254,3 +254,15 @@ main {min-height:0;min-width:0;overflow:auto;padding:16px var(--content-inset);f
 .selection-preview {grid-column:1/-1;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .selection-full {max-height:160px;overflow:auto}
 .selection-area:has(details[open]) > .selection-preview {display:none}
+
+.panel-word {cursor:pointer}
+.panel-word:hover {text-decoration:underline;text-underline-offset:3px}
+.panel-word-active {color:white;background:var(--pd-blue)}
+[data-gloss-lang]:focus-visible .panel-word-cursor {outline:2px solid var(--pd-blue)}
+
+#panel-word-gloss {position:fixed;z-index:20;display:flex;align-items:center;gap:6px;width:max-content;max-width:calc(100vw - 8px);padding:5px 10px;background:var(--pd-surface);color:var(--pd-ink);border-radius:6px;box-shadow:var(--pd-menu-shadow);font:14px/1.6 var(--pd-font-ui)}
+#panel-word-gloss[hidden],#panel-word-gloss small:empty {display:none}
+#panel-word-gloss small {font-size:12px;color:var(--pd-muted)}
+#panel-word-gloss span {overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+#panel-word-gloss:has(iframe) {padding:1px 2px 1px 10px}
+#panel-word-gloss iframe {border:0;width:34px;height:34px;flex:none}
