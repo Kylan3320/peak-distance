@@ -1,4 +1,5 @@
 import { message, setLocalizedAttribute, setText } from './i18n';
+import { glossAudio } from './glossAudio';
 import type { OnlineLookupResult } from './messages';
 import type { SelectionSnapshot } from './panel';
 import { shadowSelection } from './selection';
@@ -12,8 +13,11 @@ export const translationGlossStyles = `
   #original:focus-visible .word-focus{outline:2px solid var(--pd-blue);outline-offset:1px}
   #original [aria-selected=true]{background:var(--pd-blue);color:white}
   #word-gloss{position:absolute;z-index:1;width:max-content;max-width:calc(100% - 16px);padding:6px 10px;border-radius:6px;background:var(--pd-surface);box-shadow:var(--pd-menu-shadow);font-size:14px;line-height:1.6;overflow-wrap:anywhere}
-  #word-gloss{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-  #word-gloss small{color:var(--pd-muted);font-size:12px;margin-inline-end:6px}
+  #word-gloss:not([hidden]){display:flex;align-items:center;gap:6px}
+  #word-gloss:has(iframe){padding:1px 2px 1px 10px}
+  #word-gloss iframe{border:0;width:34px;height:34px;flex:none}
+  #word-gloss span{min-width:0;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  #word-gloss small{color:var(--pd-muted);font-size:12px}
   #word-gloss small:empty{display:none}
 `;
 
@@ -25,9 +29,9 @@ export function attachTranslationGloss(root: ShadowRoot, snapshot: SelectionSnap
   const gloss = document.createElement('div');
   gloss.id = 'word-gloss';
   gloss.hidden = true;
-  gloss.setAttribute('role', 'status');
   const prefix = document.createElement('small');
   const meaning = document.createElement('span');
+  meaning.setAttribute('role', 'status');
   gloss.append(prefix, meaning);
   card.append(gloss);
   let language = '';
@@ -35,8 +39,13 @@ export function attachTranslationGloss(root: ShadowRoot, snapshot: SelectionSnap
   let active: HTMLElement | null = null;
   let pending = '';
   let failed = false;
+  const audio = glossAudio(gloss, () => {
+    original.focus({preventScroll:true});
+    close();
+  });
 
   function close() {
+    audio.clear();
     if (pending) void send({type:'cancelOnline', requestId:pending});
     pending = '';
     active?.setAttribute('aria-selected', 'false');
@@ -121,6 +130,7 @@ export function attachTranslationGloss(root: ShadowRoot, snapshot: SelectionSnap
     if (reply?.ok) {
       const result = reply.result;
       if (result.kind === 'dictionary') {
+        audio.show(result.entry.audioUrl, expression);
         setText(prefix, shortPartOfSpeech(result.entry.senses[0]?.partOfSpeech));
         setLocalizedAttribute(gloss, 'title', message(result.entry.source === 'cambridge' ? '剑桥英汉' : '有道'));
       } else {
@@ -149,7 +159,9 @@ export function attachTranslationGloss(root: ShadowRoot, snapshot: SelectionSnap
   });
   original.addEventListener('keydown', e => {
     if (!cursor || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    if (e.key === 'Enter' || e.key === ' ') {
+    if (e.key === 'Tab' && !gloss.hidden && audio.focus()) {
+      e.preventDefault();
+    } else if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       void lookup(cursor);
     } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
@@ -165,6 +177,9 @@ export function attachTranslationGloss(root: ShadowRoot, snapshot: SelectionSnap
   card.addEventListener('pointerdown', e => {
     if (!e.composedPath().includes(original) && !e.composedPath().includes(gloss)) close();
   });
-  main.addEventListener('scroll', place, {passive:true});
+  main.addEventListener('scroll', () => {
+    place();
+    if (active && gloss.hidden) close();
+  }, {passive:true});
   return { setLanguage, place, close, isOpen: () => !!active };
 }

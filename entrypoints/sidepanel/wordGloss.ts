@@ -1,5 +1,5 @@
 import { message, setText, setLocalizedAttribute } from '@/shared/i18n';
-import { isDictionaryAudioUrl } from '@/shared/dictionaryAudio';
+import { glossAudio } from '@/shared/glossAudio';
 import { sendPanelRequest } from '@/shared/runtime';
 import { shadowSelection } from '@/shared/selection';
 import { detectTextLanguage, segmentWords, sentenceContaining } from '@/shared/tokenize';
@@ -32,7 +32,10 @@ export function bindPanelGloss(onOpen: (word: HTMLElement) => (() => void) | und
   tip.append(pos, meaning);
   document.body.append(tip);
   let active: HTMLElement | null = null, cursor: HTMLElement | null = null, pending = '';
-  let frame: HTMLIFrameElement | undefined;
+  const audio = glossAudio(tip, () => {
+    active?.closest<HTMLElement>('[data-gloss-lang]')?.focus({preventScroll:true});
+    close();
+  });
   let release: (() => void) | undefined;
   const observer = new MutationObserver(() => { if (active && (document.body.inert || !active.isConnected || !active.getClientRects().length)) close(); });
   function close() {
@@ -40,7 +43,7 @@ export function bindPanelGloss(onOpen: (word: HTMLElement) => (() => void) | und
     release?.(); release=undefined;
     if (pending) void sendPanelRequest({type:'cancelOnline',requestId:pending});
     pending = '';
-    frame?.remove(); frame = undefined;
+    audio.clear();
     active?.classList.remove('panel-word-active');
     active?.removeAttribute('aria-describedby');
     active = null; tip.hidden = true;
@@ -86,12 +89,7 @@ export function bindPanelGloss(onOpen: (word: HTMLElement) => (() => void) | und
       if(result.kind==='dictionary') {
         setText(pos, shortPartOfSpeech(result.entry.senses[0]?.partOfSpeech));
         setLocalizedAttribute(tip,'title',message(result.entry.source==='cambridge'?'剑桥英汉':'有道'));
-        if(isDictionaryAudioUrl(result.entry.audioUrl)) {
-          frame=document.createElement('iframe');
-          frame.src=browser.runtime.getURL('/dictionary-audio.html')+'?src='+encodeURIComponent(result.entry.audioUrl);
-          setLocalizedAttribute(frame,'title',message('播放 {word} 的发音',{word:expression}));
-          tip.append(frame);
-        }
+        audio.show(result.entry.audioUrl, expression);
       } else {
         setText(pos,message(result.kind==='translation'?'翻译':'AI 释义'));
         if(result.kind==='translation') setLocalizedAttribute(tip,'title',message(result.source==='browser-native'?'浏览器内置翻译':'翻译 · Google'));
@@ -128,9 +126,8 @@ export function bindPanelGloss(onOpen: (word: HTMLElement) => (() => void) | und
       if(next){e.preventDefault();close();setCursor(next);next.scrollIntoView({block:'nearest'});}
     } else if(e.key==='Enter' || e.key===' ') {
       const word=words[Math.max(0,index)];if(word){e.preventDefault();void open(word);}
-    } else if(e.key==='Tab' && active && frame){e.preventDefault();frame.focus();}
+    } else if(e.key==='Tab' && active && audio.focus()){e.preventDefault();}
   },true);
-  window.addEventListener('message',e=>{if(frame && e.source===frame.contentWindow && e.data?.type==='pd-audio-close'){active?.closest<HTMLElement>('[data-gloss-lang]')?.focus({preventScroll:true});close();}});
   document.addEventListener('scroll',close,true);
   window.addEventListener('resize',close);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)close();});

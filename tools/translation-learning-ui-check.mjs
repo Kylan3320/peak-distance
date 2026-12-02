@@ -76,15 +76,19 @@ async function check() {
  await select('a');await popup().locator('#copy:not([disabled])').waitFor();assert.equal(await worker.evaluate(()=>queries.length),1);
  const reused=await popup().locator('.card').boundingBox();assert.equal(Math.round(reused.x),Math.round(draggedBox.x));
  // Keep the real content-script → worker → dictionary path, controlling only the HTTP response.
- await send({type:'setSetting',name:'primaryDictionary',value:'youdao'});
+ await send({type:'setSetting',name:'primaryDictionary',value:'cambridge'});
+ await context.route('https://dictionary.cambridge.org/media/gloss.mp3', route=>route.fulfill({
+   path:resolve('universal/demos/media/pronunciation/surface.mp3'),contentType:'audio/mpeg',
+ }));
  await worker.evaluate(()=>{
   const translateFetch=globalThis.fetch;globalThis.wordQueries=[];
   globalThis.fetch=(url,init)=>{
-   const u=new URL(url);if(u.hostname!=='dict.youdao.com')return translateFetch(url,init);
-   const word=u.searchParams.get('q');
-   return new Promise(resolve=>wordQueries.push({word,reply:definition=>resolve(Response.json({ec:{word:[
-    {'return-phrase':{l:{i:word}},trs:[{tr:[{l:{i:['n. '+definition]}}]}]}
-   ]}}))}));
+   const u=new URL(url);if(u.hostname!=='dictionary.cambridge.org')return translateFetch(url,init);
+   const word=decodeURIComponent(u.pathname.split('/').pop());
+   const media=word==='us'?'<audio><source type="audio/mpeg" src="/media/gloss.mp3"></audio>':'';
+   return new Promise(resolve=>wordQueries.push({word,reply:definition=>resolve(new Response(
+    '<div class="entry-body__el"><b class="headword">'+word+'</b><span class="pos">noun</span>'+media+
+    '<div class="def-block"><span class="trans dtrans">'+definition+'</span></div></div>'))}));
   };
  });
  const original=popup().locator('#original'),gloss=popup().locator('#word-gloss');
@@ -102,6 +106,7 @@ async function check() {
  await gloss.filter({hasText:'咖啡馆'}).waitFor();
  assert.equal(await gloss.locator('small').textContent(),'n.');
  assert.equal(await popup().locator('#result').textContent(),'美国政策\n咖啡！');
+ assert.equal(await gloss.locator('iframe').count(),0);
  await original.press('Escape');assert.equal(await gloss.isVisible(),false);assert.equal(await popup().count(),1);
  await dragWords('US','policy');
  assert.equal(await web.evaluate(()=>getSelection().toString()),'US policy');
@@ -113,6 +118,20 @@ async function check() {
  await until(()=>worker.evaluate(()=>wordQueries.at(-1)?.word==='us'));
  await worker.evaluate(()=>wordQueries.at(-1).reply('美国'));
  await gloss.filter({hasText:'美国'}).waitFor();
+ const soundFrame=async()=> (await gloss.locator('iframe').elementHandle()).contentFrame();
+ const player=await soundFrame();
+ await player.locator('button').click();
+ await player.waitForFunction(()=>document.querySelector('audio').currentTime>0);
+ await player.locator('button').press('Escape');
+ await gloss.waitFor({state:'hidden'});
+ assert.ok(player.isDetached());assert.equal(await popup().count(),1);
+ assert.equal(await original.evaluate(n=>n.getRootNode().activeElement===n),true);
+ await original.press('Enter');await gloss.locator('iframe').waitFor();
+ const replay=await soundFrame();
+ await replay.locator('button').click();
+ await replay.waitForFunction(()=>document.querySelector('audio').currentTime>0);
+ await word('Café').click();await gloss.filter({hasText:'咖啡馆'}).waitFor();
+ assert.ok(replay.isDetached());assert.equal(await gloss.locator('iframe').count(),0);
  console.log('PASS translation word gloss: native drag, rapid word replacement, keyboard lookup, Escape and multiword copy');
  await popup().locator('#view').click();
  const frame=web.frameLocator('#pd-floating-panel iframe');await frame.locator('#view-knowledge:not([hidden])').waitFor();await frame.locator(`.knowledge-row[data-id="${saved.id}"][open]`).waitFor();
