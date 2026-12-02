@@ -1,31 +1,31 @@
-# 通用化架构
+# 通用化目标架构
 
-当前可运行的实现是[桌面浏览器扩展](../docs/ARCHITECTURE.md)。本页描述目标架构。已确定沿用插件的学习体验。安卓播放器、Windows 取词方式和本机存储的具体接法要由原型验证。
+当前可运行的系统见[桌面扩展架构](../docs/ARCHITECTURE.md)。目标是让安卓和 Windows 共用现有学习界面与收藏规则。平台负责取得原文并操作播放器或阅读窗口，具体宿主和存储实现仍待原型验证。
 
-## 内容如何进入词卡
+## 平台与学习功能的边界
 
-| 平台负责取得什么 | 交给 Peak Distance 做什么 | 平台负责怎样返回 |
+| 平台入口 | 平台向学习界面提供 | 平台可执行的动作 |
 | --- | --- | --- |
-| 安卓视频提供视频标识、轨道、带时间的字幕和播放状态 | 按现有规则形成学习句、显示双语、点词查义，将词条连同当前原句和时间保存 | 根据字幕位置暂停、跳转或回放 |
-| Windows 或安卓阅读软件提供用户选中的文字，部分软件还提供附近原句或文档位置 | 词走查词流程，句段走翻译流程，沿用已有的收藏和复习语义 | 关闭词卡回到原阅读位置。再次打开来源取决于是否取得有效定位 |
-| Windows OCR 提供框选区域的识别文字 | 允许核对原文，再送入同一查询与收藏流程 | 关闭后回原窗口 |
+| 安卓 YouTube | 视频标识、字幕轨道、带时间的原文、播放状态 | 搜索或打开视频，暂停、定位及回放 |
+| Windows 或安卓文字选区 | 用户选中的文字，以及宿主实际提供的原句、标题或文档位置 | 打开词卡、关闭后恢复阅读焦点，有有效位置时跳回来源 |
+| Windows 图片取词 | 用户框选区域的识别文字 | 将文字送入词卡，关闭后返回原窗口 |
 
-现有[词条与来源模型](../shared/vocab.ts)区分网页和视频。新增第三种来源时应能表达「只收到选词」。窗口标题可帮助回忆出处，只有实际取得的链接、文件位置或视频时间才用于跳回。视频已有的轨道身份、原句和去重规则可以复用。
+现有[词条与来源模型](../shared/vocab.ts)区分网页和视频。原生选区需要能表达「只有选词」或「已知出处但缺少位置」。窗口标题可作来源说明，跳回原处需要有效链接、文件位置或视频时间。原文进入 Peak Distance 后，查词、翻译、去重与收藏沿用共同规则。
 
-## 学习界面与本机能力
+## 共用界面、宿主服务与存储
 
-- **优先复用现有 UI 源码。** [词卡](../shared/lookupPopup.ts)、[字幕工作区](../shared/youtubeWorkspace.ts)、[主题变量](../shared/tokens.css)和[交互图标](../shared/readingIcons.ts)已有实现。安卓应用可用系统 WebView 加载打包在应用内的这套界面。Windows 词卡可由使用系统 WebView2 的轻量窗口承载。手机适配首先处理触控、窄屏与系统返回。参考 [Android 加载本地界面](https://developer.android.com/develop/ui/views/layout/webapps/load-local-content)和 [Tauri 的系统 WebView](https://tauri.app/reference/webview-versions/)。
-- **先接通一张词卡。** 词卡目前依赖扩展 URL 加载发音页，也通过扩展消息接收更新。保留现有显示与收藏逻辑，在实际调用处接入宿主提供的资源、查询和保存操作。浏览器侧栏、后台消息和 offscreen 翻译能力由桌面扩展提供。安卓翻译先验证现有常规渠道。详见[宿主配置](../wxt.config.ts)、[查询路由](../lib/lookupService.ts)和[翻译规格](../docs/specs/translation-learning.md)。
-- **学习数据由 Peak Distance 持有。** 原型先验证本机保存、重开恢复、按来源回看。现有[学习库规范](../docs/specs/vault-collections-sync.md)描述同一电脑的目录共享。手机收藏如何到电脑复习仍待选择。手动传递或自动同步对存储和冲突处理有不同要求。学习界面在应用自有页面读写收藏与设置，YouTube 页面只提供字幕和播放信息、接收播放动作。服务凭据与调用授权留在受信任的应用环境。
+- **界面。** 可复用[词卡](../shared/lookupPopup.ts)、[字幕工作区](../shared/youtubeWorkspace.ts)、[主题变量](../shared/tokens.css)和[交互图标](../shared/readingIcons.ts)。安卓可用系统 WebView 加载应用内的学习界面，Windows 可用系统 WebView2 承载词卡窗口。[Android 本地界面](https://developer.android.com/develop/ui/views/layout/webapps/load-local-content) · [Tauri 的系统 WebView](https://tauri.app/reference/webview-versions/)
+- **宿主服务。** 现有词卡通过扩展 URL 加载发音页，通过扩展消息接收更新。桌面侧栏和 offscreen 翻译也依赖浏览器。安卓和 Windows 需要提供资源地址、消息传递及查询保存入口，安卓可用的常规翻译渠道仍待验证。[宿主配置](../wxt.config.ts) · [查询路由](../lib/lookupService.ts) · [翻译规格](../docs/specs/translation-learning.md)
+- **数据归属。** 收藏、设置、服务凭据和调用授权由受信任的 Peak Distance 应用环境持有。YouTube 网页只交换字幕、播放状态与播放动作。[现有学习库](../docs/specs/vault-collections-sync.md)通过同一电脑上的目录共享数据。手机收藏如何传到电脑仍待决定，手动传递和自动同步对冲突处理有不同要求。
 
 ## 安卓视频
 
-优先验证 Android WebView 中的移动版 YouTube。直接搜索和接收分享最终进入同一个视频页面。带起始时间的链接可请求定位，无时间参数时按普通视频打开。这样可以借用 YouTube 自己的播放界面，并把双语字幕和学习操作放在视频下方。进入全屏时，字幕能否跟随播放器需要单独验证。
+优先考虑在 Android WebView 中打开移动版 YouTube。应用内搜索和系统分享进入同一个视频页面，视频下方承载 Peak Distance 的字幕与学习操作。全屏字幕的承载方式仍待真机确认。内嵌登录受限时，用户仍可从官方 App 的首页和订阅选片。[上游移动端实现](REUSE.md)
 
-当前[桌面字幕入口](../entrypoints/youtube-inject.content.ts)匹配 `www.youtube.com`。安卓首选从 [DualSub Replay](REUSE.md)取移动页面的字幕接入与播放控制，沿用 Peak Distance 对源块、学习句和收藏的解释。上游负责取得字幕、报告时间并执行跳转，暂停和重播的目标由同一套学习规则决定，避免两个计时器分别控制播放器。桌面规则中，逐句暂停跟随源字幕块末，上一句／下一句按学习句导航，共用源块时可跳到同一块首。见[逐句暂停与导航](../docs/specs/youtube-subtitles.md#逐句暂停与导航)。
+[桌面字幕入口](../entrypoints/youtube-inject.content.ts)匹配 `www.youtube.com`。移动端候选负责取得字幕、报告时间、执行暂停或跳转。Peak Distance 根据源字幕块和学习句决定何时暂停、跳到哪里，由一套规则控制播放器。[字幕边界与导航规则](../docs/specs/youtube-subtitles.md#逐句暂停与导航)
 
-**选型依据。** 官方嵌入播放器可以暂停或跳转，公开的字幕选项不足以读取整条带时间的原文。YouTube Data API 下载字幕还要求拥有编辑该视频的权限。移动网页方案能否覆盖常看视频，以真机结果决定。若内嵌网页成为主要阻碍，再评估安卓 Firefox 中的移动扩展。它能利用浏览器登录环境，但仍需适配移动页面与扩展能力。[播放器文档](https://developers.google.com/youtube/iframe_api_reference) · [字幕下载权限](https://developers.google.com/youtube/data/reference/rest/v3/captions/download) · [Firefox 安卓扩展](https://support.mozilla.org/en-US/kb/find-and-install-add-ons-firefox-android)
+官方嵌入播放器支持暂停和跳转，但公开字幕选项不足以取得整轨原文。YouTube Data API 下载字幕要求拥有编辑该视频的权限。如果常看视频在 WebView 中普遍取不到字幕或对时不准，再评估安卓 Firefox 扩展。后者可利用浏览器登录环境，仍需适配移动网页和扩展接口。[播放器接口](https://developers.google.com/youtube/iframe_api_reference) · [字幕下载权限](https://developers.google.com/youtube/data/reference/rest/v3/captions/download) · [Firefox 安卓扩展](https://support.mozilla.org/en-US/kb/find-and-install-add-ons-firefox-android)
 
-## 浏览器外的文章
+## 浏览器外的阅读窗口
 
-Windows 候选实现由全局快捷键触发，优先通过系统辅助功能接口读当前选区，必要时借用一次复制。检测到剪贴板已被用户更新时应保留新内容。安卓入口通过系统 `ACTION_PROCESS_TEXT` 接收选区，用可关闭的小窗口承载同一词卡。宿主仅提供一个词时也能查词，无法定位来源时仍能回看已保存内容。扫描页在识别出文字后接入这条流程。外部实现与适用边界见[开源复用清单](REUSE.md)。
+Windows 候选通过全局快捷键触发，优先使用系统辅助功能接口读取选区，必要时临时复制。安卓候选通过系统 `ACTION_PROCESS_TEXT` 接收选词，以可关闭的小窗口显示词卡。扫描页在 OCR 得到文字后接入同一查询流程。是否把现成识字工具集成为一步操作，取决于实际使用频率。[选区和 OCR 候选实现](REUSE.md)
