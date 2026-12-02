@@ -833,9 +833,8 @@ dialog::backdrop {
   grid-row: 2;
   display: flex;
   align-items: stretch;
-  justify-content: space-around;
-  padding: 4px 10px max(6px, env(safe-area-inset-bottom));
-  background: var(--pd-surface);
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--paper);
   border-top: 1px solid var(--line);
 }
 .app-nav button {
@@ -843,24 +842,28 @@ dialog::backdrop {
   display: grid;
   justify-items: center;
   align-content: center;
-  gap: 2px;
-  min-height: 53px;
+  gap: 3px;
+  min-height: 56px;
   color: var(--muted);
   font-size: 11px;
-  line-height: 1.4;
+  line-height: 14px;
 }
 .app-nav svg {
-  width: 54px;
-  height: 27px;
-  padding: 4px 16px;
-  border-radius: 13px;
+  width: 24px;
+  height: 24px;
+  stroke-width: 1.8;
 }
 .app-nav [aria-current='page'] {
-  color: var(--accent);
-  font-weight: 650;
+  color: var(--ink);
 }
-.app-nav [aria-current='page'] svg {
-  background: var(--pd-selected);
+.app-nav [aria-current='page'] svg > :first-child {
+  fill: currentColor;
+}
+.app-nav [aria-current='page'] svg > :nth-child(2) {
+  stroke: var(--paper);
+}
+.app-nav button:active {
+  background: var(--pd-hover);
 }
 .app-page {
   display: flex;

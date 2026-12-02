@@ -58,7 +58,6 @@ public final class YouTubePlayer {
     private boolean installed;
     private boolean destroyed;
     private boolean backgroundPause;
-    private boolean searchHistoryReset;
     private JSONObject captionBatch;
 
     public YouTubePlayer(Activity a, Listener l) {
@@ -74,24 +73,23 @@ public final class YouTubePlayer {
         return frame;
     }
 
-    public void search(String q) {
-        String query = q == null ? "" : q.trim();
-        if (destroyed || query.isEmpty()) return;
+    public void browse(String query) {
+        if (destroyed) return;
         stopWatch();
-        searching = true;
+        closeBrowse();
         hideNotice();
-        if (results == null) results = browser(true);
-        results.setVisibility(View.VISIBLE);
-        results.onResume();
-        searchHistoryReset = true;
-        results.loadUrl(
-                new Uri.Builder()
-                        .scheme("https")
-                        .authority("m.youtube.com")
-                        .path("/results")
-                        .appendQueryParameter("search_query", query)
-                        .build()
-                        .toString());
+        searching = true;
+        results = browser(true);
+        Uri.Builder url = Uri.parse("https://m.youtube.com/").buildUpon();
+        if (!query.isEmpty()) url.path("/results").appendQueryParameter("search_query", query);
+        results.loadUrl(url.build().toString());
+    }
+
+    public void closeBrowse() {
+        searching = false;
+        WebView previous = results;
+        results = null;
+        dispose(previous);
     }
 
     public boolean restoreSearch() {
@@ -102,6 +100,11 @@ public final class YouTubePlayer {
         results.setVisibility(View.VISIBLE);
         results.onResume();
         return true;
+    }
+
+    public void browseHomeFromWatch() {
+        if (restoreSearch()) results.loadUrl("https://m.youtube.com/");
+        else browse("");
     }
 
     public void open(String id) {
@@ -270,11 +273,20 @@ public final class YouTubePlayer {
             return !destroyed && (isSearch ? searching && web == results : web == watch);
         }
 
+        boolean opensBrowseHome(WebView web, Uri uri) {
+            if (isSearch || !youtube(uri) || !"/".equals(uri.getPath())) return false;
+            main.post(() -> {
+                if (active(web)) listener.onEvent("browseHome", new JSONObject());
+            });
+            return true;
+        }
+
         @Override
         public boolean shouldOverrideUrlLoading(WebView web, WebResourceRequest request) {
             if (!request.isForMainFrame()) return false;
             if (!active(web)) return true;
             Uri uri = request.getUrl();
+            if (opensBrowseHome(web, uri)) return true;
             String id = selected(uri);
             if (id != null) {
                 if (!isSearch && id.equals(videoId)) return false;
@@ -289,7 +301,7 @@ public final class YouTubePlayer {
             if ("https".equals(uri.getScheme())
                     && ("consent.youtube.com".equals(host) || "consent.google.com".equals(host)))
                 return false;
-            return !(isSearch && youtube(uri) && "/results".equals(uri.getPath()));
+            return !(isSearch && youtube(uri));
         }
 
         @Override
@@ -312,7 +324,9 @@ public final class YouTubePlayer {
         @Override
         public void doUpdateVisitedHistory(WebView web, String url, boolean reload) {
             if (!active(web)) return;
-            String id = selected(Uri.parse(url));
+            Uri uri = Uri.parse(url);
+            if (opensBrowseHome(web, uri)) return;
+            String id = selected(uri);
             if (id == null || (!isSearch && id.equals(videoId))) return;
             // pushState navigation without a regular anchor.
             if (isSearch && web.canGoBack()) web.goBack();
@@ -330,21 +344,13 @@ public final class YouTubePlayer {
         @Override
         public void onPageFinished(WebView web, String url) {
             attach(web, url);
-            if (isSearch
-                    && searchHistoryReset
-                    && active(web)
-                    && "/results".equals(Uri.parse(url).getPath())) {
-                web.clearHistory();
-                searchHistoryReset = false;
-            }
         }
 
         void attach(WebView web, String url) {
             if (!active(web)) return;
             Uri uri = Uri.parse(url);
             if (isSearch) {
-                if (youtube(uri) && "/results".equals(uri.getPath()))
-                    web.evaluateJavascript(searchScript, null);
+                if (youtube(uri)) web.evaluateJavascript(searchScript, null);
                 return;
             }
             if (installed || notice != null || !videoId.equals(selected(uri))) return;

@@ -25,15 +25,6 @@ declare global {
     };
   }
 }
-const homeFilms: Film[] = [
-  { videoId: 'nr5Pj6GQL2o', title: 'Tour of the Moon in 4K', channel: 'NASA Goddard' },
-  { videoId: '_X0mgOOSpLU', title: 'The power of believing that you can improve', channel: 'TED' },
-  {
-    videoId: 'UF8uR6Z6KLc',
-    title: 'Steve Jobs’ 2005 Stanford Commencement Address',
-    channel: 'Stanford',
-  },
-];
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) =>
   document.querySelector<T>(selector)!;
 const root = $('#app');
@@ -94,6 +85,7 @@ function layout() {
       const data = {
         mode: page,
         height: page === 'watch' && slot ? slot.getBoundingClientRect().height : 0,
+        browseInset: page === 'search' ? $('#browse-bar').getBoundingClientRect().height : 0,
         full,
         overlay: page === 'watch' && (!!document.querySelector('dialog[open]') || watch.overlay()),
       };
@@ -128,6 +120,7 @@ function setPage(next: Page) {
   document.body.classList.toggle('watching', page === 'watch');
   $('#content-page').hidden = !['home', 'search', 'watch'].includes(next);
   $('#cinema-home').hidden = page !== 'home';
+  $('#browse-bar').hidden = page !== 'search';
   $('#watch').hidden = page !== 'watch';
   $('#book-page').hidden = next !== 'book';
   $('#chat-page').hidden = next !== 'chat';
@@ -214,7 +207,7 @@ function btn(label: string, glyph: string, action: string) {
 }
 function matchTools() {
   const head = $('#film-head');
-  if (editingSearch || page !== 'home') return;
+  if (page !== 'home' || !head.classList.contains('film-tools')) return;
   const rect = head.getBoundingClientRect();
   const meta = document
     .elementFromPoint(Math.max(0, rect.left - 1), rect.top)
@@ -223,7 +216,10 @@ function matchTools() {
 }
 function renderHome() {
   const head = $('#film-head');
-  head.className = 'film-bar' + (editingSearch ? '' : ' film-tools');
+  const films = Object.values(historyFilms)
+    .filter((f) => (f.seconds || 0) > 0)
+    .sort((a, b) => (b.seen || 0) - (a.seen || 0));
+  head.className = 'film-bar' + (editingSearch ? '' : films.length ? ' film-tools' : ' film-start-tools');
   head.innerHTML = editingSearch
     ? btn('返回', 'back', 'end') +
       '<form class="query-field film-query">' +
@@ -234,14 +230,14 @@ function renderHome() {
       '<button type="button" class="icon-btn" data-act="clear-search" data-home="clear" aria-label="清空搜索">' +
       icon('close') +
       '</button></form>'
-    : btn('搜索 YouTube', 'search', 'search') + btn('设置', 'settings', 'settings');
+    : (films.length ? btn('浏览 YouTube 首页', 'compass', 'browse') + btn('搜索 YouTube', 'search', 'search') : '') +
+      btn('设置', 'settings', 'settings');
   if (editingSearch) $<HTMLInputElement>('#film-search').value = query;
-  const saved = Object.values(historyFilms)
-    .filter((f) => (f.seconds || 0) > 0)
-    .sort((a, b) => (b.seen || 0) - (a.seen || 0));
-  const films = [...saved, ...homeFilms.filter((f) => !saved.some((x) => x.videoId === f.videoId))];
   $('#film-results').innerHTML = editingSearch
     ? ''
+    : !films.length ? '<div class="film-start"><button class="start-search" data-home="search">' +
+      icon('search') + '搜索 YouTube</button><button class="start-browse" data-home="browse">浏览 YouTube 首页' +
+      icon('arrow') + '</button></div>'
     : films
         .map(
           (f) =>
@@ -273,22 +269,33 @@ $('#cinema-home').addEventListener('submit', (e) => {
   e.preventDefault();
   if (!query.trim()) return;
   $<HTMLInputElement>('#film-search').blur();
+  openBrowse(query.trim());
+});
+function openBrowse(terms?: string, fromResults = false) {
   setPage('search');
-  void call('search', { query: query.trim() }).catch((e) => {
+  void (terms ? call('search', { query: terms }) : call('browse', { fromResults })).catch((e) => {
     setPage('home');
     report(e);
   });
+}
+$('#exit-browse').addEventListener('click', () => {
+  editingSearch = false;
+  query = '';
+  setPage('home');
 });
 $('#cinema-home').addEventListener('click', (e) => {
   const b = (e.target as Element).closest<HTMLButtonElement>('button');
   if (!b) return;
   const id = b.dataset.video;
   if (id) {
-    const f = historyFilms[id] || homeFilms.find((x) => x.videoId === id);
+    const f = historyFilms[id];
     if (f) startWatch(f, 'home');
     return;
   }
   switch (b.dataset.home) {
+    case 'browse':
+      openBrowse();
+      break;
     case 'search':
       homeTop = $('#film-results').scrollTop;
       editingSearch = true;
@@ -450,8 +457,16 @@ window.PD = {
     }
   },
   event([type, data]) {
+    if (type === 'browseHome' && page === 'watch') {
+      watch.leave();
+      flush();
+      current = null;
+      openGeneration++;
+      openBrowse(undefined, origin === 'search');
+      return;
+    }
     if (type === 'selected') {
-      const f = historyFilms[data.videoId] || homeFilms.find((x) => x.videoId === data.videoId);
+      const f = historyFilms[data.videoId];
       startWatch(f || { videoId: data.videoId, title: 'YouTube' }, data.entry, data.seconds);
       return;
     }
@@ -526,7 +541,10 @@ async function init() {
   });
   await Promise.all([library.ready, chat.ready]);
   setPage('home');
-  await call('ready');
+  const entry = await call('ready');
+  if (entry === 'launcher' && page === 'home' && !Object.values(historyFilms).some(f => (f.seconds || 0) > 0)) {
+    openBrowse();
+  }
 }
 init().catch((err) => {
   root.textContent = '无法打开学习工作区：' + (err instanceof Error ? err.message : String(err));

@@ -56,6 +56,20 @@ body dialog {
 body.learning-full .app-nav {
   display: none;
 }
+#browse-bar {
+  flex: none;
+  background: var(--paper);
+}
+#exit-browse {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding-inline: 12px;
+  color: var(--ink);
+  font-size: 13px;
+}
+#exit-browse svg { width: 18px; height: 18px; }
 .film-thumb img {
   display: block;
 }

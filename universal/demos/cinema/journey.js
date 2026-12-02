@@ -150,8 +150,7 @@ window.createCinemaJourney = function ({
   window.addEventListener('pagehide', suspend);
   window.addEventListener('pageshow', (event) => {
     if (event.persisted && !home.hidden) {
-      results(home.querySelector('#film-search')?.value || '');
-      matchFilmSurface();
+      drawHome(!!history.state?.filmSearch, history.state?.filmQuery || '');
     }
   });
   window.addEventListener('resize', matchFilmSurface);
@@ -174,18 +173,20 @@ window.createCinemaJourney = function ({
     drawHome(history.state?.filmSearch || false, history.state?.filmQuery || '');
   }
   function drawHome(searching, query = '') {
+    const films = resumableFilms();
     const searchControl = searching
       ? B('end-search', 'back', '返回') +
         `<form class="query-field film-query" action="https://m.youtube.com/results">
           <button type="submit" class="icon-btn" aria-label="提交搜索">${icon('search')}</button>
           <input id="film-search" name="search_query" type="search" placeholder="搜索 YouTube" aria-label="搜索 YouTube" enterkeyhint="search" autocomplete="off">
           ${btn('clear-search', 'close', '清空搜索')}</form>`
-      : B('search', 'search', '搜索 YouTube') + btn('settings', 'settings', '设置');
-    home.innerHTML = `<header class="film-bar${searching ? '' : ' film-tools'}"><h1 class="visually-hidden">${searching ? '搜索 YouTube' : '看视频'}</h1>
+      : (films.length ? B('browse', 'compass', '浏览 YouTube 首页') + B('search', 'search', '搜索 YouTube') : '') +
+        btn('settings', 'settings', '设置');
+    home.innerHTML = `<header class="film-bar${searching ? '' : films.length ? ' film-tools' : ' film-start-tools'}"><h1 class="visually-hidden">${searching ? '搜索 YouTube' : '看视频'}</h1>
       ${searchControl}</header><div id="film-results"></div>`;
     const input = home.querySelector('#film-search');
     if (input) input.value = query;
-    results(query);
+    results(query, films);
     const list = home.querySelector('#film-results');
     list.scrollTop = history.state?.filmScroll || 0;
     if (!searching) {
@@ -269,18 +270,23 @@ window.createCinemaJourney = function ({
   function searchUrl(query) {
     return 'https://m.youtube.com/results?search_query=' + encodeURIComponent(query);
   }
-  function results(input) {
+  function resumableFilms() {
+    return catalog.films
+      .map((film) => ({
+        film,
+        progress: savedPosition(film.id),
+        seen: Number(localStorage.getItem('peak-distance:cinema-progress:' + film.id + ':seen')) || 0,
+      }))
+      .filter((row) => row.progress > 0)
+      .sort((a, b) => b.seen - a.seen);
+  }
+  function results(input, films) {
     const pane = home.querySelector('#film-results');
     if (!home.querySelector('#film-search')) {
-      const ordered = catalog.films
-        .map((film) => ({
-          film,
-          progress: savedPosition(film.id),
-          seen: Number(localStorage.getItem('peak-distance:cinema-progress:' + film.id + ':seen')) || 0,
-        }))
-        .filter((row) => row.progress || row.film.youtubeId)
-        .sort((a, b) => Number(!!b.progress) - Number(!!a.progress) || b.seen - a.seen);
-      pane.innerHTML = ordered.map(({ film, progress }) => filmCard(film, progress, progress)).join('');
+      pane.innerHTML = films.length
+        ? films.map(({ film, progress }) => filmCard(film, progress, progress)).join('')
+        : `<div class="film-start"><button class="start-search" data-film="search">${icon('search')}搜索 YouTube</button>
+            <a class="start-browse" href="https://m.youtube.com/">浏览 YouTube 首页${icon('arrow')}</a></div>`;
       return;
     }
     const chosen = history.state?.resultQuery;
@@ -570,6 +576,9 @@ window.createCinemaJourney = function ({
       clearNative(false);
     }
     switch (d.film) {
+      case 'browse':
+        location.assign('https://m.youtube.com/');
+        break;
       case 'search':
         startSearch();
         break;

@@ -54,10 +54,14 @@ try {
               ? { active: 'openai', profiles: {} }
               : method === 'learning.reference'
                 ? { status: 200, body: JSON.stringify([[['译文']]]) }
-                : true;
+                : method === 'ready' ? (window.incomingVideo ? 'share' : 'launcher') : true;
         const reply = () => {
           PD.reply([id, result, null]);
-          if (method === 'ready') window.done = true;
+          if (method === 'ready') {
+            window.done = true;
+            if (window.incomingVideo)
+              PD.event(['selected', { videoId: window.incomingVideo, entry: 'share', seconds: 4 }]);
+          }
         };
         if (
           method === 'learning.reference' &&
@@ -70,6 +74,24 @@ try {
   });
   await page.goto('http://127.0.0.1:' + server.address().port + '/ui/index.html');
   await page.waitForFunction(() => window.done);
+  const nav = page.getByRole('navigation', { name: '主导航' });
+  await page.locator('#exit-browse').waitFor();
+  assert.ok(await page.evaluate(() => calls.some(c => c.method === 'browse')));
+  assert.equal(await nav.count(), 0);
+  await page.locator('#exit-browse').click();
+  assert.equal(await page.locator('.film-choice').count(), 0);
+  for (const tab of ['book', 'chat', 'content']) {
+    const button = nav.locator('[data-page=' + tab + ']');
+    await button.click();
+    assert.equal(await button.getAttribute('aria-current'), 'page');
+    assert.equal(await button.locator('svg').evaluate(el => el.getBoundingClientRect().width), 24);
+  }
+  await page.getByRole('button', { name: '搜索 YouTube', exact: true }).click();
+  await page.locator('#film-search').fill('skiing');
+  await page.locator('#film-search').press('Enter');
+  await page.waitForFunction(() => calls.some(c => c.method === 'search' && c.query === 'skiing'));
+  assert.equal(await nav.count(), 0);
+  await page.locator('#exit-browse').click();
   const id = 'A1234567890';
   const send = (type, p) => page.evaluate(([t, d]) => PD.event([t, d]), [type, { videoId: id, ...p }]);
   const cmd = () => page.evaluate(() => calls.filter((c) => c.method === 'control'));
@@ -292,6 +314,24 @@ try {
     await page.locator('.app-nav [data-page=content]').click();
   }
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  const entryUrl = page.url();
+  await page.addInitScript(() => {
+    if (location.search === '?resume') {
+      localStorage.setItem('video-history', JSON.stringify({
+        A1234567890: { videoId: 'A1234567890', title: 'Two sentences', seconds: 2, seen: 1 },
+      }));
+    } else if (location.search === '?share') {
+      localStorage.removeItem('video-history');
+      window.incomingVideo = 'A1234567890';
+    }
+  });
+  await page.goto(entryUrl + '?resume');
+  await page.locator('.film-choice').getByText('Two sentences').waitFor();
+  assert.equal(await page.locator('.film-choice').count(), 1);
+  assert.ok(!await page.evaluate(() => calls.some(c => c.method === 'browse')));
+  await page.goto(entryUrl + '?share');
+  await page.waitForFunction(() => calls.some(c => c.method === 'open' && c.videoId === 'A1234567890'));
+  assert.ok(!await page.evaluate(() => calls.some(c => c.method === 'browse')));
   console.log(
     '390px watch UI passed: block-end replay, native seek rearm, bounded resume, second-sentence word, range question, legacy bookmarks, late word fill/removal, near-boundary pause and real local ASR prediction.',
     sentences,

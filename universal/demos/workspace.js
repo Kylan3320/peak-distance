@@ -3,7 +3,9 @@
   const lesson = window.peakLesson;
   const cues = lesson.cues;
   const icons = {
-    book: '<path d="M3 5.5c3.5-1.5 6-1 9 1 3-2 5.5-2.5 9-1v14c-3.5-1.5-6-1-9 1-3-2-5.5-2.5-9-1zM12 6.5v14"/>',
+    home: '<path d="m2.5 10 9.5-7.5 9.5 7.5-1.5 0v11h-6v-7h-4v7H4V10z"/>',
+    compass: '<circle cx="12" cy="12" r="9"/><path d="m16 8-2.5 5.5L8 16l2.5-5.5z"/>',
+    book: '<path d="M3 5.5c3.5-1.5 6-1 9 1 3-2 5.5-2.5 9-1v14c-3.5-1.5-6-1-9 1-3-2-5.5-2.5-9-1z"/><path d="M12 6.5v13"/>',
     chat: '<path d="M5 4.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8l-6 4v-4H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2Z"/><path d="M7.5 9h9m-9 4h6"/>',
     compose:
       '<path d="M13 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M10 14l.5-3.5L18 3l3 3-7.5 7.5z"/>',
@@ -143,7 +145,7 @@
   <section class="app-page" id="book-page" aria-label="生词本" hidden></section>
   <section class="app-page" id="chat-page" aria-label="对话" hidden></section>
   <nav class="app-nav" aria-label="主导航">
-    <button data-page="content" aria-current="page">${icon('screen')}<span>当前内容</span></button>
+    <button data-page="content" aria-current="page">${icon('home')}<span>看视频</span></button>
     <button data-page="book">${icon('book')}<span>生词本</span></button>
     <button data-page="chat">${icon('chat')}<span>对话</span></button>
   </nav>

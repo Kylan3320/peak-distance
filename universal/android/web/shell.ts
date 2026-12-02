@@ -3,13 +3,14 @@ const btn = (action: string, glyph: string, label: string) =>
   `<button type="button" class="icon-btn" data-act="${action}" aria-label="${label}" title="${label}">${icon(glyph)}</button>`;
 export const shell = `
 <section id="content-page" class="page" aria-label="看视频">
+  <div id="browse-bar" hidden><button type="button" id="exit-browse">${icon('back')}返回学习页</button></div>
   <section id="cinema-home" aria-label="选片"><header id="film-head" class="film-bar film-tools"></header><div id="film-results"></div></section>
   <section id="watch" aria-label="观看视频" hidden></section>
 </section>
 <section id="book-page" class="app-page" aria-label="生词本" hidden></section>
 <section id="chat-page" class="app-page" aria-label="对话" hidden></section>
   <nav class="app-nav" aria-label="主导航">
-    <button data-page="content" aria-current="page">${icon('screen')}<span>看视频</span></button>
+    <button data-page="content" aria-current="page">${icon('home')}<span>看视频</span></button>
     <button data-page="book">${icon('book')}<span>生词本</span></button>
     <button data-page="chat">${icon('chat')}<span>对话</span></button>
   </nav>

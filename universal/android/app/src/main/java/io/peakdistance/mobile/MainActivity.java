@@ -28,7 +28,7 @@ public final class MainActivity extends Activity implements YouTubePlayer.Listen
     private LibraryFiles libraryFiles;
     private String mode = "home";
     private boolean webReady, overlay, full, paused;
-    private double slotHeight;
+    private double slotHeight, browseInset;
     private JSONObject shared;
 
     @Override
@@ -158,8 +158,10 @@ public final class MainActivity extends Activity implements YouTubePlayer.Listen
                                                                 .getDisplayMetrics()
                                                                 .density));
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) media.getLayoutParams();
-        if (lp.height != height) {
+        int top = search ? (int) Math.round(browseInset * getResources().getDisplayMetrics().density) : 0;
+        if (lp.height != height || lp.topMargin != top) {
             lp.height = height;
+            lp.topMargin = top;
             media.setLayoutParams(lp);
         }
         media.setVisibility(View.VISIBLE);
@@ -199,14 +201,18 @@ public final class MainActivity extends Activity implements YouTubePlayer.Listen
                             switch (method) {
                                 case "ready":
                                     webReady = true;
+                                    result = shared == null ? "launcher" : "share";
                                     break;
                                 case "finish":
                                     finish();
                                     break;
                                 case "layout":
+                                    if ("search".equals(mode) && "home".equals(p.getString("mode")))
+                                        player.closeBrowse();
                                     mode = p.getString("mode");
                                     overlay = p.optBoolean("overlay");
                                     slotHeight = p.optDouble("height", 0);
+                                    browseInset = p.optDouble("browseInset", 0);
                                     if (full != p.optBoolean("full")) {
                                         full = p.optBoolean("full");
                                         updateBars();
@@ -215,7 +221,11 @@ public final class MainActivity extends Activity implements YouTubePlayer.Listen
                                     layoutPlayer();
                                     break;
                                 case "search":
-                                    player.search(p.getString("query"));
+                                    player.browse(p.getString("query"));
+                                    break;
+                                case "browse":
+                                    if (p.optBoolean("fromResults")) player.browseHomeFromWatch();
+                                    else player.browse("");
                                     break;
                                 case "restoreSearch":
                                     result = player.restoreSearch();
