@@ -20,9 +20,8 @@ window.createCinemaServices = function ({ app, icon, enterLayer, leaveLayer }) {
   app.append(dialog);
   const editor = dialog.querySelector('.plugin-ai-settings');
   const root = editor.attachShadow({ mode: 'open' });
-  root.innerHTML =
-    '<link rel="stylesheet" href="../../shared/theme.css"><link rel="stylesheet" href="cinema/connection.css">' +
-    aiSettingsMarkup;
+  root.innerHTML = aiSettingsMarkup;
+  loadCinemaStyles(root, ['../../shared/theme.css', 'cinema/connection.css']);
   localize(root);
   const byId = (id) => root.getElementById(id);
   const fields = byId('ai-fields'),

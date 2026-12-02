@@ -6,20 +6,34 @@
   <meta name="theme-color" content="#faf9f6">
   <title>看视频 · Peak Distance</title>
   <link rel="icon" href="../../public/brand/peak-icon.png">
-  <link rel="stylesheet" href="../../shared/tokens.css">
-  <link rel="stylesheet" href="workspace.css">
-  <link rel="stylesheet" href="cinema/journey.css">
-  <script src="lesson.js" defer></script>
-  <script src="cinema/catalog.js" defer></script>
-  <script src="cinema/notebook.js" defer></script>
-  <script src="study-pages.js" defer></script>
-  <script src="cinema/provider-protocol.js" defer></script>
-  <script src="cinema/services.js" defer></script>
-  <script src="cinema/model-menu.js" defer></script>
-  <script src="cinema/conversation.js" defer></script>
-  <script src="cinema/journey.js" defer></script>
-  <script src="cinema/vault.js" defer></script>
-  <script src="workspace.js" defer></script>
+  <script>
+    // A new preview must not combine its markup with scripts from an earlier visit.
+    const cinemaRevision = new URLSearchParams(location.search).get('v') || String(Date.now());
+    const cinemaAsset = (path) => path + '?v=' + encodeURIComponent(cinemaRevision);
+    function loadCinemaStyles(root, paths) {
+      for (const path of paths) {
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = cinemaAsset(path);
+        root.append(link);
+      }
+    }
+    loadCinemaStyles(document.head, ['../../shared/tokens.css', 'workspace.css', 'cinema/journey.css']);
+  </script>
 </head>
-<body data-layout="cinema"><main id="app"><noscript>此演示需要启用 JavaScript。</noscript></main></body>
+<body data-layout="cinema">
+  <main id="app"><noscript>此演示需要启用 JavaScript。</noscript></main>
+  <script>
+    for (const path of [
+      'lesson.js', 'cinema/catalog.js', 'cinema/notebook.js', 'study-pages.js',
+      'cinema/provider-protocol.js', 'cinema/services.js', 'cinema/model-menu.js',
+      'cinema/conversation.js', 'cinema/journey.js', 'cinema/vault.js', 'workspace.js',
+    ]) {
+      const script = document.createElement('script');
+      script.async = false;
+      script.src = cinemaAsset(path);
+      document.head.append(script);
+    }
+  </script>
+</body>
 </html>
