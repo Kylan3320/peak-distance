@@ -950,7 +950,10 @@
 .notebook-point summary {
   -webkit-tap-highlight-color: transparent;
   display: grid;
-  grid-template-columns: 1fr 40px;
+  grid-template-columns: minmax(0, 1fr) 40px;
+  gap: 4px 6px;
+  min-height: 48px;
+  align-content: center;
   align-items: center;
   cursor: pointer;
   list-style: none;
@@ -958,23 +961,33 @@
 .notebook-point summary::-webkit-details-marker {
   display: none;
 }
-.notebook-point summary span {
-  font: 550 15px/1.5 var(--pd-font-ui);
+.notebook-point summary > span {
+  font: 400 16px/1.6 var(--pd-font-reading);
+  overflow-wrap: anywhere;
 }
 .notebook-point summary small {
+  grid-column: 1;
   color: var(--muted);
   font: 400 12px/1.5 var(--pd-font-ui);
+  overflow-wrap: anywhere;
 }
 .notebook-point summary svg {
   grid-column: 2;
-  grid-row: 1 / span 2;
+  grid-row: 1;
   justify-self: center;
   color: var(--muted);
 }
+.notebook-point[open] summary {
+  min-height: 44px;
+}
+.notebook-point[open] summary small {
+  display: none;
+}
 .notebook-point > p {
-  margin-block: 12px 4px;
-  font: 400 14px/1.7 var(--pd-font-ui);
+  margin-block: 2px 4px;
+  font: 400 14px/1.6 var(--pd-font-ui);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 #cinema-model-menu {
   position: absolute;
