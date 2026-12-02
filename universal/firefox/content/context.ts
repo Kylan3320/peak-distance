@@ -69,11 +69,17 @@ export function pageSelection(range: Range): SelectionRef | undefined {
   if (/(^|\.)(x|twitter)\.com$/.test(location.hostname)) {
     const post = first.closest('article');
     if (!post || post !== end.closest('article')) return;
+    // X's guest pages link from x.com to m.x.com with app-launch query parameters.
     const anchors = [...post.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]')]
-      .filter(a => a.closest('article') === post && /\/(?:i\/web|[\w]+)\/status\/\d+\/?$/.test(a.pathname) && a.origin === location.origin);
-    const link = anchors.find(a => a.querySelector('time')) ?? anchors[0];
+      .filter(a => a.closest('article') === post && a.protocol === 'https:' &&
+        /^(?:(?:m|www|mobile)\.)?(?:x|twitter)\.com$/i.test(a.hostname) &&
+        /^\/(?:i\/web|\w+)\/status\/\d+\/?$/.test(a.pathname));
+    const paths = new Set(anchors.map(a => a.pathname.replace(/\/$/, '')));
+    const link = anchors.find(a => a.querySelector('time')) ??
+      anchors.find(a => a.pathname.replace(/\/$/, '') === location.pathname.replace(/\/$/, '')) ??
+      (paths.size === 1 ? anchors[0] : undefined);
     if (!link) return;
-    url = link.origin + link.pathname;
+    url = 'https://x.com' + link.pathname.replace(/\/$/, '');
     title = clean(post.querySelector('[data-testid="User-Name"]')?.textContent || '') || title;
   }
   const markup = first.closest('[lang]')?.getAttribute('lang');

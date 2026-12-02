@@ -37,7 +37,8 @@ try {
         if (m.kind === 'lookup') {
           if (m.item.trackLang==='fr' && !m.item.word && window.failTranslate) return {status:'error',message:'常规翻译暂不可用'};
           const translation = {'Oui.':'是。','Dans la':'在','maison.':'屋里。','Dans la maison.':'在屋里。'}[m.item.text] || '测试译文';
-          return m.item.word ? {status:'ok',data:{definition:'测试释义',source:'测试词典'}} : {status:'ok',data:{translation,source:'测试翻译'}};
+          return m.item.word ? {status:'ok',data:{definition:'测试释义',source:'测试词典',
+            ...(m.item.word === 'First' && {audioUrl:'https://dictionary.cambridge.org/media/example.mp3'})}} : {status:'ok',data:{translation,source:'测试翻译'}};
         }
         if (m.kind === 'ask') return {status:'ok',data:{answer:'带原文的回答',conversationId:'chat1',messageId:'turn1'}};
         if (m.kind.startsWith('save')) { if (window.offline) return {status:'pending'}; bookmarks.push(key); return {status:'saved'}; }
@@ -70,6 +71,7 @@ try {
   await btn('查词').tap();
   await page.getByText('测试释义').waitFor();
   assert.deepEqual(await call('lookup'), {title:'À Paris',url:'https://article.example/read',text:'Le monde avance.',lang:'fr',word:'monde'});
+  assert.equal(await btn('播放词语发音').count(), 0);
   await btn('收藏这个词和原句').tap();
   await page.getByText('已收藏',{exact:true}).waitFor();
   await page.evaluate(()=>{window.learningStatus='known'; window.libraryChange({type:'pd-library-change'});});
@@ -104,8 +106,12 @@ try {
   await page.getByText('待同步',{exact:true}).waitFor();
   assert.equal(await btn('收藏这个词和原句').getAttribute('aria-pressed'),'false');
 
-  const article = (id,user,body) => '<article><a href="/' + user + '/status/' + id + '"><time>Today</time></a><div data-testid="User-Name">' + user +
-    '</div><p id="post' + id + '" lang="en">' + body + '</p></article>';
+  const article = (id,user,body) => {
+    const link = id === 10 ? '<a href="/' + user + '/status/' + id + '"><time>Today</time></a>' :
+      '<a href="https://m.x.com/' + user + '/status/' + id + '?launch_app_store=true">See this post</a>';
+    return '<article>' + link + '<div data-testid="User-Name">' + user +
+      '</div><p id="post' + id + '" lang="en">' + body + '</p></article>';
+  };
   await show('https://x.com/home','<title>X</title>' + article(10,'first','First post with the word peak.') + article(20,'second','A second peak rises.'));
   for (const id of [10,20]) {
     await select('#post'+id,'peak');
@@ -147,6 +153,7 @@ try {
   await page.getByText('测试释义').waitFor();
   assert.equal(await page.locator('video').evaluate(v=>v.paused),true);
   const word = await call('lookup');
+  assert.ok(await btn('播放词语发音').isVisible());
   assert.equal(word.videoId,id); assert.equal(word.startMs,0); assert.equal(word.text,'First sentence.');
   assert.equal(word.uniqueLegacyCue,true);
   assert.doesNotMatch(word.trackId,/fmt=|pot=/);

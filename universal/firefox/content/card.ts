@@ -7,7 +7,6 @@ export class LearningCard {
   readonly sheet = el('section', 'sheet');
   private owner?: Item;
   private audio?: HTMLAudioElement;
-  private say?: SpeechSynthesisUtterance;
   private refreshState?: () => void;
   private conversationId?: string;
   private draft = '';
@@ -46,8 +45,6 @@ export class LearningCard {
   private stopSound() {
     this.audio?.pause();
     this.audio = undefined;
-    if (this.say) window.speechSynthesis?.cancel();
-    this.say = undefined;
   }
   private head(item: Item, name: string) {
     if (!this.owner) this.onOpen();
@@ -127,20 +124,14 @@ export class LearningCard {
     details.append(el('summary', '', '原句与详情'), el('blockquote', '', item.text), senses);
     const toolbar = el('div', 'tools');
     let hit: ReplyData | undefined;
-    if (item.word) {
-      header.insertBefore(action('volume', '播放词语发音', () => {
-        this.stopSound();
-        if (isDictionaryAudioUrl(hit?.audioUrl)) {
-          this.audio = new Audio(hit.audioUrl);
-          void this.audio.play().catch(() => { notice.textContent = '发音播放失败'; });
-        } else if (window.speechSynthesis && typeof SpeechSynthesisUtterance === 'function') {
-          this.say = new SpeechSynthesisUtterance(item.word);
-          this.say.lang = item.trackLang || item.lang || '';
-          this.say.onerror = () => { if (this.owner === item) notice.textContent = '此语言的设备朗读不可用'; };
-          window.speechSynthesis.speak(this.say);
-        } else notice.textContent = '此语言暂无可用发音';
-      }), close);
-    }
+    const pronunciation = action('volume', '播放词语发音', () => {
+      if (!isDictionaryAudioUrl(hit?.audioUrl)) return;
+      this.stopSound();
+      this.audio = new Audio(hit.audioUrl);
+      void this.audio.play().catch(() => { notice.textContent = '发音播放失败'; });
+    });
+    pronunciation.hidden = true;
+    if (item.word) header.insertBefore(pronunciation, close);
     header.insertBefore(this.bookmark(item, !!item.word, notice, toolbar), close);
     const lookup = async () => {
       retry.disabled = true;
@@ -148,6 +139,7 @@ export class LearningCard {
       const reply = await command('lookup', item);
       if (this.owner !== item || !meaning.isConnected) return;
       hit = reply.data;
+      pronunciation.hidden = !isDictionaryAudioUrl(hit?.audioUrl);
       retry.disabled = false;
       const value = item.word ? hit?.definition : hit?.translation;
       if (typeof value !== 'string' || !value) {
