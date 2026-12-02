@@ -139,8 +139,12 @@ window.createCinemaJourney = function ({
   video.addEventListener('ended', remember);
   window.addEventListener('pagehide', remember);
   window.addEventListener('pageshow', (event) => {
-    if (event.persisted && !home.hidden) results(home.querySelector('#film-search')?.value || '');
+    if (event.persisted && !home.hidden) {
+      results(home.querySelector('#film-search')?.value || '');
+      matchFilmSurface();
+    }
   });
+  window.addEventListener('resize', matchFilmSurface);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) remember();
   });
@@ -162,13 +166,28 @@ window.createCinemaJourney = function ({
   function drawHome(searching, query = '') {
     const searchControl = searching
       ? `${B('end-search', 'back', '返回选片')}<label class="film-query"><input id="film-search" type="search" placeholder="搜索视频或字幕" aria-label="搜索视频或字幕" autocomplete="off"></label>`
-      : `<button type="button" class="film-search-trigger" data-film="search">${icon('search')}搜索视频或字幕</button>`;
-    home.innerHTML = `<header class="film-bar"><h1 class="visually-hidden">${searching ? '搜索视频' : '看视频'}</h1>
+      : B('search', 'search', '搜索视频或字幕');
+    home.innerHTML = `<header class="film-bar${searching ? '' : ' film-tools'}"><h1 class="visually-hidden">${searching ? '搜索视频' : '看视频'}</h1>
       ${searchControl}${btn('settings', 'settings', '设置')}</header><div id="film-results"></div>`;
     const input = home.querySelector('#film-search');
     if (input) input.value = query;
     results(query);
-    home.querySelector('#film-results').scrollTop = history.state?.filmScroll || 0;
+    const list = home.querySelector('#film-results');
+    list.scrollTop = history.state?.filmScroll || 0;
+    if (!searching) {
+      list.addEventListener('scroll', matchFilmSurface, { passive: true });
+      matchFilmSurface();
+    }
+  }
+  function matchFilmSurface() {
+    const tools = home.querySelector('.film-tools');
+    if (!tools || home.hidden || getPage() !== 'content') return;
+    // Sample beside the buttons; drop the scrim only while their full height is over the text row.
+    const { left, top, bottom } = tools.getBoundingClientRect();
+    const beneath = document.elementFromPoint(left - 1, top);
+    if (!beneath?.closest('#film-results')) return;
+    const info = beneath.closest('.film-choice-info');
+    tools.classList.toggle('on-paper', !!info && info.getBoundingClientRect().bottom >= bottom);
   }
   function rememberFilmScroll() {
     history.replaceState(
