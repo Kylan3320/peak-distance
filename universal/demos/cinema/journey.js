@@ -17,6 +17,7 @@ window.createCinemaJourney = function ({
   drawList,
   notify,
 }) {
+  const catalog = window.cinemaCatalog;
   const cues = lesson.cues,
     content = app.querySelector('#content-page'),
     list = app.querySelector('#list');
@@ -50,9 +51,14 @@ window.createCinemaJourney = function ({
     pick = null,
     nativeRef = null,
     nativeWasPlaying = false;
-  try {
-    position = Number(localStorage.getItem(progressKey)) || 0;
-  } catch {}
+  function savedPosition(id) {
+    try {
+      return Number(localStorage.getItem('peak-distance:cinema-progress:' + id)) || 0;
+    } catch {
+      return 0;
+    }
+  }
+  position = savedPosition(lesson.id);
   const home = document.createElement('section');
   home.id = 'cinema-home';
   home.setAttribute('aria-label', '选片');
@@ -86,8 +92,9 @@ window.createCinemaJourney = function ({
         play();
       resumeQuestion = false;
     },
-    onOrigin(i) {
-      openVideo(cues[i][0]);
+    onOrigin(i, id) {
+      const film = catalog.find(id);
+      openFilm(film.id, film.cues[i][0]);
     },
   });
   const B = (action, glyph, label) =>
@@ -131,6 +138,9 @@ window.createCinemaJourney = function ({
   video.addEventListener('pause', remember);
   video.addEventListener('ended', remember);
   window.addEventListener('pagehide', remember);
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted && !home.hidden) results(home.querySelector('#film-search')?.value || '');
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) remember();
   });
@@ -167,50 +177,62 @@ window.createCinemaJourney = function ({
     drawHome(true);
     home.querySelector('#film-search').focus();
   }
-  function sharedTime(text) {
+  function sharedClip(text) {
     try {
-      const u = new URL(text),
-        h = new URLSearchParams(u.hash.slice(1));
+      const url = new URL(text),
+        hash = new URLSearchParams(url.hash.slice(1));
+      const film = catalog.find(hash.get('video')),
+        time = Number(hash.get('t') || 0);
       if (
-        u.origin !== location.origin ||
-        u.pathname !== location.pathname ||
-        h.get('video') !== lesson.id
+        url.origin === location.origin &&
+        url.pathname === location.pathname &&
+        film &&
+        Number.isFinite(time)
       )
-        return null;
-      const t = Number(h.get('t') || 0);
-      return Number.isFinite(t) ? Math.max(0, Math.min(t, lesson.duration - 0.1)) : null;
+        return { film, time: Math.max(0, Math.min(time, film.duration - 0.1)) };
     } catch {
-      return null;
+      /* Ordinary search terms are not URLs. */
     }
+    return null;
+  }
+  function openFilm(id, time) {
+    if (id === lesson.id) {
+      openVideo(time);
+      return;
+    }
+    const url = new URL(location.href);
+    url.searchParams.set('film', id);
+    url.hash = new URLSearchParams({ video: id, t: time, play: '1', from: getPage() });
+    location.assign(url.href);
+  }
+  function filmCard(film, progress, time) {
+    return `<button class="film-choice" data-open-film="${time}" data-film-id="${film.id}" aria-label="${progress ? '继续观看' : '播放'}：${esc(film.chinese)}">
+      <span class="film-thumb"><img src="${film.poster}" alt=""><time>${clock(Math.round(film.duration))}</time>
+      ${progress > 0 ? '<progress value="' + progress + '" max="' + film.duration + '" aria-label="观看进度"></progress>' : ''}</span>
+      <span class="film-choice-info"><img class="film-avatar" src="../../public/brand/peak-icon.png" alt=""><span><strong>${esc(film.chinese)}</strong>
+      <small>Peak Distance · ${progress > 1 ? '上次看到 ' + clock(progress) : '英语旁白'}</small></span></span></button>`;
   }
   function results(input) {
-    const out = home.querySelector('#film-results'),
-      q = input.trim().toLowerCase();
-    const time = sharedTime(input.trim());
-    const matches = q
-      ? cues.map((_, i) => i).filter((i) => (cues[i][1] + cues[i][2]).toLowerCase().includes(q))
-      : [];
-    const titleMatch =
-      !q || time !== null || (lesson.title + lesson.chinese + ' 月球').toLowerCase().includes(q);
-    const start = time ?? position;
-    out.innerHTML =
-      (titleMatch
-        ? `<button class="film-choice" data-open-film="${start}" aria-label="${time !== null ? '从 ' + clock(time) + ' 打开' : position > 1 ? '继续观看' : '播放'}：${esc(lesson.chinese)}">
-          <span class="film-thumb"><img src="media/moon-cover.jpg" alt=""><time>${clock(Math.round(lesson.duration))}</time>
-          ${position > 0 ? '<progress value="' + position + '" max="' + lesson.duration + '" aria-label="观看进度"></progress>' : ''}</span>
-          <span class="film-choice-info"><img class="film-avatar" src="../../public/brand/peak-icon.png" alt=""><span><strong>${esc(lesson.chinese)}</strong>
-          <small>Peak Distance · ${position > 1 ? '上次看到 ' + clock(position) : '英语旁白'}</small></span></span></button>`
-        : '') +
-      (matches.length
-        ? `<h2>匹配的字幕</h2>` +
-          matches
-            .map(
-              (i) =>
-                `<button class="chapter" data-open-film="${cues[i][0]}"><time>${clock(cues[i][0])}</time><span lang="en">${esc(cues[i][1])}</span>${icon('play')}</button>`,
-            )
-            .join('')
-        : '') +
-      (!titleMatch && !matches.length ? '<p class="empty">片库中没有找到匹配的视频或字幕。</p>' : '');
+    const q = input.trim().toLowerCase(),
+      clip = sharedClip(input.trim()),
+      cards = [],
+      lines = [];
+    for (const film of catalog.films) {
+      const progress = savedPosition(film.id);
+      if (!q || clip?.film === film || (film.title + film.chinese + film.id).toLowerCase().includes(q))
+        cards.push(filmCard(film, progress, clip?.time ?? progress));
+      if (q && !clip)
+        for (const [time, en, zh] of film.cues) {
+          if ((en + zh).toLowerCase().includes(q))
+            lines.push(
+              `<button class="chapter" data-open-film="${time}" data-film-id="${film.id}"><time>${clock(time)}</time><span lang="en">${esc(en)}<small>${esc(film.chinese)}</small></span>${icon('play')}</button>`,
+            );
+        }
+    }
+    home.querySelector('#film-results').innerHTML =
+      cards.join('') +
+      (lines.length ? '<h2>匹配的字幕</h2>' + lines.join('') : '') +
+      (!cards.length && !lines.length ? '<p class="empty">没有找到相关视频或字幕。</p>' : '');
   }
   function ask(reference) {
     const r = reference,
@@ -398,11 +420,13 @@ window.createCinemaJourney = function ({
     if (!b) return;
     const d = b.dataset;
     if (d.openFilm !== undefined) {
-      openVideo(Number(d.openFilm));
+      openFilm(d.filmId, Number(d.openFilm));
       return;
     }
     if (d.askRow !== undefined) {
-      askAt(Number(d.askRow), d.refWord || undefined);
+      const i = Number(d.askRow),
+        film = catalog.find(d.filmId) || lesson;
+      ask({ filmId: film.id, from: i, to: i, text: film.cues[i][1], word: d.refWord || undefined });
       return;
     }
     if (d.pickCue !== undefined) {
@@ -496,6 +520,15 @@ window.createCinemaJourney = function ({
     const h = new URLSearchParams(location.hash.slice(1));
     if (h.get('video') === lesson.id || h.has('t')) {
       home.hidden = true;
+      if (h.get('play') === '1') {
+        const url = new URL(location.href);
+        const from = h.get('from');
+        h.delete('play');
+        h.delete('from');
+        url.hash = h;
+        history.replaceState({ ...history.state, fromFilmHome: from === 'content' }, '', url);
+        openVideo(Number(h.get('t')) || 0, true, false);
+      }
     } else if (history.state?.cinemaWatch) {
       home.hidden = true;
       if (getPage() === 'content') openVideo(position, false, false);
@@ -503,12 +536,13 @@ window.createCinemaJourney = function ({
     history.replaceState({ ...history.state, cinemaWatch: home.hidden }, '');
   }
   window.addEventListener('hashchange', () => {
-    const t = sharedTime(location.href);
-    if (t !== null) openVideo(t, false, false);
+    const clip = sharedClip(location.href);
+    if (clip && clip.film.id !== lesson.id) location.reload();
+    else if (clip) openVideo(clip.time, false, false);
   });
   window.addEventListener('popstate', (e) => {
     if (e.state?.peakPage && e.state.peakPage !== 'content') return;
-    if (e.state?.cinemaWatch ?? sharedTime(location.href) !== null) {
+    if (e.state?.cinemaWatch ?? sharedClip(location.href) !== null) {
       home.hidden = true;
       delete content.dataset.library;
     } else if (home.hidden) openHome(false);
@@ -520,6 +554,7 @@ window.createCinemaJourney = function ({
   return {
     conversation,
     init,
+    openFilm,
     askAt,
     pickedRows,
     rowActions,

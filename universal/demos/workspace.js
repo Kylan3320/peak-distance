@@ -82,11 +82,13 @@
   const endOf = (i) => starts[i + 1] ?? lesson.duration;
   const unique = (s) => [...new Set(s)];
   const keyOf = (i, word = '') => i + '|' + word;
-  const storageKey = 'peak-distance:moon-demo:v1';
+  const sharedPrefs = 'peak-distance:moon-demo:v1';
+  const storageKey = cinemaEntry ? 'peak-distance:cinema-prefs:v1' : sharedPrefs;
   const urlState = new URLSearchParams(location.hash.slice(1));
   let prefs;
   try {
-    prefs = JSON.parse(localStorage.getItem(storageKey) || '{}') || {};
+    prefs =
+      JSON.parse(localStorage.getItem(storageKey) || localStorage.getItem(sharedPrefs) || '{}') || {};
   } catch {
     prefs = {};
   }
@@ -94,7 +96,12 @@
     const [n, w] = String(key).split('|');
     return !!cues[n] && (w === '' || Object.hasOwn(lesson.words, w));
   };
-  const transferred = urlState.has('marks') ? urlState.get('marks').split(',') : prefs.marks;
+  const catalog = cinemaEntry ? window.cinemaCatalog : null;
+  const transferred = urlState.has('marks')
+    ? urlState.get('marks').split(',')
+    : catalog
+      ? catalog.getMarks(lesson)
+      : prefs.marks;
   const marks = new Set((Array.isArray(transferred) ? transferred : []).filter(validMark));
   const theme = urlState.get('theme') || prefs.theme;
   document.documentElement.dataset.pdTheme = theme === 'classic' ? 'classic' : 'simple';
@@ -136,15 +143,15 @@
   <section class="page" id="content-page" aria-label="当前内容">
     <section class="stage-panel" aria-label="视频和双语字幕">
       <div class="film-wrap"><div class="film">
-        <video id="movie" playsinline preload="auto" poster="media/moon-cover.jpg" aria-label="读懂月球表面，英语旁白"></video>
+        <video id="movie" playsinline preload="auto" poster="${lesson.poster || 'media/moon-cover.jpg'}" aria-label="${esc(lesson.chinese)}，英语旁白"></video>
         <button class="film-hit" data-act="surface" aria-label="播放视频"><span>${icon('play')}</span></button>
         <div class="transport"><input id="scrub" type="range" min="0" max="${lesson.duration}" step="0.01" value="0" aria-label="视频进度">
-          <div class="player-row"><span class="time"><span id="elapsed">0:00</span> / 0:28</span><span class="spacer"></span>
+          <div class="player-row"><span class="time"><span id="elapsed">0:00</span> / ${clock(Math.round(lesson.duration))}</span><span class="spacer"></span>
           ${btn('volume', 'volume', '静音')}${btn('bilingual', 'captions', '关闭双语字幕')}${btn('fullscreen', 'expand', '全屏播放')}</div>
         </div>
       </div></div>
       <div class="caption-band"><div class="focus-lines" aria-label="当前字幕"></div></div>
-      <p class="media-error" hidden>无法播放此视频。<a href="media/reading-the-moon.mp4">打开视频文件</a></p>
+      <p class="media-error" hidden>无法播放此视频。<a href="${lesson.media || 'media/reading-the-moon.mp4'}">打开视频文件</a></p>
     </section>
     <div class="watch-title"><h1>${esc(lesson.chinese)}</h1><div class="context-actions">
       ${btn('ask-cue', 'compose', '就当前句新建对话')}${btn('settings', 'settings', '设置')}</div></div>
@@ -202,6 +209,7 @@
     });
   const pages = window.createStudyPages({
     conversation: cinema?.conversation,
+    catalog,
     lesson,
     marks,
     icon,
@@ -209,7 +217,11 @@
     esc,
     clock,
     notify,
-    onJump(i) {
+    onJump(i, filmId) {
+      if (cinema && filmId && filmId !== lesson.id) {
+        cinema.openFilm(filmId, catalog.find(filmId).cues[i][0]);
+        return;
+      }
       if (cinema) cinema.showPlayer();
       goToPage('content');
       jump(i);
@@ -221,7 +233,17 @@
       draw();
       list.scrollTop = 0;
     },
-    onRemove(i, word) {
+    onRemove(i, word, filmId) {
+      if (catalog && filmId !== lesson.id) {
+        const film = catalog.find(filmId);
+        catalog.setMarks(
+          film,
+          catalog.getMarks(film).filter((mark) => mark !== keyOf(i, word)),
+        );
+        notify('已从收藏移除');
+        pages.showBook();
+        return;
+      }
       toggleMark(i, word);
     },
   });
@@ -281,7 +303,7 @@
         storageKey,
         JSON.stringify({
           theme: document.documentElement.dataset.pdTheme,
-          marks: [...marks],
+          ...(catalog ? {} : { marks: [...marks] }),
           autoPause,
           bilingualOn,
           showTranslation,
@@ -647,7 +669,9 @@
       marks.add(key);
       notify(word ? '已收藏词条和原句' : '已收藏整句');
     }
-    storePrefs();
+    if (catalog) {
+      if (!catalog.setMarks(lesson, marks)) notify('收藏已更新，仅在本次打开时保留');
+    } else storePrefs();
     draw();
     if (currentPage === 'book') pages.showBook();
     if (opened) document.querySelector('.word-card [data-save]')?.focus({ preventScroll: true });
@@ -966,13 +990,14 @@
   });
   draw();
   if (urlState.has('marks') || urlState.has('theme')) {
+    if (catalog && urlState.has('marks')) catalog.setMarks(lesson, marks);
     storePrefs();
     const clean = new URL(location.href);
     clean.hash = startTime ? 't=' + startTime : '';
     history.replaceState(null, '', clean.href);
   }
   async function loadSample() {
-    const path = 'media/reading-the-moon.mp4';
+    const path = lesson.media || 'media/reading-the-moon.mp4';
     // A local blob also supports seeking on static servers without byte ranges.
     if (location.protocol === 'http:' || location.protocol === 'https:') {
       try {
@@ -991,6 +1016,15 @@
     goToPage(history.state.peakPage, false, !!history.state.chatHistory);
   void loadSample();
   if (cinema) cinema.init();
+  if (catalog)
+    window.addEventListener('pageshow', (event) => {
+      if (!event.persisted) return;
+      marks.clear();
+      for (const mark of catalog.getMarks(lesson)) marks.add(mark);
+      draw();
+      if (currentPage === 'book') pages.showBook();
+      if (currentPage === 'chat') pages.showChat();
+    });
   $('.film-wrap').addEventListener('pointermove', (e) => {
     if (e.pointerType === 'mouse') showControls();
   });

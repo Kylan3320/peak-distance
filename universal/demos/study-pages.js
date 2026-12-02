@@ -2,6 +2,7 @@
 window.createStudyPages = function ({
   lesson,
   marks,
+  catalog,
   icon,
   btn,
   esc,
@@ -63,8 +64,8 @@ window.createStudyPages = function ({
   }
   const tool = (action, symbol, label) =>
     `<button type="button" class="icon-btn" data-study="${action}" aria-label="${label}" title="${label}">${icon(symbol)}</button>`;
-  function jumpButton(i) {
-    return `<button class="return-cue" data-origin="${i}">${icon('replay')}<span>${esc(lesson.chinese)}</span><time>${clock(cues[i][0])}</time></button>`;
+  function jumpButton(i, film) {
+    return `<button class="return-cue" data-origin="${i}" data-film-id="${film.id}">${icon('replay')}<span>${esc(film.chinese)}</span><time>${clock(film.cues[i][0])}</time></button>`;
   }
   function showBook() {
     book.innerHTML = `<header class="screen-head"><h1>生词本</h1>${btn('settings', 'settings', '设置')}</header>
@@ -76,19 +77,21 @@ window.createStudyPages = function ({
   function drawBookEntries() {
     const groups = new Map(),
       q = query.trim().toLowerCase();
-    for (const mark of [...marks].reverse()) {
-      const [num, word] = mark.split('|'),
-        i = Number(num);
-      if (Boolean(word) !== (bookTab === 'words')) continue;
-      const group = word || mark;
-      if (!groups.has(group)) groups.set(group, { word, indices: [] });
-      groups.get(group).indices.push(i);
+    for (const film of catalog?.films || [lesson]) {
+      const entries = catalog ? catalog.getMarks(film) : [...marks];
+      for (const mark of entries.reverse()) {
+        const [num, word] = mark.split('|'),
+          i = Number(num);
+        if (Boolean(word) !== (bookTab === 'words')) continue;
+        const group = word || (catalog ? film.id + '-' + i : mark);
+        if (!groups.has(group)) groups.set(group, { word, sources: [] });
+        groups.get(group).sources.push({ film, i });
+      }
     }
-    const visible = [...groups].filter(([, item]) =>
-      [item.word, lesson.words[item.word]?.[1], ...item.indices.flatMap((i) => cues[i].slice(1))]
-        .join(' ')
-        .toLowerCase()
-        .includes(q),
+    const visible = [...groups].filter(([, { word, sources }]) =>
+      sources.some(({ film, i }) =>
+        [word, film.words[word]?.[1], ...film.cues[i].slice(1)].join(' ').toLowerCase().includes(q),
+      ),
     );
     const results = book.querySelector('.book-results');
     if (!visible.length) {
@@ -98,15 +101,21 @@ window.createStudyPages = function ({
       return;
     }
     results.innerHTML = visible
-      .map(([group, { word, indices }]) => {
+      .map(([group, { word, sources }]) => {
         const expanded = openEntry === group;
-        const main = word || cues[indices[0]][1],
-          label = word ? lesson.words[word][1] : cues[indices[0]][2];
+        const first = sources[0],
+          cue = first.film.cues[first.i];
+        const main = word || cue[1],
+          label = word ? first.film.words[word][1] : cue[2];
         const contexts = expanded
-          ? indices
+          ? sources
               .map(
-                (i) =>
-                  `<div class="book-context"><p lang="en">${esc(cues[i][1])}</p><small>${esc(cues[i][2])}</small><div>${jumpButton(i)}${conversation ? '<button class="icon-btn" data-ask-row="' + i + '" data-ref-word="' + esc(word) + '" title="带原句提问" aria-label="带原句提问">' + icon('chat') + '</button>' : ''}<button class="icon-btn mark-btn marked" title="取消这条收藏" aria-label="取消这条收藏" data-remove-mark="${esc(word)}" data-cue="${i}">${icon('save')}</button></div></div>`,
+                ({
+                  film,
+                  i,
+                }) => `<div class="book-context"><p lang="en">${esc(film.cues[i][1])}</p><small>${esc(film.cues[i][2])}</small><div>${jumpButton(i, film)}
+            ${conversation ? '<button class="icon-btn" data-ask-row="' + i + '" data-ref-word="' + esc(word) + '" data-film-id="' + film.id + '" title="带原句提问" aria-label="带原句提问">' + icon('chat') + '</button>' : ''}
+            <button class="icon-btn mark-btn marked" title="取消这条收藏" aria-label="取消这条收藏" data-remove-mark="${esc(word)}" data-cue="${i}" data-film-id="${film.id}">${icon('save')}</button></div></div>`,
               )
               .join('')
           : '';
@@ -131,8 +140,8 @@ window.createStudyPages = function ({
     } else if (d.entry) {
       openEntry = openEntry === d.entry ? '' : d.entry;
       drawBookEntries();
-    } else if (d.origin !== undefined) onJump(Number(d.origin));
-    else if (d.removeMark !== undefined) onRemove(Number(d.cue), d.removeMark);
+    } else if (d.origin !== undefined) onJump(Number(d.origin), d.filmId);
+    else if (d.removeMark !== undefined) onRemove(Number(d.cue), d.removeMark, d.filmId);
     else if (d.study === 'find-marks') onFindWords(bookTab);
   });
 

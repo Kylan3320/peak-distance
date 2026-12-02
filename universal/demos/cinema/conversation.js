@@ -14,6 +14,8 @@ window.createCinemaConversation = function ({
   enterLayer,
   leaveLayer,
 }) {
+  const catalog = window.cinemaCatalog;
+  const source = (ref) => catalog.find(ref?.filmId) || catalog.films[0];
   const page = document.querySelector('#chat-page');
   const sheet = document.createElement('dialog');
   sheet.id = 'cinema-question';
@@ -39,7 +41,7 @@ window.createCinemaConversation = function ({
           id: s.id,
           messages: s.messages.map((m) => {
             const old = m.context,
-              cue = lesson.cues[old?.cue];
+              cue = catalog.films[0].cues[old?.cue];
             return {
               ...m,
               ref: m.ref ?? (cue ? { from: old.cue, to: old.cue, text: cue[1], word: old.word } : null),
@@ -52,6 +54,9 @@ window.createCinemaConversation = function ({
     } catch {}
   }
   read();
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted && !pending.size) read();
+  });
   const active = () => sessions.find((s) => s.id === activeId);
   const host = () => (sheet.open ? sheet : page);
   const title = (s) => s.messages[0].q;
@@ -66,12 +71,18 @@ window.createCinemaConversation = function ({
     return `<button type="button" class="icon-btn" data-conv="${action}" aria-label="${esc(label)}" title="${esc(label)}">${icon(glyph)}</button>`;
   }
   function stamp(r) {
-    const end = lesson.cues[r.to + 1]?.[0] ?? lesson.duration;
-    return clock(lesson.cues[r.from][0]) + (r.to > r.from ? '–' + clock(end) : '');
+    const film = source(r),
+      end = film.cues[r.to + 1]?.[0] ?? film.duration;
+    return clock(film.cues[r.from][0]) + (r.to > r.from ? '–' + clock(end) : '');
   }
   function material(r) {
     return r
-      ? [lesson.title, stamp(r), r.focus || r.word ? '关注的表达：' + (r.focus || r.word) : '', r.text]
+      ? [
+          source(r).title,
+          stamp(r),
+          r.focus || r.word ? '关注的表达：' + (r.focus || r.word) : '',
+          r.text,
+        ]
           .filter(Boolean)
           .join('\n')
       : '';
@@ -79,16 +90,16 @@ window.createCinemaConversation = function ({
   function attachment() {
     if (!ref) return '';
     return `<div class="reference"><button class="reference-summary" type="button" data-conv="preview" aria-expanded="${showRef}">${icon('captions')}<span>${esc(ref.focus || ref.word || ref.text)}</span><time>${stamp(ref)}</time>${icon('chevron')}</button>${tool('remove', 'close', '移除引用')}</div>
-      ${showRef ? '<div class="reference-detail"><p lang="en">' + esc(ref.text) + '</p><button type="button" data-origin-cue="' + ref.from + '">' + icon('replay') + esc(lesson.chinese) + ' · ' + stamp(ref) + '</button></div>' : ''}`;
+      ${showRef ? '<div class="reference-detail"><p lang="en">' + esc(ref.text) + '</p><button type="button" data-origin-cue="' + ref.from + '" data-film-id="' + source(ref).id + '">' + icon('replay') + esc(source(ref).chinese) + ' · ' + stamp(ref) + '</button></div>' : ''}`;
   }
   function messageHtml(m, i) {
     const busy = m.status === 'pending',
       failed = ['failed', 'interrupted', 'stopped'].includes(m.status);
     const citation = m.ref
-      ? `<details class="past-ref"><summary>${icon('captions')}${esc(m.ref.word || '字幕引用')} · ${stamp(m.ref)}</summary><p lang="en">${esc(m.ref.text)}</p><button data-origin-cue="${m.ref.from}">${icon('replay')}回到原句</button></details>`
+      ? `<details class="past-ref"><summary>${icon('captions')}${esc(m.ref.word || '字幕引用')} · ${stamp(m.ref)}</summary><p lang="en">${esc(m.ref.text)}</p><button data-origin-cue="${m.ref.from}" data-film-id="${source(m.ref).id}">${icon('replay')}回到原句</button></details>`
       : '';
     return `<article class="turn"><p class="question">${esc(m.q)}</p>${citation}
-      ${m.service === '样例回答' ? '<small class="answer-source">样例回答</small>' : ''}<p class="answer" role="status">${busy ? '正在回答…' : esc(m.a || { interrupted: '回答已中断。', stopped: '已停止。' }[m.status] || '')}</p>
+      <p class="answer" role="status">${busy ? '正在回答…' : esc(m.a || { interrupted: '回答已中断。', stopped: '已停止。' }[m.status] || '')}</p>
       ${failed ? '<button class="reply-action" data-retry="' + i + '">重试</button><button class="reply-action" data-conv="service">服务设置</button>' : ''}</article>`;
   }
   const outline = (paths) =>
@@ -151,7 +162,7 @@ window.createCinemaConversation = function ({
     if (!button) return;
     const { conv, openSession } = button.dataset;
     if (conv === 'service') {
-      service.show(() => render());
+      closeHistory(() => service.show(() => render()));
       return;
     }
     if (conv === 'new') {
@@ -189,6 +200,16 @@ window.createCinemaConversation = function ({
       : '有什么可以帮你？';
     const suggestions =
       !s && ref ? (ref.word ? ['解释这个词', '在这里怎么用？'] : ['解释意思', '分析句子结构']) : [];
+    const model = service.summary();
+    const effort = { off: '关闭', low: '低', high: '高', max: '最高' }[model.effort];
+    const modelName = model.model.startsWith('gpt-')
+      ? model.model
+          .replace('gpt-', 'GPT-')
+          .replace(
+            /-(sol|astra|terra|luna)$/,
+            (_, family) => ' ' + family[0].toUpperCase() + family.slice(1),
+          )
+      : model.model;
     root.innerHTML = `<header class="conversation-head">
       ${contextual ? tool('return', 'back', backLabel) : `<button type="button" class="icon-btn" data-conv="history" aria-label="历史对话">${menuIcon}</button>`}
       ${s ? '<h1>' + esc(title(s)) + '</h1>' : '<span class="head-space"></span>'}
@@ -202,7 +223,8 @@ window.createCinemaConversation = function ({
       <form class="cinema-composer">${attachment()}
         <div class="composer-shell"><textarea rows="1" placeholder="发消息" aria-label="输入问题" maxlength="4000">${esc(draft)}</textarea>
           <button type="button" class="composer-plus" data-conv="tools" aria-label="添加引用" aria-expanded="false">${plusIcon}</button>
-          ${service.ready() ? `<button type="button" class="compose-model" data-conv="service">${esc(service.model())}${icon('chevron')}</button>` : ''}
+          <button type="button" class="compose-model" data-conv="model" aria-label="调整模型与推理强度"><span>${esc(modelName)}</span>${effort ? '<small>· ' + effort + '</small>' : ''}${icon('chevron')}</button>
+          ${model.supportsFast ? `<button type="button" class="compose-fast" data-conv="fast" aria-label="Fast 速度" title="Fast 按更高费率计费" aria-pressed="${model.fast}">${outline('<path d="m14 2-10 12h7l-1 8 10-13h-7z"/>')}</button>` : ''}
           ${
             busyIndex >= 0
               ? `<button type="button" class="stop-answer" data-stop="${busyIndex}" aria-label="停止回答">${outline('<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/>')}</button>`
@@ -218,8 +240,8 @@ window.createCinemaConversation = function ({
       if (editing) editor?.setSelectionRange(caret, caret);
     }
   }
-  function showService(example) {
-    service.show(() => render(true), example);
+  function showService(mode) {
+    service.show(() => render(), mode);
   }
   function ensureSession() {
     let s = active();
@@ -275,38 +297,61 @@ window.createCinemaConversation = function ({
       renderIfCurrent(s);
     }
   }
-  function submit(sample = false) {
+  function localAnswer(s, m) {
+    const words = m.q.toLowerCase().match(/[a-z]+/g) || [];
+    const previous = s.messages
+      .slice(0, s.messages.indexOf(m))
+      .reverse()
+      .find((turn) => turn.ref)?.ref;
+    const r = m.ref || previous,
+      film = r ? source(r) : lesson;
+    const word =
+      m.ref?.word || words.find((w) => film.words[w] || catalog.films.some((f) => f.words[w]));
+    if (word) {
+      const origin = film.words[word] ? film : catalog.films.find((f) => f.words[word]);
+      const [part, meaning] = origin.words[word];
+      const i =
+        r && origin === film
+          ? r.from
+          : origin.cues.findIndex(([, en]) =>
+              en
+                .toLowerCase()
+                .split(/[^a-z’]+/)
+                .includes(word),
+            );
+      return (
+        word +
+        '（' +
+        part +
+        '）意为「' +
+        meaning +
+        '」。' +
+        (i < 0 ? '' : '\n\n' + origin.cues[i][1] + '\n' + origin.cues[i][2])
+      );
+    }
+    if (r)
+      return (/翻译|中文/.test(m.q) ? film.cues.map((c) => c[2]) : film.explanations)
+        .slice(r.from, r.to + 1)
+        .join('\n\n');
+    return '想聊哪个词或哪句字幕？把原文发给我，或点「＋」选一句。';
+  }
+  function submit() {
     const q = draft.trim();
     if (!q || pending.has(activeId)) return;
-    if (!sample && !service.ready()) {
-      showService(ref ? () => submit(true) : undefined);
-      return;
-    }
     const s = ensureSession(),
       m = { q, ref: ref ? { ...ref } : null, a: '', service: '', status: 'pending' };
     s.messages.push(m);
-    ref = null;
     draft = '';
+    ref = null;
     showRef = false;
-    if (sample) {
-      m.service = '样例回答';
-      m.status = 'done';
-      if (m.ref?.word) {
-        const w = lesson.words[m.ref.word];
-        m.a = w
-          ? m.ref.word + '（' + w[0] + '）意为“' + w[1] + '”。\n\n' + lesson.explanations[m.ref.from]
-          : lesson.explanations[m.ref.from];
-      } else
-        m.a = (
-          /翻译/.test(q)
-            ? lesson.cues.slice(m.ref.from, m.ref.to + 1).map((c) => c[2])
-            : lesson.explanations.slice(m.ref.from, m.ref.to + 1)
-        ).join('\n\n');
-      persist();
-      render();
+    if (service.ready()) {
+      void request(s, m);
       return;
     }
-    void request(s, m);
+    m.a = localAnswer(s, m);
+    m.status = 'done';
+    persist();
+    render();
   }
   let resumeAfterSheet = true,
     afterSheet = null;
@@ -333,7 +378,7 @@ window.createCinemaConversation = function ({
     const d = el.dataset;
     if (d.attachCue !== undefined) {
       const i = Number(d.attachCue);
-      ref = { from: i, to: i, text: lesson.cues[i][1] };
+      ref = { filmId: lesson.id, from: i, to: i, text: lesson.cues[i][1] };
       showRef = false;
       render(true);
       return;
@@ -344,7 +389,7 @@ window.createCinemaConversation = function ({
       return;
     }
     if (d.originCue !== undefined) {
-      dismiss(false, () => onOrigin(Number(d.originCue)));
+      dismiss(false, () => onOrigin(Number(d.originCue), d.filmId));
       return;
     }
     if (d.stop !== undefined) {
@@ -362,6 +407,18 @@ window.createCinemaConversation = function ({
       return;
     }
     switch (d.conv) {
+      case 'model':
+        showService('model');
+        break;
+      case 'fast':
+        service.toggleFast().then(
+          () => {
+            render();
+            host().querySelector('[data-conv=fast]')?.focus({ preventScroll: true });
+          },
+          () => notify('保存速度设置失败，请重试'),
+        );
+        break;
       case 'service':
         showService();
         break;
@@ -403,7 +460,7 @@ window.createCinemaConversation = function ({
         break;
       case 'current': {
         const i = getCue();
-        ref = { from: i, to: i, text: lesson.cues[i][1] };
+        ref = { filmId: lesson.id, from: i, to: i, text: lesson.cues[i][1] };
         showRef = false;
         render(true);
         break;
@@ -489,7 +546,7 @@ window.createCinemaConversation = function ({
           after?.();
         });
       }
-      ref = { ...context };
+      ref = { filmId: lesson.id, ...context };
       showRef = false;
       render();
     },

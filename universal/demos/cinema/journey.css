@@ -80,6 +80,15 @@
   text-align: left;
   width: 100%;
 }
+.film-choice + .film-choice {
+  margin-top: 5px;
+}
+.chapter span small {
+  display: block;
+  font: 12px/1.5 var(--pd-font-ui);
+  color: var(--muted);
+  margin-top: 3px;
+}
 .film-thumb {
   position: relative;
   display: block;
@@ -200,7 +209,6 @@
 .ask-word,
 .select-range,
 .film-primary,
-.sample-answer,
 .reply-action,
 .reference-detail button,
 .past-ref button {
@@ -370,13 +378,13 @@
 }
 .composer-shell {
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) 40px;
-  grid-template-areas: 'plus input send';
+  grid-template-columns: 40px minmax(0, 1fr) auto 40px;
+  grid-template-areas: 'input input input input' 'plus model speed send';
   align-items: end;
   gap: 2px;
   padding: 5px;
   border: 1px solid var(--line);
-  border-radius: 27px;
+  border-radius: 22px;
   background: var(--pd-surface);
   box-shadow: 0 2px 8px #16251b0a;
 }
@@ -386,7 +394,7 @@
   min-width: 0;
   min-height: 40px;
   max-height: min(104px, 20dvh);
-  padding: 8px 3px;
+  padding: 8px 10px;
   resize: none;
   field-sizing: content;
   font: inherit;
@@ -397,11 +405,6 @@
 }
 .composer-shell:focus-within {
   border-color: var(--pd-control-line);
-  grid-template-areas: 'input input input' 'plus model send';
-  border-radius: 22px;
-}
-.composer-shell:focus-within textarea {
-  padding-inline: 10px;
 }
 .composer-plus,
 .stop-answer,
@@ -425,7 +428,7 @@
   opacity: 0.32;
 }
 .compose-model {
-  display: none;
+  display: inline-flex;
   grid-area: model;
   text-align: left;
   justify-self: start;
@@ -436,8 +439,29 @@
   overflow-wrap: anywhere;
   min-height: 40px;
 }
-.composer-shell:focus-within .compose-model {
-  display: inline-flex;
+.compose-model small {
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
+}
+.compose-fast {
+  grid-area: speed;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: var(--muted);
+}
+.compose-fast svg {
+  width: 18px;
+}
+.compose-fast[aria-pressed='true'] {
+  color: var(--pd-success);
+  background: var(--pd-selected);
+}
+.compose-fast[aria-pressed='true'] svg {
+  fill: currentColor;
 }
 .compose-model svg {
   width: 14px;
@@ -578,11 +602,6 @@
   cursor: pointer;
   min-height: 30px;
 }
-.answer-source {
-  font-size: 11px;
-  color: var(--muted);
-  margin-block: 7px 3px;
-}
 .reply-action {
   margin-right: 12px;
 }
@@ -591,11 +610,12 @@
 }
 #cinema-service .service-bar {
   display: flex;
-  justify-content: flex-end;
-  height: 40px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 50px;
 }
-#cinema-service .sample-answer {
-  width: 100%;
+#cinema-service h2 {
+  font-size: 18px;
 }
 .service-state {
   margin-left: auto;

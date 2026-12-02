@@ -7,6 +7,11 @@ window.createCinemaServices = function ({ app, icon, enterLayer, leaveLayer }) {
     aiSettingsMarkup,
     mountAiSettings,
     storedSettings,
+    panelSettings,
+    useModelPanel,
+    previewProfile,
+    toggleFast,
+    supportsAiFast,
     localize,
     buildAiRequest,
     parseAiResponse,
@@ -14,52 +19,89 @@ window.createCinemaServices = function ({ app, icon, enterLayer, leaveLayer }) {
   const dialog = document.createElement('dialog');
   dialog.id = 'cinema-service';
   dialog.setAttribute('aria-label', 'AI 服务');
-  dialog.innerHTML = `<div class="sheet-grip"></div><div class="service-bar"><button type="button" class="icon-btn" data-service="close" aria-label="关闭 AI 服务">${icon('close')}</button></div>
-    <div class="plugin-ai-settings"></div><button type="button" class="sample-answer" data-service="example" hidden>先看样例回答</button>`;
+  dialog.innerHTML = `<div class="sheet-grip"></div><header class="service-bar"><h2></h2><button type="button" class="icon-btn" data-service="close"></button></header><div class="plugin-ai-settings"></div>`;
   app.append(dialog);
   const root = dialog.querySelector('.plugin-ai-settings').attachShadow({ mode: 'open' });
-  root.innerHTML = '<link rel="stylesheet" href="../../shared/theme.css">' + aiSettingsMarkup;
+  root.innerHTML =
+    '<link rel="stylesheet" href="../../shared/theme.css"><style>#ai-settings > summary,#ai-view {display:none!important} #ai-settings {margin:0} .ai-card {border:0; background:transparent; padding:4px 2px 10px}</style>' +
+    aiSettingsMarkup;
   localize(root);
   const controls = mountAiSettings(root.querySelector('#ai-settings'));
-  const sampleButton = dialog.querySelector('[data-service=example]');
+  const header = dialog.querySelector('h2'),
+    exit = dialog.querySelector('[data-service=close]');
+  const pluginBack = root.querySelector('#ai-view'),
+    picker = root.querySelector('#ai-model-picker');
+  const fields = root.querySelector('#ai-fields');
+  let quick = false;
   function current() {
     const { active, profiles } = readAiServices(storedSettings());
     return { ...(profiles[active] || defaultAiProfile(active)), provider: active };
   }
-  function show(onReturn, onExample) {
-    sampleButton.hidden = !onExample || !!current().apiKey;
-    root.host.dataset.pdTheme = document.documentElement.dataset.pdTheme || '';
-    let sampleRequested = false;
-    sampleButton.onclick = () => {
-      sampleRequested = true;
-      leaveLayer('service');
+  function summary() {
+    const live = current(),
+      profile = live.apiKey ? live : previewProfile();
+    return {
+      model: profile.model,
+      effort: profile.reasoningEffort,
+      fast: profile.serviceTier === 'fast',
+      supportsFast: supportsAiFast(profile),
     };
+  }
+  function drawHeader() {
+    const back = quick && !picker.hidden;
+    header.textContent = quick ? (back ? '选择模型' : '模型与推理') : 'AI 服务';
+    dialog.setAttribute('aria-label', header.textContent);
+    exit.innerHTML = icon(back ? 'back' : 'close');
+    exit.setAttribute('aria-label', back ? '返回模型设置' : '关闭' + header.textContent);
+  }
+  function show(onReturn, mode = 'connection') {
+    quick = mode === 'model';
+    useModelPanel(quick);
+    root.host.dataset.pdTheme = document.documentElement.dataset.pdTheme || '';
     dialog.showModal();
-    const saved = new MutationObserver(() => {
-      sampleButton.hidden = !onExample || !!current().apiKey;
-    });
-    saved.observe(root.querySelector('#ai-view'), { attributes: true, attributeFilter: ['data-saved'] });
-    const settings = storedSettings();
+    const settings = panelSettings();
     controls.load(settings);
     controls.show(true);
+    if (!quick && fields.hidden) pluginBack.click();
     if (settings.readError) controls.report('设置读取失败，请重新打开设置重试');
+    drawHeader();
+    const observer = new MutationObserver(() => {
+      if (!quick && fields.hidden && current().apiKey) leaveLayer('service');
+      else drawHeader();
+    });
+    for (const panel of [picker, fields])
+      observer.observe(panel, { attributes: true, attributeFilter: ['hidden'] });
     enterLayer('service', () => {
-      saved.disconnect();
+      observer.disconnect();
       dialog.close();
-      // Discard the connection form's unsaved draft when leaving the sheet.
-      if (root.querySelector('#ai-quick').hidden && !root.querySelector('#ai-card').hidden)
-        root.querySelector('#ai-view').click();
+      if (!picker.hidden || !fields.hidden) pluginBack.click();
+      useModelPanel(false);
       onReturn?.();
-      if (sampleRequested) onExample();
     });
   }
-  dialog.querySelector('[data-service=close]').onclick = () => leaveLayer('service');
+  function back() {
+    if (quick && !picker.hidden) pluginBack.click();
+    else leaveLayer('service');
+  }
+  exit.onclick = back;
+  dialog.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'Escape' && !root.querySelector('select:open')) {
+        e.preventDefault();
+        e.stopPropagation();
+        back();
+      }
+    },
+    true,
+  );
   dialog.addEventListener('cancel', (e) => {
     e.preventDefault();
-    leaveLayer('service');
+    back();
   });
   async function ask(messages, signal) {
     const config = { ...current() };
+    if (!config.apiKey) throw new Error('请先配置 API Key');
     const request = buildAiRequest(config, messages, false, 1024);
     let response;
     try {
@@ -90,6 +132,7 @@ window.createCinemaServices = function ({ app, icon, enterLayer, leaveLayer }) {
     ask,
     ready: () => !!current().apiKey,
     label: () => AI_PRESETS[current().provider].label,
-    model: () => current().model,
+    summary,
+    toggleFast,
   };
 };
