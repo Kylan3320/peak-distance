@@ -1,9 +1,7 @@
 // Build from the repo root with the installed esbuild CLI:
-// esbuild universal/demos/cinema/protocol-entry.ts --bundle --format=iife --global-name=PeakCinemaProtocol --outfile=universal/demos/cinema/provider-protocol.js
-export {
-  AI_PRESETS,
-  defaultAiProfile,
-  normalizeAiBaseUrl,
-  validateAiProfile,
-} from '../../../shared/aiConfig';
+// esbuild universal/demos/cinema/protocol-entry.ts --bundle --inject:./universal/demos/cinema/settings-host.ts --charset=utf8 --minify-whitespace --format=iife --global-name=PeakCinemaProtocol --outfile=universal/demos/cinema/provider-protocol.js
+export { AI_PRESETS, defaultAiProfile, readAiServices } from '../../../shared/aiConfig';
+export { aiSettingsMarkup, mountAiSettings } from '../../../shared/aiSettingsView';
+export { localize } from '../../../shared/i18n';
+export { storedSettings } from './settings-host';
 export { buildAiRequest, parseAiResponse } from '../../../lib/aiTransport';

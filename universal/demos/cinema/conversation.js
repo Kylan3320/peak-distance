@@ -2,13 +2,13 @@ window.createCinemaConversation = function ({
   app,
   lesson,
   icon,
-  btn,
   esc,
   clock,
   service,
   onReturn,
   onOrigin,
   getCue,
+  hasCurrentVideo,
   getPage,
   notify,
   enterLayer,
@@ -23,10 +23,11 @@ window.createCinemaConversation = function ({
     pending = new Map();
   let sessions = [],
     activeId = '',
-    historyMode = false,
     draft = '',
     ref = null,
     showRef = false;
+  let videoDraft = '',
+    pageDraft = null;
   function read() {
     try {
       const saved = JSON.parse(
@@ -54,8 +55,6 @@ window.createCinemaConversation = function ({
   const active = () => sessions.find((s) => s.id === activeId);
   const host = () => (sheet.open ? sheet : page);
   const title = (s) => s.messages[0].q;
-  const lastRef = (s) => s?.messages.at(-1)?.ref || null;
-  ref = lastRef(active());
   function persist() {
     try {
       localStorage.setItem(key, JSON.stringify({ sessions, activeId }));
@@ -78,8 +77,7 @@ window.createCinemaConversation = function ({
       : '';
   }
   function attachment() {
-    if (!ref)
-      return `<button type="button" class="attach-cue" data-conv="current">${icon('captions')}引用当前句</button>`;
+    if (!ref) return '';
     return `<div class="reference"><button class="reference-summary" type="button" data-conv="preview" aria-expanded="${showRef}">${icon('captions')}<span>${esc(ref.focus || ref.word || ref.text)}</span><time>${stamp(ref)}</time>${icon('chevron')}</button>${tool('remove', 'close', '移除引用')}</div>
       ${showRef ? '<div class="reference-detail"><p lang="en">' + esc(ref.text) + '</p><button type="button" data-origin-cue="' + ref.from + '">' + icon('replay') + esc(lesson.chinese) + ' · ' + stamp(ref) + '</button></div>' : ''}`;
   }
@@ -90,30 +88,128 @@ window.createCinemaConversation = function ({
       ? `<details class="past-ref"><summary>${icon('captions')}${esc(m.ref.word || '字幕引用')} · ${stamp(m.ref)}</summary><p lang="en">${esc(m.ref.text)}</p><button data-origin-cue="${m.ref.from}">${icon('replay')}回到原句</button></details>`
       : '';
     return `<article class="turn"><p class="question">${esc(m.q)}</p>${citation}
-      <div class="answer-source">${esc(m.service)}</div><p class="answer" role="status">${busy ? '正在回答…' : esc(m.a || { interrupted: '回答已中断。', stopped: '已停止。' }[m.status] || '')}</p>
-      ${busy ? '<button class="reply-action" data-stop="' + i + '">停止</button>' : failed ? '<button class="reply-action" data-retry="' + i + '">重试</button><button class="reply-action" data-conv="service">服务设置</button>' : ''}</article>`;
+      ${m.service === '样例回答' ? '<small class="answer-source">样例回答</small>' : ''}<p class="answer" role="status">${busy ? '正在回答…' : esc(m.a || { interrupted: '回答已中断。', stopped: '已停止。' }[m.status] || '')}</p>
+      ${failed ? '<button class="reply-action" data-retry="' + i + '">重试</button><button class="reply-action" data-conv="service">服务设置</button>' : ''}</article>`;
   }
+  const outline = (paths) =>
+    `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">${paths}</svg>`;
+  const menuIcon = outline('<path d="M3 8h18M3 16h12"/>');
+  const plusIcon = outline('<path d="M5 12h14M12 5v14"/>');
+  const drawer = document.createElement('dialog');
+  drawer.id = 'cinema-history';
+  drawer.setAttribute('aria-label', '对话侧栏');
+  drawer.innerHTML = `<div class="conversation-library"><div class="drawer-tools"><label class="history-query">${icon('search')}<input type="search" aria-label="搜索对话" placeholder="搜索对话"></label>
+      ${tool('close-history', 'close', '关闭侧栏')}</div>
+      <button type="button" class="drawer-action" data-conv="new">${icon('compose')}新对话</button>
+      <div class="drawer-history screen-scroll"></div>
+      <button type="button" class="drawer-action drawer-settings" data-conv="service">${icon('settings')}AI 服务</button></div>`;
+  app.append(drawer);
+  const search = drawer.querySelector('input');
+  function listHistory() {
+    const q = search.value.trim().toLowerCase();
+    const matches = sessions.filter((s) =>
+      s.messages.some((m) => (m.q + '\n' + m.a).toLowerCase().includes(q)),
+    );
+    const list = drawer.querySelector('.drawer-history');
+    list.innerHTML = matches.length
+      ? matches
+          .map(
+            (s) =>
+              `<button type="button" data-open-session="${esc(s.id)}" aria-current="${s.id === activeId}">${esc(title(s))}</button>`,
+          )
+          .join('')
+      : '<p class="drawer-empty">' + (q ? '没有找到相关对话' : '还没有对话') + '</p>';
+  }
+  let afterDrawer = null;
+  function openHistory() {
+    search.value = '';
+    listHistory();
+    drawer.showModal();
+    drawer.querySelector('[data-conv=close-history]').focus({ preventScroll: true });
+    enterLayer('chat-history', () => {
+      drawer.close();
+      const next = afterDrawer;
+      afterDrawer = null;
+      next?.();
+    });
+  }
+  function closeHistory(next) {
+    afterDrawer = next;
+    leaveLayer('chat-history');
+  }
+  search.addEventListener('input', listHistory);
+  drawer.addEventListener('cancel', (e) => {
+    e.preventDefault();
+    closeHistory();
+  });
+  drawer.addEventListener('click', (e) => {
+    if (e.target === drawer) {
+      closeHistory();
+      return;
+    }
+    const button = e.target.closest('button');
+    if (!button) return;
+    const { conv, openSession } = button.dataset;
+    if (conv === 'service') {
+      service.show(() => render());
+      return;
+    }
+    if (conv === 'new') {
+      closeHistory(clear);
+      return;
+    }
+    if (openSession) {
+      closeHistory(() => {
+        activeId = openSession;
+        draft = '';
+        ref = null;
+        showRef = false;
+        persist();
+        render();
+      });
+      return;
+    }
+    closeHistory();
+  });
   function render(focus = false) {
     const root = host(),
       s = active(),
       input = root.querySelector('textarea');
     const editing = !!input && input === document.activeElement;
     const caret = editing ? input.selectionStart : null;
-    if (historyMode) {
-      root.innerHTML = `<header class="screen-head">${tool('leave-history', 'back', '返回对话')}<h1>历史对话</h1>${tool('new', 'compose', '新对话')}</header><div class="history-list screen-scroll">${sessions.length ? sessions.map((s) => '<button data-open-session="' + esc(s.id) + '">' + icon('chat') + '<span><b>' + esc(title(s)) + '</b><small>' + s.messages.length + ' 次问答</small></span>' + icon('arrow') + '</button>').join('') : '<p class="empty">还没有对话。</p>'}</div>`;
-      return;
-    }
-    const busy = s?.messages.some((m) => m.status === 'pending');
-    const suggested = ref
+    const busyIndex = s?.messages.findIndex((m) => m.status === 'pending') ?? -1;
+    const contextual = sheet.open;
+    const backLabel = getPage() === 'book' ? '回到生词本' : '回到视频';
+    const prompt = ref
       ? ref.word
-        ? ['解释这个词', '为什么在这里这样用？']
+        ? '想问这个词什么？'
         : ref.to > ref.from
-          ? ['梳理这段的意思', '解释其中的用词']
-          : ['解释这句话', '分析句子结构']
-      : [];
-    root.innerHTML = `<header class="screen-head">${sheet.open ? tool('return', 'back', '回到视频') : ''}<h1>${sheet.open ? '问字幕' : '对话'}</h1>${tool('history', 'history', '历史对话')}${tool('new', 'compose', '新对话')}</header>
-    <div class="chat-log screen-scroll" role="log" aria-label="对话记录">${s ? s.messages.map(messageHtml).join('') : `<div class="question-start">${icon('chat')}<h2>${ref ? (ref.word ? '这个词怎么理解？' : ref.to > ref.from ? '想问这段什么？' : '想问这句什么？') : '新对话'}</h2>${suggested.length ? '<div class="suggestions">' + suggested.map((q) => '<button data-question="' + esc(q) + '">' + q + icon('arrow') + '</button>').join('') + '</div>' : ''}</div>`}</div>
-    <form class="composer cinema-composer">${attachment()}<div class="compose-row"><textarea rows="1" placeholder="输入问题…" aria-label="输入问题" maxlength="4000">${esc(draft)}</textarea><button class="send-button" type="submit" aria-label="发送" ${!draft.trim() || busy ? 'disabled' : ''}>${icon('send')}</button></div><button type="button" class="model-picker" data-conv="service">${icon('settings')}${esc(service.label())}${service.ready() ? '' : ' · 配置 API Key'}</button></form>`;
+          ? '想问这段什么？'
+          : '想问这句什么？'
+      : '有什么可以帮你？';
+    const suggestions =
+      !s && ref ? (ref.word ? ['解释这个词', '在这里怎么用？'] : ['解释意思', '分析句子结构']) : [];
+    root.innerHTML = `<header class="conversation-head">
+      ${contextual ? tool('return', 'back', backLabel) : `<button type="button" class="icon-btn" data-conv="history" aria-label="历史对话">${menuIcon}</button>`}
+      ${s ? '<h1>' + esc(title(s)) + '</h1>' : '<span class="head-space"></span>'}
+      ${contextual ? `<button type="button" class="icon-btn" data-conv="history" aria-label="历史对话">${menuIcon}</button>` : ''}
+      ${s ? tool('new', 'compose', '新对话') : ''}</header>
+      <div class="chat-log screen-scroll ${s ? '' : 'empty-chat'}" role="log" aria-label="对话记录">${
+        s
+          ? s.messages.map(messageHtml).join('')
+          : `<div class="welcome-prompt"><h1>${prompt}</h1>${suggestions.length ? '<div class="suggestions">' + suggestions.map((q) => '<button type="button" data-question="' + q + '">' + q + '</button>').join('') + '</div>' : ''}</div>`
+      }</div>
+      <form class="cinema-composer">${attachment()}
+        <div class="composer-shell"><textarea rows="1" placeholder="发消息" aria-label="输入问题" maxlength="4000">${esc(draft)}</textarea>
+          <button type="button" class="composer-plus" data-conv="tools" aria-label="添加引用" aria-expanded="false">${plusIcon}</button>
+          ${service.ready() ? `<button type="button" class="compose-model" data-conv="service">${esc(service.model())}${icon('chevron')}</button>` : ''}
+          ${
+            busyIndex >= 0
+              ? `<button type="button" class="stop-answer" data-stop="${busyIndex}" aria-label="停止回答">${outline('<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/>')}</button>`
+              : `<button class="send-button" type="submit" aria-label="发送" ${draft.trim() ? '' : 'disabled'}>${icon('send')}</button>`
+          }
+        </div><div class="attachment-tools" hidden>${hasCurrentVideo() ? '<button type="button" data-conv="current">' + icon('captions') + '引用当前字幕</button>' : ''}
+        <button type="button" data-conv="pick-cue">${icon('list')}选择字幕</button></div></form>`;
     const log = root.querySelector('.chat-log');
     log.scrollTop = log.scrollHeight;
     if (focus || editing) {
@@ -138,7 +234,7 @@ window.createCinemaConversation = function ({
     return s;
   }
   function renderIfCurrent(s) {
-    if (activeId === s.id && !historyMode && (sheet.open || !page.hidden)) render();
+    if (activeId === s.id && (sheet.open || !page.hidden)) render();
   }
   function composeMessages(s, idx) {
     const messages = [
@@ -183,12 +279,13 @@ window.createCinemaConversation = function ({
     const q = draft.trim();
     if (!q || pending.has(activeId)) return;
     if (!sample && !service.ready()) {
-      showService(() => submit(true));
+      showService(ref ? () => submit(true) : undefined);
       return;
     }
     const s = ensureSession(),
       m = { q, ref: ref ? { ...ref } : null, a: '', service: '', status: 'pending' };
     s.messages.push(m);
+    ref = null;
     draft = '';
     showRef = false;
     if (sample) {
@@ -199,13 +296,12 @@ window.createCinemaConversation = function ({
         m.a = w
           ? m.ref.word + '（' + w[0] + '）意为“' + w[1] + '”。\n\n' + lesson.explanations[m.ref.from]
           : lesson.explanations[m.ref.from];
-      } else if (m.ref)
+      } else
         m.a = (
           /翻译/.test(q)
             ? lesson.cues.slice(m.ref.from, m.ref.to + 1).map((c) => c[2])
             : lesson.explanations.slice(m.ref.from, m.ref.to + 1)
         ).join('\n\n');
-      else m.a = lesson.explanations[getCue()];
       persist();
       render();
       return;
@@ -228,7 +324,6 @@ window.createCinemaConversation = function ({
     draft = '';
     ref = null;
     showRef = false;
-    historyMode = false;
     persist();
     render(true);
   }
@@ -236,18 +331,15 @@ window.createCinemaConversation = function ({
     const el = e.target.closest('button');
     if (!el) return;
     const d = el.dataset;
-    if (d.question) {
-      draft = d.question;
+    if (d.attachCue !== undefined) {
+      const i = Number(d.attachCue);
+      ref = { from: i, to: i, text: lesson.cues[i][1] };
+      showRef = false;
       render(true);
       return;
     }
-    if (d.openSession) {
-      activeId = d.openSession;
-      draft = '';
-      ref = lastRef(active());
-      historyMode = false;
-      showRef = false;
-      persist();
+    if (d.question) {
+      draft = d.question;
       render(true);
       return;
     }
@@ -277,13 +369,26 @@ window.createCinemaConversation = function ({
         dismiss();
         break;
       case 'history':
-        historyMode = true;
-        render();
+        openHistory();
         break;
-      case 'leave-history':
-        historyMode = false;
-        render();
+      case 'pick-cue': {
+        const menu = host().querySelector('.attachment-tools');
+        menu.innerHTML = lesson.cues
+          .map(
+            ([time, line], i) =>
+              `<button type="button" data-attach-cue="${i}"><time>${clock(time)}</time><span lang="en">${esc(line)}</span></button>`,
+          )
+          .join('');
+        menu.querySelector('button').focus();
         break;
+      }
+      case 'tools': {
+        const menu = host().querySelector('.attachment-tools');
+        menu.hidden = !menu.hidden;
+        el.setAttribute('aria-expanded', String(!menu.hidden));
+        if (!menu.hidden) menu.querySelector('button').focus();
+        break;
+      }
       case 'new':
         clear();
         break;
@@ -310,7 +415,8 @@ window.createCinemaConversation = function ({
     root.addEventListener('input', (e) => {
       if (e.target.matches('textarea')) {
         draft = e.target.value;
-        root.querySelector('.send-button').disabled = !draft.trim() || pending.has(activeId);
+        const send = root.querySelector('.send-button');
+        if (send) send.disabled = !draft.trim();
       }
     });
     root.addEventListener('submit', (e) => {
@@ -319,7 +425,22 @@ window.createCinemaConversation = function ({
         submit();
       }
     });
+    root.addEventListener('focusout', (e) => {
+      if (!e.relatedTarget || e.relatedTarget.closest('.attachment-tools,[data-conv=tools]')) return;
+      const menu = root.querySelector('.attachment-tools');
+      if (menu) {
+        menu.hidden = true;
+        root.querySelector('[data-conv=tools]').setAttribute('aria-expanded', 'false');
+      }
+    });
     root.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && root.querySelector('.attachment-tools:not([hidden])')) {
+        e.preventDefault();
+        const toggle = root.querySelector('[data-conv=tools]');
+        toggle.click();
+        toggle.focus();
+        return;
+      }
       if (e.target.matches('textarea') && e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         submit();
@@ -328,10 +449,7 @@ window.createCinemaConversation = function ({
   }
   sheet.addEventListener('cancel', (e) => {
     e.preventDefault();
-    if (historyMode) {
-      historyMode = false;
-      render();
-    } else dismiss();
+    dismiss();
   });
   sheet.addEventListener('click', (e) => {
     if (e.target !== sheet) return;
@@ -341,7 +459,6 @@ window.createCinemaConversation = function ({
   });
   return {
     showChat() {
-      historyMode = false;
       render();
     },
     startChat(context) {
@@ -353,28 +470,28 @@ window.createCinemaConversation = function ({
       });
     },
     openAt(context) {
-      ref = { ...context };
-      showRef = false;
-      historyMode = false;
       if (!sheet.open) {
+        pageDraft = { draft, ref };
+        draft = videoDraft;
         resumeAfterSheet = true;
         afterSheet = null;
         sheet.showModal();
         enterLayer('question', () => {
           sheet.close();
           sheet.replaceChildren();
+          videoDraft = draft;
+          ({ draft, ref } = pageDraft);
+          pageDraft = null;
+          showRef = false;
           onReturn(resumeAfterSheet);
           const after = afterSheet;
           afterSheet = null;
           after?.();
         });
       }
-      render(true);
-      const back = sheet.querySelector('[data-conv=return]');
-      if (back && getPage() === 'book') {
-        back.title = '回到生词本';
-        back.setAttribute('aria-label', back.title);
-      }
+      ref = { ...context };
+      showRef = false;
+      render();
     },
     get open() {
       return sheet.open;
