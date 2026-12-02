@@ -17,7 +17,7 @@
 - **界面。** 可复用[词卡](../shared/lookupPopup.ts)、[字幕工作区](../shared/youtubeWorkspace.ts)、[主题变量](../shared/tokens.css)和[交互图标](../shared/readingIcons.ts)。安卓可用系统 WebView 加载应用内的学习界面，Windows 可用系统 WebView2 承载词卡窗口。[Android 本地界面](https://developer.android.com/develop/ui/views/layout/webapps/load-local-content) · [Tauri 的系统 WebView](https://tauri.app/reference/webview-versions/)
 - **宿主服务。** 现有词卡通过扩展 URL 加载发音页，通过扩展消息接收更新。桌面侧栏和 offscreen 翻译也依赖浏览器。安卓和 Windows 需要提供资源地址、消息传递及查询保存入口，安卓可用的常规翻译渠道仍待验证。[宿主配置](../wxt.config.ts) · [查询路由](../lib/lookupService.ts) · [翻译规格](../docs/specs/translation-learning.md)
 - **数据归属。** 安卓 App 的私有存储持有学习库；内部数据库或文件的选型仍可调整。服务凭据和调用授权由受信任的宿主管理，YouTube 网页只交换字幕、播放状态与播放动作。
-- **导出边界。** 宿主读取已保存的学习记录，按桌面学习库的目录结构和记录格式写出独立副本。[集合文档](../lib/vault/collectionFormat.ts)、[对话与材料格式](../lib/vault/chatFormat.ts)和[目录读写](../lib/vault/fs.ts)是复用入口。内部存储可独立演进，导出兼容性以[安卓学习库验收场景](specs/learning-flows.md#安卓-app-的学习库与导出)为准。持续双向同步需要另行决定。
+- **整库导出与恢复。** 宿主按桌面学习库格式写出完整文件夹，并可从该文件夹恢复到 App 内的空库。[集合文档](../lib/vault/collectionFormat.ts)、[对话与材料格式](../lib/vault/chatFormat.ts)和[目录读写](../lib/vault/fs.ts)是复用入口。内部存储可独立演进，格式兼容性以[安卓学习库验收场景](specs/learning-flows.md#安卓-app-的学习库与导出)为准。
 
 ## 安卓视频
 

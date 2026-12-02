@@ -160,22 +160,37 @@ window.createCinemaJourney = function ({
     drawHome(history.state?.filmSearch || false, history.state?.filmQuery || '');
   }
   function drawHome(searching, query = '') {
-    home.innerHTML = searching
-      ? `<header class="film-bar film-search-bar">${B('end-search', 'back', '返回选片')}<h1 class="visually-hidden">搜索视频</h1>
-          <label class="film-query"><input id="film-search" type="search" placeholder="搜索视频或字幕" aria-label="搜索视频或字幕" autocomplete="off"></label></header><div id="film-results"></div>`
-      : `<header class="film-bar"><h1 class="film-brand"><img src="../../public/brand/peak-icon.png" alt="">Peak Distance</h1>
-          ${B('search', 'search', '搜索视频')}${btn('settings', 'settings', '设置')}</header><div id="film-results"></div>`;
+    const searchControl = searching
+      ? `${B('end-search', 'back', '返回选片')}<label class="film-query"><input id="film-search" type="search" placeholder="搜索视频或字幕" aria-label="搜索视频或字幕" autocomplete="off"></label>`
+      : `<button type="button" class="film-search-trigger" data-film="search">${icon('search')}搜索视频或字幕</button>`;
+    home.innerHTML = `<header class="film-bar"><h1 class="visually-hidden">${searching ? '搜索视频' : '看视频'}</h1>
+      ${searchControl}${btn('settings', 'settings', '设置')}</header><div id="film-results"></div>`;
     const input = home.querySelector('#film-search');
     if (input) input.value = query;
     results(query);
+    home.querySelector('#film-results').scrollTop = history.state?.filmScroll || 0;
+  }
+  function rememberFilmScroll() {
+    history.replaceState(
+      { ...history.state, filmScroll: home.querySelector('#film-results').scrollTop },
+      '',
+    );
   }
   function startSearch() {
+    rememberFilmScroll();
     history.pushState(
-      { ...history.state, peakPage: 'content', cinemaWatch: false, filmSearch: true },
+      {
+        ...history.state,
+        peakPage: 'content',
+        cinemaWatch: false,
+        filmSearch: true,
+        filmQuery: '',
+        filmScroll: 0,
+      },
       '',
     );
     drawHome(true);
-    home.querySelector('#film-search').focus();
+    home.querySelector('#film-search').focus({ preventScroll: true });
   }
   function sharedClip(text) {
     try {
@@ -386,7 +401,8 @@ window.createCinemaJourney = function ({
   app.addEventListener('input', (e) => {
     if (e.target.id === 'film-search') {
       results(e.target.value);
-      history.replaceState({ ...history.state, filmQuery: e.target.value }, '');
+      home.querySelector('#film-results').scrollTop = 0;
+      history.replaceState({ ...history.state, filmQuery: e.target.value, filmScroll: 0 }, '');
     }
   });
   app.addEventListener('click', (e) => {
@@ -394,6 +410,7 @@ window.createCinemaJourney = function ({
     if (!b) return;
     const d = b.dataset;
     if (d.openFilm !== undefined) {
+      rememberFilmScroll();
       openFilm(d.filmId, Number(d.openFilm));
       return;
     }
@@ -522,7 +539,7 @@ window.createCinemaJourney = function ({
       delete content.dataset.library;
     } else if (home.hidden) openHome(false);
     else if (!!e.state?.filmSearch !== !!home.querySelector('#film-search')) {
-      drawHome(!!e.state?.filmSearch);
+      drawHome(!!e.state?.filmSearch, e.state?.filmQuery || '');
       home.querySelector('#film-search, [data-film=search]')?.focus({ preventScroll: true });
     }
   });
