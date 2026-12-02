@@ -84,7 +84,25 @@ export function withModel(profile: AiProfile, value: string): AiProfile {
   return next;
 }
 
-export function mountAiSettings(section: HTMLDetailsElement) {
+export interface AiSettingsHost {
+  read(): Promise<Record<string, unknown>>;
+  write(state: AiServices): Promise<void>;
+  authorize(baseUrl: string): Promise<boolean>;
+  clearLegacyKey?(): Promise<void>;
+  onChanged?(listener: () => void): void;
+}
+
+const extensionHost: AiSettingsHost = {
+  read: () => browser.storage.local.get(storageKeys),
+  write: aiServices => browser.storage.local.set({aiServices}),
+  authorize: baseUrl => browser.permissions.request({origins: [new URL(baseUrl).origin + '/*']}),
+  clearLegacyKey: () => browser.storage.local.remove('deepseekApiKey'),
+  onChanged: listener => browser.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && (changes.aiServices || changes.deepseekApiKey)) listener();
+  }),
+};
+
+export function mountAiSettings(section: HTMLDetailsElement, host = extensionHost) {
   const get = <T extends HTMLElement = HTMLElement>(id: string) => section.querySelector<T>('#' + id)!;
   const card = get('ai-card');
   const control = get<HTMLButtonElement>('ai-view');
@@ -323,9 +341,9 @@ export function mountAiSettings(section: HTMLDetailsElement) {
 
   async function mutate(change: (latest: AiServices) => void | false) {
     return navigator.locks.request('peak-distance-ai-services', async () => {
-      const latest = readAiServices(await browser.storage.local.get(storageKeys));
+      const latest = readAiServices(await host.read());
       if (change(latest) === false) return;
-      await browser.storage.local.set({ aiServices: latest });
+      await host.write(latest);
       return latest;
     });
   }
@@ -366,7 +384,8 @@ export function mountAiSettings(section: HTMLDetailsElement) {
   control.onclick = () => switchView(view === 'quick' ? 'connection' : 'quick');
   modelEntry.onclick = () => switchView('model');
   section.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || view === 'quick' || busy || section.querySelector('select:open')) return;
+    if (event.key !== 'Escape' || view === 'quick' || busy ||
+        (CSS.supports('selector(select:open)') && section.querySelector('select:open'))) return;
     event.preventDefault();
     event.stopPropagation();
     if (view === 'model' && !modelForm.hidden) {
@@ -460,7 +479,7 @@ export function mountAiSettings(section: HTMLDetailsElement) {
     input.baseUrl = normalizeAiBaseUrl(input.baseUrl);
     void perform(async () => {
       // Browser permissions must be requested within the save gesture.
-      if (!await browser.permissions.request({ origins: [new URL(input.baseUrl).origin + '/*'] })) {
+      if (!await host.authorize(input.baseUrl)) {
         report('未获得该 API 地址的访问权限，配置未更改。再次保存可重试。');
         return;
       }
@@ -496,7 +515,7 @@ export function mountAiSettings(section: HTMLDetailsElement) {
         services = await mutate(latest => {
           latest.profiles[target] = { ...latest.profiles[target] ?? defaultAiProfile(target), apiKey: '' };
         });
-        if (target === 'deepseek') await browser.storage.local.remove('deepseekApiKey');
+        if (target === 'deepseek') await host.clearLegacyKey?.();
         drafts.delete(target);
         loadDraft();
         report();
@@ -504,10 +523,8 @@ export function mountAiSettings(section: HTMLDetailsElement) {
       } catch { report('清除失败，请重试'); }
     });
   };
-  browser.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && (changes.aiServices || changes.deepseekApiKey)) {
-      void browser.storage.local.get(storageKeys).then(load, () => report('设置读取失败，请重新打开设置重试'));
-    }
+  host.onChanged?.(() => {
+    void host.read().then(load, () => report('设置读取失败，请重新打开设置重试'));
   });
 
   return { load, show, report, localize() {

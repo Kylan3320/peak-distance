@@ -1,0 +1,38 @@
+/* Layout, typography and controls come from the same workspace.css and journey.css as the prototype. */
+.mobile-notebook:not([hidden]),
+.mobile-notebook .notebook-inner {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.mobile-notebook .book-note {
+  margin: 8px 0;
+  padding-inline-start: 9px;
+  border-inline-start: 2px solid var(--line);
+  color: var(--muted);
+  font: 400 14px/1.5 var(--pd-font-ui);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.mobile-notebook .book-meaning {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.mobile-notebook .book-entry-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--muted);
+  font: 400 12px/1.5 var(--pd-font-ui);
+}
+.mobile-notebook .book-entry-actions button {
+  min-height: 40px;
+  padding-inline: 6px;
+}
+.mobile-notebook .book-entry-actions .book-danger {
+  color: var(--pd-danger);
+}

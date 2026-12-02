@@ -33,3 +33,7 @@
 | inject.js 协议 | shared/protocol.ts | MAIN / ISOLATED 字幕桥 |
 
 Google 翻译移植自同一提交的 `background.js` 中的 `gtxFetch`，本地落点为 [regularTranslation.ts](../lib/regularTranslation.ts)。各移植文件头部保留来源，Gythiro 的版权与 MIT 许可全文见[分发声明](../public/THIRD_PARTY_NOTICES.txt)。
+
+## 安卓构建工具
+
+[安卓工程](../universal/android/)使用 Gradle 8.9 的 `gradlew`、`gradlew.bat` 和 `gradle/wrapper/gradle-wrapper.jar`。三个原文件在工程内保持原相对路径。Wrapper 与 Gradle 发行包均使用官方校验和。[固定上游提交](https://github.com/gradle/gradle/tree/d536ef36a19186ccc596d8817123e5445f30fef8) · [上游许可](../universal/android/gradle/LICENSE)

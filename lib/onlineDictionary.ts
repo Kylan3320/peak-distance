@@ -157,6 +157,7 @@ export async function lookupDictionarySource(
   expression: string,
   source: DictionarySource,
   signal?: AbortSignal,
+  request: typeof fetch = fetch,
 ): Promise<DictionaryResult> {
   const query = clean(expression);
   if (!query) return { ok: false, source, error: 'not-found' };
@@ -165,7 +166,7 @@ export async function lookupDictionarySource(
     : dictionaryOriginalUrl(query, source);
   let response: Response;
   try {
-    response = await fetch(url, { signal: requestSignal(signal) });
+    response = await request(url, { signal: requestSignal(signal) });
   } catch (error) {
     return { ok: false, source, error: signal?.aborted ? 'aborted' : 'network', detail: String(error) };
   }
@@ -174,7 +175,7 @@ export async function lookupDictionarySource(
   try {
     return source === 'youdao'
       ? parseYoudao(await response.json(), query, dictionaryOriginalUrl(query, source))
-      : parseCambridge(await response.text(), query, response.url);
+      : parseCambridge(await response.text(), query, response.url || url);
   } catch (error) {
     return { ok: false, source, error: 'bad-response', detail: String(error) };
   }

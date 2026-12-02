@@ -1,0 +1,1227 @@
+import { DEFAULT_COMPREHENSION_LANG, entryKeyOf, normalizeLangTag } from '@/shared/languages';
+import { validSetting } from '@/shared/settings';
+import {
+  generalMeaning,
+  isSentenceRange,
+  matchSentenceBookmarks,
+  sentenceId,
+  type LearningResult,
+  type VideoRef,
+} from '@/shared/vocab';
+import { isDictionaryAudioUrl } from '@/shared/dictionaryAudio';
+import { fmtClock } from '@/shared/cues';
+import {
+  VAULT_FORMAT_VERSION,
+  type VaultChatRecord,
+  type VaultIdentity,
+  type VaultPreferenceRecord,
+  type VaultSentenceRecord,
+  type VaultVocabContext,
+  type VaultVocabRecord,
+} from '@/shared/vault';
+import type { MaterialSnapshotRecord } from '@/shared/chat';
+import type { KnowledgeRecord } from '@/shared/knowledge';
+import {
+  COLLECTION_FILES,
+  emptyCollection,
+  parseCollection,
+  serializeCollection,
+  type CollectionKind,
+} from '@/lib/vault/collectionFormat';
+import { sentenceRecord, vocabRecord, type RecordData } from '@/lib/vault/collectionRecords';
+import {
+  applyPreferenceToDocument,
+  applySentenceToDocument,
+  applyVocabToDocument,
+  contextIdentity,
+  parsePreferenceDocument,
+  restoreLegacyNote,
+  serializePreferenceRecord,
+  serializeSentenceRecord,
+  serializeVocabRecord,
+} from '@/lib/vault/format';
+import {
+  materialIdOf,
+  parseChatDocument,
+  parseMaterialDocument,
+  serializeChatRecord,
+  serializeMaterialSnapshot,
+} from '@/lib/vault/chatFormat';
+import { parseKnowledge, serializeKnowledge } from '@/lib/vault/knowledgeFormat';
+import { decodeProse } from '@/lib/vault/prose';
+import { icon as glyph } from './icons';
+import './library.css';
+
+export interface LibraryItem {
+  id?: string;
+  title: string;
+  text: string;
+  videoId?: string;
+  trackId?: string;
+  trackKind?: VideoRef['trackKind'];
+  trackLang?: string;
+  startMs?: number;
+  endMs?: number;
+  from?: number;
+  to?: number;
+  translation?: string;
+  translationSource?: string;
+  word?: string;
+  definition?: string;
+  result?: LearningResult;
+  url?: string;
+}
+
+interface LibraryContext {
+  call(method: string, payload: object): Promise<any>;
+  openSource(item: LibraryItem): void;
+  ask(item: LibraryItem): void;
+  notify(message: string): void;
+  openSettings(): void;
+  openVideos?(): void;
+}
+
+type WordExtra = { translation?: string; endMs?: number };
+type Files = Record<string, string>;
+const identityFile = '.peak-distance/identity.json';
+const extrasFile = '.peak-distance/word-contexts.json';
+const kinds: CollectionKind[] = ['vocab', 'sentence', 'knowledge'];
+const needsEmpty = '恢复需要空学习库，现有记录已保留';
+
+function freshLibrary() {
+  return {
+    identity: {
+      vaultId: crypto.randomUUID(),
+      formatVersion: VAULT_FORMAT_VERSION,
+      createdAt: Date.now(),
+    } as VaultIdentity,
+    vocab: new Map<string, VaultVocabRecord>(),
+    sentence: new Map<string, VaultSentenceRecord>(),
+    knowledge: new Map<string, KnowledgeRecord>(),
+    chats: new Map<string, VaultChatRecord>(),
+    wordExtras: new Map<string, WordExtra>(),
+    documents: { vocab: new Map<string, string>(), sentence: new Map<string, string>() },
+    prefixes: new Map<CollectionKind, string>(),
+    chatNotes: new Map<string, string>(),
+    paths: new Map<string, string>(),
+    deletedKnowledge: new Set<string>(),
+    deletedChats: new Set<string>(),
+    auxiliary: new Map<string, string>(),
+    preferenceSource: '',
+    preference: {
+      defaultComprehensionLang: DEFAULT_COMPREHENSION_LANG,
+      comprehensionOverrides: {},
+    } as VaultPreferenceRecord,
+  };
+}
+type Library = ReturnType<typeof freshLibrary>;
+const occupied = (lib: Library) =>
+  Boolean(lib.vocab.size || lib.sentence.size || lib.knowledge.size || lib.chats.size);
+function wordExtraKey(id: string, c: VaultVocabContext) {
+  return JSON.stringify([id, contextIdentity(c)]);
+}
+function validatedPreference(pref: VaultPreferenceRecord): VaultPreferenceRecord {
+  if (
+    !validSetting('defaultComprehensionLang', pref.defaultComprehensionLang) ||
+    !validSetting('comprehensionOverrides', pref.comprehensionOverrides)
+  )
+    throw Error('无法读取偏好.md 中的理解语言');
+  return {
+    defaultComprehensionLang: pref.defaultComprehensionLang,
+    comprehensionOverrides: { ...pref.comprehensionOverrides },
+  };
+}
+function putUnique<T>(target: Map<string, T>, id: string, value: T) {
+  if (target.has(id)) throw Error('记录标识重复 · ' + id);
+  target.set(id, value);
+}
+function deletedIds(ids: unknown): Set<string> {
+  if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string')) throw Error('删除记录格式错误');
+  return new Set(ids);
+}
+
+/** Parse and verify the entire chosen folder before starting the single IDB restore transaction. */
+export function readLibraryFiles(files: Files): Library {
+  const lib = freshLibrary();
+  if (!Object.hasOwn(files, identityFile)) throw Error('请选择包含 .peak-distance 的学习库文件夹');
+  const identity = JSON.parse(files[identityFile]!);
+  if (
+    typeof identity?.vaultId !== 'string' ||
+    !identity.vaultId ||
+    !Number.isInteger(identity.formatVersion) ||
+    identity.formatVersion < 1 ||
+    identity.formatVersion > VAULT_FORMAT_VERSION
+  )
+    throw Error('不支持这个学习库版本');
+  lib.identity = { ...identity, formatVersion: VAULT_FORMAT_VERSION };
+  for (const [path, text] of Object.entries(files)) {
+    if (
+      path.startsWith('.peak-distance/') &&
+      ![
+        identityFile,
+        extrasFile,
+        '.peak-distance/index.json',
+        '.peak-distance/deleted-chats.json',
+        '.peak-distance/mobile-demo.json',
+      ].includes(path)
+    )
+      lib.auxiliary.set(path, text);
+  }
+  const legacy: RecordData = JSON.parse(files['.peak-distance/records.json'] ?? '{}');
+  let indexedPaths = new Set<string>();
+  try {
+    const index: Record<string, string> = JSON.parse(files['.peak-distance/index.json'] ?? '{}');
+    if (index && typeof index === 'object') indexedPaths = new Set(Object.values(index));
+  } catch {
+    /* Desktop treats the path index as a rebuildable cache. Record IDs below are authoritative. */
+  }
+  function keepOrdinaryNote(path: string, text: string) {
+    // An Obsidian note without a record ID can live beside managed chats or materials.
+    // A broken managed document must still stop the restore, including indexed files with lost headers.
+    const normalized = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+    const metadata = normalized.match(/^---\n([\s\S]*?)(?:\n---\n|$)/)?.[1] ?? '';
+    if (
+      indexedPaths.has(path) ||
+      /^(?:id|chat|sourceType|activeSnapshotVersion|version):/m.test(metadata) ||
+      /^(?:## 消息 \d+ · |<!-- peak-distance:chat-notes -->|## p\d+（)/m.test(normalized)
+    )
+      return false;
+    lib.auxiliary.set(path, text);
+    return true;
+  }
+  lib.deletedChats = deletedIds(JSON.parse(files['.peak-distance/deleted-chats.json'] ?? '[]'));
+  if (files[extrasFile]) {
+    const extras = JSON.parse(files[extrasFile]);
+    for (const [key, extra] of Object.entries(extras) as [string, WordExtra][]) {
+      if (
+        !extra ||
+        (extra.endMs !== undefined && !Number.isFinite(extra.endMs)) ||
+        (extra.translation !== undefined && typeof extra.translation !== 'string')
+      )
+        throw Error('词语来源格式错误');
+      lib.wordExtras.set(key, extra);
+    }
+  }
+  function restoreDoc(kind: CollectionKind, document: string, data: RecordData) {
+    if (kind === 'vocab') {
+      const r = vocabRecord(document, data);
+      putUnique(lib.vocab, r.id, r);
+      lib.documents.vocab.set(r.id, restoreLegacyNote(document, data.vocab?.[r.id]?.note));
+    } else if (kind === 'sentence') {
+      const r = sentenceRecord(document, data);
+      putUnique(lib.sentence, r.id, r);
+      lib.documents.sentence.set(r.id, document);
+    } else {
+      const r = parseKnowledge(document);
+      if (!lib.deletedKnowledge.has(r.id)) putUnique(lib.knowledge, r.id, r);
+    }
+  }
+  for (const kind of kinds) {
+    const filename = COLLECTION_FILES[kind];
+    if (!Object.hasOwn(files, filename)) continue; // Desktop creates each collection on first write.
+    try {
+      const c = parseCollection(files[filename]!, kind);
+      const data: RecordData = c.metadata === undefined ? legacy : JSON.parse(c.metadata);
+      const key = kind === 'knowledge' ? 'deletedKnowledge' : kind;
+      if (
+        !data ||
+        typeof data !== 'object' ||
+        Array.isArray(data) ||
+        (c.metadata !== undefined && !Object.hasOwn(data, key))
+      )
+        throw Error('集合恢复信息缺失');
+      if (kind === 'knowledge') lib.deletedKnowledge = deletedIds(data.deletedKnowledge ?? []);
+      else if (
+        data[kind] !== undefined &&
+        (!data[kind] || typeof data[kind] !== 'object' || Array.isArray(data[kind]))
+      )
+        throw Error('集合恢复信息格式错误');
+      lib.prefixes.set(kind, c.prefix);
+      for (const doc of c.documents) restoreDoc(kind, doc, data);
+    } catch (error) {
+      throw Error(filename + ' · ' + (error as Error).message);
+    }
+  }
+  const materials = new Map<string, MaterialSnapshotRecord[]>();
+  for (const [path, text] of Object.entries(files)) {
+    if (!path.endsWith('.md')) continue;
+    if (/^(词汇|句子)\//.test(path)) {
+      if (!/^---\n[\s\S]*?^id:/m.test(text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'))) {
+        lib.auxiliary.set(path, text);
+        continue;
+      }
+      const kind = path.startsWith('词汇/') ? 'vocab' : 'sentence';
+      // A desktop migration interrupted after creating the collection can leave an identical loose record.
+      const r = kind === 'vocab' ? vocabRecord(text, legacy) : sentenceRecord(text, legacy);
+      const existing = lib.documents[kind].get(r.id);
+      if (existing === undefined) restoreDoc(kind, text, legacy);
+      else if (existing.trim() !== text.trim()) throw Error('记录标识重复 · ' + path);
+      lib.auxiliary.set('.peak-distance/legacy/' + path, text);
+    } else if (path.startsWith('材料/')) {
+      const p = parseMaterialDocument(text);
+      if ('error' in p) {
+        if (keepOrdinaryNote(path, text)) continue;
+        throw Error('无法读取材料 · ' + path);
+      }
+      if (lib.deletedChats.has(p.chatId)) continue;
+      putUnique(lib.paths, materialIdOf(p.chatId, p.version), path);
+      const items = materials.get(p.chatId) ?? [];
+      items.push(p.snapshot);
+      materials.set(p.chatId, items);
+    }
+  }
+  for (const [path, text] of Object.entries(files)) {
+    if (!path.startsWith('对话/') || !path.endsWith('.md')) continue;
+    const c = parseChatDocument(text);
+    if ('error' in c) {
+      if (keepOrdinaryNote(path, text)) continue;
+      throw Error('无法读取对话 · ' + path);
+    }
+    if (lib.deletedChats.has(c.id)) continue;
+    const source =
+      c.source !== undefined
+        ? c.source
+        : c.sourceType
+          ? {
+              sourceType: c.sourceType,
+              sourceKey: '',
+              title: c.title,
+              url: c.sourceUrl,
+              ...(c.sourceVideo ? { video: c.sourceVideo } : {}),
+            }
+          : null;
+    const snapshots = (materials.get(c.id) ?? [])
+      .sort((a, b) => a.version - b.version)
+      .map((s) => ({ ...s, source: s.source.url ? s.source : (source ?? s.source) }));
+    const active =
+      c.activeSnapshotVersion === undefined
+        ? (snapshots.at(-1)?.version ?? null)
+        : c.activeSnapshotVersion;
+    if (active && !snapshots.some((s) => s.version === active))
+      throw Error('对话缺少当前材料 · ' + path);
+    for (const message of c.messages) {
+      if (message.snapshotVersion === undefined) continue;
+      const snapshot = snapshots.find((s) => s.version === message.snapshotVersion);
+      if (!snapshot || message.quote?.blockIds.some((id) => !snapshot.blocks.some((b) => b.id === id)))
+        throw Error('对话缺少引用材料 · ' + path);
+    }
+    putUnique(lib.chats, c.id, {
+      id: c.id,
+      title: c.title,
+      source,
+      sourceKey: source?.sourceKey ?? null,
+      activeSnapshotVersion: active,
+      snapshots,
+      messages: c.messages,
+      updatedAt: c.updatedAt,
+    });
+    putUnique(lib.paths, c.id, path);
+    if (c.notes !== undefined) lib.chatNotes.set(c.id, c.notes);
+    materials.delete(c.id);
+  }
+  if (materials.size) throw Error('材料缺少对应对话 · ' + [...materials.keys()][0]);
+  lib.preferenceSource = files['偏好.md'] ?? '';
+  lib.preference = validatedPreference(parsePreferenceDocument(lib.preferenceSource));
+  return lib;
+}
+
+export function writeLibraryFiles(lib: Library): Files {
+  const files = new Map(lib.auxiliary);
+  const index = new Map<string, string>();
+  const paths = new Set([...lib.paths.values(), ...files.keys()].map((path) => path.toLowerCase()));
+  function pathFor(id: string, dir: string, title: string) {
+    let path = lib.paths.get(id);
+    if (!path) {
+      const clean = (s: string) =>
+        s
+          .replace(/[\\/:*?"<>|\u0000-\u001f#[\]]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+      const stem =
+        dir + '/' + (clean(title).slice(0, 40) || '记录') + '-' + (clean(id).slice(-12) || '记录');
+      path = stem + '.md';
+      for (let n = 2; paths.has(path.toLowerCase()); n++) path = stem + '-' + n + '.md';
+    }
+    paths.add(path.toLowerCase());
+    index.set(id, path);
+    return path;
+  }
+  for (const kind of kinds) {
+    const c = emptyCollection(kind);
+    c.prefix = lib.prefixes.get(kind) ?? c.prefix;
+    const documents: string[] = [];
+    if (kind === 'knowledge') {
+      for (const r of lib.knowledge.values()) documents.push(serializeKnowledge(r));
+    } else if (kind === 'vocab') {
+      for (const r of lib.vocab.values()) {
+        const source = lib.documents.vocab.get(r.id);
+        const doc = source ? applyVocabToDocument(r, source) : serializeVocabRecord(r);
+        if (typeof doc !== 'string') throw Error('无法保留词条笔记 · ' + r.expression);
+        documents.push(doc);
+      }
+    } else {
+      for (const r of lib.sentence.values()) {
+        const source = lib.documents.sentence.get(r.id);
+        const doc = source ? applySentenceToDocument(r, source) : serializeSentenceRecord(r);
+        if (typeof doc !== 'string') throw Error('无法保留原句笔记 · ' + r.text);
+        documents.push(doc);
+      }
+    }
+    const metadata =
+      kind === 'knowledge'
+        ? { deletedKnowledge: [...lib.deletedKnowledge] }
+        : { [kind]: Object.fromEntries(lib[kind]) };
+    c.metadata = JSON.stringify(metadata).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e');
+    files.set(COLLECTION_FILES[kind], serializeCollection({ ...c, documents }, kind));
+  }
+  for (const chat of lib.chats.values()) {
+    const path = pathFor(chat.id, '对话', chat.title);
+    const links = chat.snapshots.map((s) => {
+      const materialPath = pathFor(materialIdOf(chat.id, s.version), '材料', s.label);
+      files.set(materialPath, serializeMaterialSnapshot(chat.id, s));
+      const relative =
+        '../'.repeat(path.split('/').length - 1) +
+        materialPath
+          .split('/')
+          .map((name) => encodeURIComponent(name).replaceAll('(', '%28').replaceAll(')', '%29'))
+          .join('/');
+      return '[材料 v' + s.version + '](' + relative + ')';
+    });
+    const markdown = serializeChatRecord(chat, lib.chatNotes.get(chat.id));
+    files.set(
+      path,
+      links.length
+        ? markdown.replace(/\n材料版本：[^\n]*\n/, (line) => line + '\n' + links.join(' · ') + '\n')
+        : markdown,
+    );
+  }
+  files.set(
+    '偏好.md',
+    lib.preferenceSource
+      ? applyPreferenceToDocument(lib.preference, lib.preferenceSource)
+      : serializePreferenceRecord(lib.preference),
+  );
+  files.set(identityFile, JSON.stringify(lib.identity));
+  files.set('.peak-distance/index.json', JSON.stringify(Object.fromEntries(index)));
+  files.set('.peak-distance/deleted-chats.json', JSON.stringify([...lib.deletedChats]));
+  if (lib.wordExtras.size) files.set(extrasFile, JSON.stringify(Object.fromEntries(lib.wordExtras)));
+  return Object.fromEntries(files);
+}
+
+function videoOf(item: LibraryItem): VideoRef {
+  if (
+    !item.videoId ||
+    !item.trackId ||
+    !item.trackLang ||
+    !item.trackKind ||
+    !Number.isFinite(item.startMs)
+  )
+    throw Error('字幕来源缺少轨道或时间');
+  return {
+    videoId: item.videoId,
+    trackId: item.trackId,
+    trackLang: item.trackLang,
+    trackKind: item.trackKind,
+    startMs: item.startMs!,
+  };
+}
+function sourceUrl(v: VideoRef) {
+  return (
+    'https://www.youtube.com/watch?v=' +
+    encodeURIComponent(v.videoId) +
+    '&t=' +
+    Math.floor(v.startMs / 1000) +
+    's'
+  );
+}
+function wordContext(item: LibraryItem): VaultVocabContext {
+  const video = videoOf(item);
+  return {
+    sentence: item.text,
+    title: item.title,
+    url: sourceUrl(video),
+    sourceType: 'video',
+    video,
+    createdAt: Date.now(),
+    definition: item.definition ?? generalMeaning(item.result),
+    ...(item.result ? { result: item.result } : {}),
+  };
+}
+function wordItem(lib: Library, word: VaultVocabRecord, c: VaultVocabContext): LibraryItem {
+  const sentence = c.video && lib.sentence.get(sentenceId(c.video, c.sentence));
+  const extra = lib.wordExtras.get(wordExtraKey(word.id, c));
+  return {
+    ...c.video,
+    trackLang: c.video?.trackLang ?? word.language,
+    title: c.title,
+    text: c.sentence,
+    url: c.url,
+    word: word.expression,
+    definition: c.definition ?? generalMeaning(c.result) ?? undefined,
+    result: c.result,
+    translation: extra?.translation ?? sentence?.translation,
+    endMs: extra?.endMs ?? sentence?.endMs,
+  };
+}
+function sentenceItem(r: VaultSentenceRecord): LibraryItem {
+  let range: { from: number; to: number } | undefined;
+  if (r.id.startsWith('[')) {
+    try {
+      const coords = JSON.parse(r.id)?.[4];
+      const candidate = { from: coords?.[0], to: coords?.[1] };
+      if (isSentenceRange(candidate)) range = candidate;
+    } catch {
+      /* Desktop also supports older user-assigned record IDs. */
+    }
+  }
+  return {
+    ...r.video,
+    ...range,
+    id: r.id,
+    text: r.text,
+    translation: r.translation,
+    translationSource: r.translationSource,
+    endMs: r.endMs,
+    title: r.title,
+    url: sourceUrl(r.video),
+  };
+}
+function sentenceKey(item: LibraryItem) {
+  return sentenceId(videoOf(item), item.text, isSentenceRange(item) ? item : undefined);
+}
+function pointItem(point: KnowledgeRecord): LibraryItem {
+  const pos = point.origin.type === 'translation' ? point.origin.position : undefined;
+  const timed = point.quotes.filter((q) => q.startMs !== undefined);
+  const first = timed[0],
+    last = timed.at(-1);
+  return {
+    ...point.source.video,
+    ...pos,
+    title: point.source.title,
+    url: point.source.url,
+    startMs: pos?.startMs ?? first?.startMs,
+    endMs: pos?.endMs ?? last?.endMs,
+    text:
+      point.origin.type === 'translation'
+        ? point.origin.text
+        : point.quotes.map((q) => q.text).join('\n'),
+  };
+}
+function noteText(markdown?: string) {
+  return markdown ? decodeProse(markdown.replace(/^## 我的笔记[ \t]*\n?/, '').trim()) : '';
+}
+function sentenceNote(markdown?: string) {
+  return noteText(markdown?.match(/(?:^|\n)(## 我的笔记[ \t]*\n[\s\S]*?)(?=\n## |\s*$)/)?.[1]);
+}
+
+/** Store chat rows separately: streaming a single response never rewrites the vocabulary or other conversations. */
+function privateLibrary(changed: (kind: 'book' | 'chat' | 'all') => void) {
+  let state = freshLibrary();
+  const database = new Promise<IDBDatabase>((resolve, reject) => {
+    const open = indexedDB.open('peak-distance-mobile-library', 1);
+    open.onupgradeneeded = () => {
+      open.result.createObjectStore('books');
+      open.result.createObjectStore('chats', { keyPath: 'id' });
+    };
+    open.onsuccess = () => resolve(open.result);
+    open.onerror = () => reject(open.error);
+  });
+  const ready = database.then(
+    (db) =>
+      new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(['books', 'chats'], 'readwrite');
+        const books = tx.objectStore('books'),
+          read = books.get('current');
+        const chats = tx.objectStore('chats').getAll();
+        read.onsuccess = () => {
+          if (!read.result) books.put(state, 'current');
+        };
+        tx.oncomplete = () => {
+          state = read.result ?? state;
+          state.chats = new Map(chats.result.map((c: VaultChatRecord) => [c.id, c]));
+          resolve();
+        };
+        tx.onabort = () => reject(tx.error);
+      }),
+  );
+  async function editBooks(change: (lib: Library) => void) {
+    await ready;
+    const db = await database;
+    return new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('books', 'readwrite'),
+        store = tx.objectStore('books'),
+        read = store.get('current');
+      let updated: Library;
+      read.onsuccess = () => {
+        try {
+          updated = read.result;
+          change(updated);
+          store.put(updated, 'current');
+        } catch (e) {
+          tx.abort();
+          reject(e);
+        }
+      };
+      tx.oncomplete = () => {
+        updated.chats = state.chats;
+        state = updated;
+        changed('book');
+        resolve();
+      };
+      tx.onabort = () => reject(tx.error);
+    });
+  }
+  async function editChat(record: VaultChatRecord | null, id: string) {
+    await ready;
+    const db = await database;
+    return new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(record ? 'chats' : ['books', 'chats'], 'readwrite');
+      const chats = tx.objectStore('chats');
+      if (record) chats.put(record);
+      else {
+        chats.delete(id);
+        const books = tx.objectStore('books'),
+          read = books.get('current');
+        read.onsuccess = () => {
+          const lib: Library = read.result;
+          lib.deletedChats.add(id);
+          lib.chatNotes.delete(id);
+          for (const key of lib.paths.keys())
+            if (key === id || key.startsWith(id + '::v')) lib.paths.delete(key);
+          books.put(lib, 'current');
+        };
+      }
+      tx.oncomplete = () => {
+        if (record) state.chats.set(id, record);
+        else {
+          state.chats.delete(id);
+          state.chatNotes.delete(id);
+          state.deletedChats.add(id);
+          for (const key of state.paths.keys())
+            if (key === id || key.startsWith(id + '::v')) state.paths.delete(key);
+        }
+        changed('chat');
+        resolve();
+      };
+      tx.onabort = () => reject(tx.error);
+    });
+  }
+  async function restore(next: Library) {
+    await ready;
+    const db = await database;
+    return new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(['books', 'chats'], 'readwrite');
+      const books = tx.objectStore('books'),
+        chats = tx.objectStore('chats');
+      const read = books.get('current'),
+        count = chats.count();
+      count.onsuccess = () => {
+        if (occupied(read.result) || count.result) {
+          tx.abort();
+          reject(Error(needsEmpty));
+          return;
+        }
+        books.put({ ...next, chats: new Map() }, 'current');
+        for (const chat of next.chats.values()) chats.put(chat);
+      };
+      tx.oncomplete = () => {
+        state = next;
+        changed('all');
+        resolve();
+      };
+      tx.onabort = () => reject(tx.error);
+    });
+  }
+  return { ready, current: () => state, editBooks, editChat, restore };
+}
+
+export function mountLibrary(host: HTMLElement, context: LibraryContext) {
+  const db = privateLibrary((kind) => {
+    if (kind !== 'chat' && shown) draw();
+    host.dispatchEvent(new CustomEvent('librarychange', { bubbles: true, detail: { kind } }));
+  });
+  const current = db.current;
+  let shown = false;
+  const hasWord = (item: LibraryItem) =>
+    Boolean(item.word && current().vocab.has(entryKeyOf(item.trackLang ?? 'und', item.word)));
+  const hasWordContext = (item: LibraryItem) =>
+    Boolean(
+      item.word &&
+        item.videoId &&
+        item.trackId &&
+        current()
+          .vocab.get(entryKeyOf(item.trackLang ?? 'und', item.word))
+          ?.contexts.some(
+            (c) => c.video && sentenceId(c.video, c.sentence) === sentenceId(videoOf(item), item.text),
+          ),
+    );
+  const hasSentence = (item: LibraryItem) =>
+    Boolean(item.videoId && item.trackId && current().sentence.has(item.id ?? sentenceKey(item)));
+  function saveWord(item: LibraryItem) {
+    return db.editBooks((lib) => {
+      if (!item.word?.trim() || !item.text?.trim()) throw Error('请选择带原句的词语');
+      const c = wordContext(item),
+        lang = normalizeLangTag(c.video!.trackLang),
+        id = entryKeyOf(lang, item.word);
+      const r: VaultVocabRecord = lib.vocab.get(id) ?? {
+        id,
+        language: lang,
+        expression: item.word,
+        status: 'saved',
+        forms: [],
+        contexts: [],
+        createdAt: c.createdAt,
+        updatedAt: c.createdAt,
+      };
+      const prior = r.contexts.find((old) => contextIdentity(old) === contextIdentity(c));
+      if (prior) {
+        if (c.definition) prior.definition = c.definition;
+        if (c.result) prior.result = c.result;
+      } else r.contexts.push(c);
+      const key = wordExtraKey(id, c),
+        extra = lib.wordExtras.get(key) ?? {};
+      if (item.translation) extra.translation = item.translation;
+      if (item.endMs !== undefined) extra.endMs = item.endMs;
+      lib.wordExtras.set(key, extra);
+      r.updatedAt = c.createdAt;
+      lib.vocab.set(id, r);
+    });
+  }
+  function deleteContext(id: string, key: string) {
+    return db.editBooks((lib) => {
+      const r = lib.vocab.get(id);
+      if (!r) return;
+      r.contexts = r.contexts.filter((c) => contextIdentity(c) !== key);
+      lib.wordExtras.delete(JSON.stringify([id, key]));
+      r.updatedAt = Date.now();
+    });
+  }
+  function deleteWord(id: string) {
+    return db.editBooks((lib) => {
+      const word = lib.vocab.get(id);
+      if (word) for (const c of word.contexts) lib.wordExtras.delete(wordExtraKey(id, c));
+      lib.vocab.delete(id);
+      lib.documents.vocab.delete(id);
+    });
+  }
+  function saveSentence(item: LibraryItem) {
+    return db.editBooks((lib) => {
+      const video = videoOf(item),
+        id = sentenceKey(item),
+        old = lib.sentence.get(id);
+      if (!item.text.trim() || !Number.isFinite(item.endMs) || item.endMs! < video.startMs)
+        throw Error('字幕缺少完整时间范围');
+      lib.sentence.set(id, {
+        ...old,
+        id,
+        video,
+        title: item.title,
+        text: item.text,
+        language: normalizeLangTag(video.trackLang),
+        endMs: item.endMs!,
+        translation: item.translation || old?.translation,
+        translationSource: item.translationSource || old?.translationSource,
+        createdAt: old?.createdAt ?? Date.now(),
+      });
+    });
+  }
+  const deleteSentence = (id: string) =>
+    db.editBooks((lib) => {
+      lib.sentence.delete(id);
+      lib.documents.sentence.delete(id);
+    });
+  const removePoint = (id: string) =>
+    db.editBooks((lib) => {
+      lib.knowledge.delete(id);
+      lib.deletedKnowledge.add(id);
+    });
+
+  host.classList.add('mobile-notebook');
+  let tab: CollectionKind = 'vocab',
+    expanded = '',
+    searching = false,
+    query = '';
+  const openPoints = new Set<string>();
+  let browse: { tab: CollectionKind; expanded: string; top: number; points: string[] } = {
+    tab,
+    expanded,
+    top: 0,
+    points: [],
+  };
+  let sourceTop: number | undefined;
+  let audio: HTMLAudioElement | null = null;
+  let soundButton: HTMLButtonElement | undefined;
+  function stopAudio() {
+    if (audio) {
+      audio.onended = audio.onerror = null;
+      audio.pause();
+      audio = null;
+    }
+    if (soundButton) {
+      soundButton.setAttribute('aria-pressed', 'false');
+      soundButton.setAttribute('aria-label', '播放词语发音');
+      soundButton.innerHTML = glyph('volume');
+      soundButton = undefined;
+    }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopAudio();
+  });
+  function playAudio(url: string, b: HTMLButtonElement) {
+    const same = b === soundButton;
+    stopAudio();
+    if (same) return;
+    const player = new Audio(url);
+    audio = player;
+    soundButton = b;
+    b.innerHTML = glyph('pause');
+    b.setAttribute('aria-pressed', 'true');
+    b.setAttribute('aria-label', '停止播放');
+    player.onended = stopAudio;
+    const fail = () => {
+      if (audio === player) {
+        stopAudio();
+        context.notify('音频加载失败');
+      }
+    };
+    player.onerror = fail;
+    void player.play().catch(fail);
+  }
+  const labels = { vocab: '词语', sentence: '句子', knowledge: '知识点' };
+  const placeholders = { vocab: '搜索词语或原句', sentence: '搜索句子或译文', knowledge: '搜索知识点' };
+  const header = el('header', 'notebook-head'),
+    bar = el('div', 'notebook-bar'),
+    tabs = el('div', 'tabs');
+  header.append(el('h1', 'visually-hidden', '生词本'));
+  tabs.setAttribute('role', 'group');
+  tabs.setAttribute('aria-label', '收藏类型');
+  const tabButtons = kinds.map((kind) => {
+    const b = el('button', '', labels[kind]);
+    b.type = 'button';
+    b.onclick = () => {
+      tab = kind;
+      expanded = '';
+      refreshHeader();
+      draw();
+      results.scrollTop = 0;
+    };
+    tabs.append(b);
+    return b;
+  });
+  const search = iconButton('search', '搜索收藏', toggleSearch, 'icon-btn');
+  const settings = iconButton('settings', '设置', () => context.openSettings(), 'icon-btn');
+  bar.append(tabs, search, settings);
+  const field = el('div', 'query-field'),
+    input = el('input');
+  field.id = 'book-query';
+  search.setAttribute('aria-controls', field.id);
+  input.type = 'search';
+  input.autocomplete = 'off';
+  input.setAttribute('aria-label', '搜索收藏');
+  input.oninput = () => {
+    query = input.value;
+    draw();
+    clear.hidden = !query;
+    results.scrollTop = 0;
+  };
+  const clear = iconButton(
+    'close',
+    '清空搜索',
+    () => {
+      input.value = query = '';
+      draw();
+      clear.hidden = true;
+      input.focus();
+    },
+    'icon-btn',
+  );
+  field.append(input, clear);
+  header.append(bar, field);
+  const results = el('div', 'book-results screen-scroll');
+  const surface = host.id === 'book-page' ? host : el('section', 'app-page notebook-inner');
+  surface.id = 'book-page';
+  surface.setAttribute('aria-label', '生词本');
+  if (surface !== host) host.replaceChildren(surface);
+  surface.replaceChildren(header, results);
+  function refreshHeader() {
+    kinds.forEach((k, i) => tabButtons[i]!.setAttribute('aria-pressed', String(k === tab)));
+    field.hidden = !searching;
+    search.setAttribute('aria-expanded', String(searching));
+    search.setAttribute('aria-label', searching ? '收起搜索' : '搜索收藏');
+    input.placeholder = placeholders[tab];
+    input.value = query;
+    clear.hidden = !query;
+  }
+  function toggleSearch() {
+    if (searching) {
+      searching = false;
+      query = '';
+      input.blur();
+      tab = browse.tab;
+      expanded = browse.expanded;
+      openPoints.clear();
+      browse.points.forEach((id) => openPoints.add(id));
+      refreshHeader();
+      draw();
+      results.scrollTop = browse.top;
+      search.focus({ preventScroll: true });
+    } else {
+      browse = { tab, expanded, top: results.scrollTop, points: [...openPoints] };
+      searching = true;
+      refreshHeader();
+      input.focus();
+    }
+  }
+  host.addEventListener('keydown', (e) => {
+    if (searching && e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleSearch();
+    }
+  });
+  function present(item: LibraryItem, action: 'openSource' | 'ask') {
+    sourceTop = results.scrollTop;
+    stopAudio();
+    context[action](item);
+  }
+  const report = (e: unknown) => context.notify(e instanceof Error ? e.message : String(e));
+  function bookmark(remove: () => Promise<void>, label = '取消这条收藏') {
+    return iconButton(
+      'save',
+      label,
+      () => {
+        void remove().catch(report);
+      },
+      'book-icon is-saved',
+    );
+  }
+  function meta(item: LibraryItem, remove?: () => Promise<void>, ask = true) {
+    const row = el('div', 'book-meta');
+    const source = el('button', 'book-source');
+    if (item.videoId || /^https?:\/\//.test(item.url ?? '')) {
+      source.type = 'button';
+      source.innerHTML = glyph('screen');
+      source.append(el('span', '', item.title || item.url || item.videoId));
+      if (item.videoId && Number.isFinite(item.startMs))
+        source.append(el('time', '', fmtClock(item.startMs!)));
+      source.onclick = () => present(item, 'openSource');
+      row.append(source);
+    }
+    if (ask && item.text) row.append(iconButton('chat', '带原句提问', () => present(item, 'ask')));
+    if (remove)
+      row.append(bookmark(remove, item.word ? '移除这条原句' : ask ? '取消收藏这句' : '取消收藏知识点'));
+    return row;
+  }
+  function paragraph(className: string, content?: string) {
+    return el('p', className, content ?? '');
+  }
+  function appendNote(row: HTMLElement, note?: string) {
+    if (note?.trim()) row.append(paragraph('book-note', '我的笔记\n' + note));
+  }
+  function wordRow(lib: Library, r: VaultVocabRecord) {
+    const row = el('article', 'book-entry'),
+      head = el('div', 'book-word-head');
+    const open = expanded === r.id,
+      word = el('button', 'book-expression', r.expression);
+    const toggle = () => {
+      expanded = open ? '' : r.id;
+      draw();
+    };
+    word.setAttribute('aria-expanded', String(open));
+    word.onclick = toggle;
+    word.lang = r.language;
+    head.append(word);
+    const contexts = [...r.contexts].sort((a, b) => b.createdAt - a.createdAt);
+    const audioUrl = contexts
+      .map((c) => c.result?.kind === 'dictionary' && c.result.entry.audioUrl)
+      .find(isDictionaryAudioUrl);
+    if (audioUrl) {
+      const b = iconButton(
+        'volume',
+        '播放词语发音',
+        () => playAudio(audioUrl, b),
+        'book-icon book-speaker',
+      );
+      b.setAttribute('aria-pressed', 'false');
+      head.append(b);
+    }
+    head.append(el('span', 'book-spacer'));
+    if (contexts.length === 1)
+      head.append(bookmark(() => deleteContext(r.id, contextIdentity(contexts[0]!)), '移除这条原句'));
+    const chevron = iconButton(
+      'chevron',
+      open ? '收起原句与详情' : '展开原句与详情',
+      toggle,
+      'book-icon book-expand',
+    );
+    chevron.setAttribute('aria-expanded', String(open));
+    head.append(chevron);
+    row.append(head);
+    const primary = contexts.find((c) => c.definition || c.result);
+    const meaning = primary && (primary.definition ?? generalMeaning(primary.result));
+    if (meaning) row.append(paragraph('book-meaning', meaning));
+    if (open) {
+      appendNote(row, r.note);
+      if (r.status === 'known') row.append(paragraph('book-meaning', '暂不复习'));
+      for (const c of contexts) {
+        const item = wordItem(lib, r, c),
+          body = el('div', 'book-context');
+        body.append(paragraph('book-original', item.text));
+        if (item.translation) body.append(paragraph('book-meaning', item.translation));
+        if (item.definition && item.definition !== meaning)
+          body.append(paragraph('book-meaning', item.definition));
+        if (c.explanation?.text) body.append(paragraph('book-meaning', c.explanation.text));
+        body.append(
+          meta(item, contexts.length > 1 ? () => deleteContext(r.id, contextIdentity(c)) : undefined),
+        );
+        row.append(body);
+      }
+      const actions = el('div', 'book-entry-actions'),
+        remove = el('button', '', '删除词条');
+      remove.onclick = () => {
+        const keep = el('button', '', '保留'),
+          confirm = el('button', 'book-danger', '确认删除');
+        keep.onclick = () => {
+          actions.replaceChildren(remove);
+          remove.focus();
+        };
+        confirm.onclick = () => {
+          confirm.disabled = true;
+          void deleteWord(r.id).catch((e) => {
+            confirm.disabled = false;
+            report(e);
+          });
+        };
+        actions.replaceChildren(el('span', '', '删除词条及其原句和笔记？'), keep, confirm);
+        keep.focus({ preventScroll: true });
+      };
+      actions.append(remove);
+      row.append(actions);
+    }
+    return row;
+  }
+  function draw() {
+    stopAudio();
+    const lib = current(),
+      q = query.trim().toLocaleLowerCase();
+    const matches = (...values: Array<string | undefined | null>) =>
+      !q || values.some((v) => v?.toLocaleLowerCase().includes(q));
+    const fragment = document.createDocumentFragment();
+    if (tab === 'vocab') {
+      for (const r of [...lib.vocab.values()].sort((a, b) => b.updatedAt - a.updatedAt)) {
+        if (
+          matches(r.expression, r.note) ||
+          r.contexts.some((c) =>
+            matches(
+              c.sentence,
+              c.title,
+              c.definition,
+              generalMeaning(c.result),
+              wordItem(lib, r, c).translation,
+            ),
+          )
+        )
+          fragment.append(wordRow(lib, r));
+      }
+    } else if (tab === 'sentence') {
+      for (const r of [...lib.sentence.values()].sort((a, b) => b.createdAt - a.createdAt)) {
+        const note = sentenceNote(lib.documents.sentence.get(r.id));
+        if (!matches(r.text, r.translation, r.title, note)) continue;
+        const row = el('article', 'book-entry');
+        row.append(paragraph('book-original', r.text));
+        if (r.translation) row.append(paragraph('book-meaning', r.translation));
+        appendNote(row, note);
+        row.append(meta(sentenceItem(r), () => deleteSentence(r.id)));
+        fragment.append(row);
+      }
+    } else {
+      for (const r of [...lib.knowledge.values()].sort((a, b) => b.updatedAt - a.updatedAt)) {
+        if (!matches(r.title, r.body, r.source.title, ...r.quotes.map((q) => q.text))) continue;
+        const row = el('details', 'book-entry notebook-point'),
+          summary = el('summary');
+        summary.append(el('span', '', r.title));
+        summary.insertAdjacentHTML('beforeend', glyph('chevron'));
+        summary.append(el('small', '', r.source.title));
+        row.open = openPoints.has(r.id);
+        row.ontoggle = () => {
+          if (row.isConnected) {
+            if (row.open) openPoints.add(r.id);
+            else openPoints.delete(r.id);
+          }
+        };
+        row.append(summary, paragraph('point-body', r.body));
+        if (r.quotes.length) row.append(paragraph('book-note', r.quotes.map((q) => q.text).join('\n')));
+        row.append(meta(pointItem(r), () => removePoint(r.id), false));
+        fragment.append(row);
+      }
+    }
+    if (!fragment.childNodes.length) {
+      const empty = el('div', 'page-empty');
+      empty.innerHTML = glyph(q ? 'search' : 'book');
+      empty.append(
+        el(
+          'h2',
+          '',
+          q
+            ? tab === 'knowledge'
+              ? '没有匹配的知识点'
+              : '没有匹配的收藏'
+            : '还没有收藏' + { vocab: '生词', sentence: '整句', knowledge: '知识点' }[tab],
+        ),
+      );
+      if (tab !== 'knowledge') {
+        empty.append(
+          paragraph(
+            '',
+            q
+              ? '换个词或原句中的文字试试。'
+              : tab === 'vocab'
+                ? '点字幕里的单词，再点书签保存。'
+                : '点字幕行右侧的书签即可保存原句。',
+          ),
+        );
+        if (!q && context.openVideos) {
+          const b = el('button', 'soft-button', '回到视频');
+          b.insertAdjacentHTML('beforeend', glyph('arrow'));
+          b.onclick = () => context.openVideos?.();
+          empty.append(b);
+        }
+      }
+      fragment.append(empty);
+    }
+    results.replaceChildren(fragment);
+  }
+  const ready = db.ready.then(() => {
+    if (shown) draw();
+  });
+  return {
+    ready,
+    show() {
+      shown = true;
+      refreshHeader();
+      draw();
+      if (sourceTop !== undefined) {
+        results.scrollTop = sourceTop;
+        sourceTop = undefined;
+      }
+    },
+    hide() {
+      shown = false;
+      stopAudio();
+    },
+    back() {
+      if (!searching) return false;
+      toggleSearch();
+      return true;
+    },
+    saveWord,
+    hasWord,
+    hasWordContext,
+    saveSentence,
+    hasSentence,
+    identity: () => current().identity.vaultId,
+    fillWord: (item: LibraryItem, expectedLibraryId: string) =>
+      db.editBooks((lib) => {
+        if (lib.identity.vaultId !== expectedLibraryId || !item.word) return;
+        const entry = lib.vocab.get(entryKeyOf(item.trackLang ?? 'und', item.word));
+        const key = contextIdentity(wordContext(item));
+        const saved = entry?.contexts.find((c) => contextIdentity(c) === key);
+        if (!entry || !saved) return;
+        if (!saved.result && item.result) saved.result = item.result;
+        if (!saved.definition) saved.definition = item.definition ?? generalMeaning(item.result);
+      }),
+    openWord(item: LibraryItem) {
+      if (!item.word || !hasWord(item)) return;
+      sourceTop = undefined;
+      tab = 'vocab';
+      query = '';
+      searching = false;
+      expanded = entryKeyOf(item.trackLang ?? 'und', item.word);
+      refreshHeader();
+      draw();
+      results
+        .querySelector('.book-expression[aria-expanded=true]')
+        ?.scrollIntoView({ block: 'nearest' });
+    },
+    removeWord: (item: LibraryItem) =>
+      deleteContext(
+        entryKeyOf(item.trackLang ?? 'und', item.word ?? ''),
+        contextIdentity(wordContext(item)),
+      ),
+    removeSentence: (item: LibraryItem) => deleteSentence(item.id ?? sentenceKey(item)),
+    matchSentences(items: LibraryItem[]) {
+      if (!items.length) return [];
+      const cues = items.map((item) => {
+        if (!isSentenceRange(item)) throw Error('字幕缺少学习句范围');
+        return { from: item.from, to: item.to, start: item.startMs!, text: item.text };
+      });
+      return matchSentenceBookmarks(videoOf(items[0]!), cues, [...current().sentence.values()]).map(
+        (match) => match.saved?.id ?? null,
+      );
+    },
+    savePoint: (r: KnowledgeRecord) =>
+      db.editBooks((lib) => {
+        parseKnowledge(serializeKnowledge(r));
+        lib.knowledge.set(r.id, r);
+        lib.deletedKnowledge.delete(r.id);
+      }),
+    hasPoint: (id: string) => current().knowledge.has(id),
+    removePoint,
+    pointsForVideo: (videoId: string) =>
+      [...current().knowledge.values()]
+        .filter(
+          (r) =>
+            r.source.video?.videoId === videoId ||
+            (r.origin.type === 'translation' && r.origin.position?.videoId === videoId),
+        )
+        .map((r) => ({ id: r.id, title: r.title, body: r.body, item: pointItem(r) })),
+    forVideo(videoId: string) {
+      const lib = current(),
+        found: LibraryItem[] = [];
+      for (const r of lib.vocab.values())
+        for (const c of r.contexts) if (c.video?.videoId === videoId) found.push(wordItem(lib, r, c));
+      for (const r of lib.sentence.values())
+        if (r.video.videoId === videoId) found.push(sentenceItem(r));
+      return found.sort((a, b) => a.startMs! - b.startMs!);
+    },
+    listChats: () =>
+      structuredClone([...current().chats.values()].sort((a, b) => b.updatedAt - a.updatedAt)),
+    chatNotes: (id: string) => noteText(current().chatNotes.get(id)),
+    saveChat: (r: VaultChatRecord) => db.editChat(structuredClone(r), r.id),
+    removeChat: (id: string) => db.editChat(null, id),
+    preference: () => structuredClone(current().preference),
+    setPreference: (pref: VaultPreferenceRecord) =>
+      db.editBooks((lib) => {
+        lib.preference = validatedPreference(pref);
+      }),
+    async exportLibrary() {
+      await ready;
+      const res = await context.call('library.export', { files: writeLibraryFiles(current()) });
+      return res?.folder ? '已导出至 ' + res.folder : '';
+    },
+    async restoreLibrary() {
+      await ready;
+      if (occupied(current())) throw Error(needsEmpty);
+      const res = await context.call('library.restore', {});
+      if (!res?.files) return '';
+      await db.restore(readLibraryFiles(res.files));
+      return '学习库已恢复';
+    },
+  };
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function iconButton(name: string, label: string, action: () => void, className = 'book-icon') {
+  const b = el('button', className);
+  b.type = 'button';
+  b.setAttribute('aria-label', label);
+  b.title = label;
+  b.innerHTML = glyph(name);
+  b.onclick = action;
+  return b;
+}

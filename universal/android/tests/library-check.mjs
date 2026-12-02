@@ -1,0 +1,441 @@
+// Cross-client exchange through the production Android library and desktop directory reader.
+// Run with node universal/android/tests/library-check.mjs (Chrome, or set CHROME_PATH).
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+import { chromium } from 'playwright-core';
+
+const root = fileURLToPath(new URL('../../../', import.meta.url));
+const { outputFiles } = await build({
+  stdin: {
+    contents:
+      "import * as mobile from './universal/android/web/library'; import * as desktop from './lib/vault/fs'; Object.assign(window,{mobile,desktop});",
+    resolveDir: root,
+  },
+  bundle: true,
+  alias: { '@': root },
+  loader: { '.css': 'empty' },
+  format: 'iife',
+  write: false,
+  logLevel: 'silent',
+});
+const styles = await Promise.all(
+  [
+    '../../../shared/tokens.css',
+    '../../demos/workspace.css',
+    '../../demos/cinema/journey.css',
+    '../web/library.css',
+  ].map((p) => readFile(new URL(p, import.meta.url), 'utf8')),
+);
+const server = http.createServer((_req, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.end(
+    '<!doctype html><meta charset=utf-8><meta name="viewport" content="width=device-width"><style>' +
+      styles.join('\n') +
+      '</style><div id="app"><main class="app-page"></main></div>',
+  );
+});
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+let browser;
+try {
+  browser = await chromium.launch(
+    process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' },
+  );
+  async function start() {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    await ctx.addInitScript({ content: outputFiles[0].text });
+    const page = await ctx.newPage();
+    await page.goto('http://127.0.0.1:' + server.address().port);
+    await mount(page);
+    return page;
+  }
+  async function mount(p) {
+    await p.evaluate(async () => {
+      window.lib = mobile.mountLibrary(document.querySelector('main'), {
+        openSettings() {},
+        openSource(item) {
+          window.opened = item;
+        },
+        ask() {},
+        notify() {},
+        async call(method, payload) {
+          if (method === 'library.export') {
+            window.files = payload.files;
+            return { folder: 'test' };
+          }
+          if (window.newSave) await lib.saveSentence(window.newSave);
+          return window.files ? { files: window.files } : {};
+        },
+      });
+      await lib.ready;
+      lib.show();
+    });
+  }
+  const a = await start();
+  assert.match(await a.locator('main').innerText(), /还没有收藏生词/);
+  const lesson = {
+    title: 'Library test',
+    videoId: '1234567890a',
+    trackId: 'track-en',
+    trackLang: 'en',
+    trackKind: 'manual',
+  };
+  const first = {
+    ...lesson,
+    startMs: 3500,
+    endMs: 6200,
+    text: 'A word in context.',
+    word: 'word',
+    definition: '词',
+    translation: '语境中的词。',
+  };
+  const other = { ...first, startMs: 8100, endMs: 10400, text: 'The second word.' };
+  await a.evaluate(
+    async ([one, two]) => {
+      await Promise.all([lib.saveWord(one), lib.saveSentence(one), lib.saveWord(two)]);
+      await lib.saveWord(one);
+      const source = {
+        sourceType: 'youtube',
+        sourceKey: 'yt:' + one.videoId,
+        title: one.title,
+        url: 'https://www.youtube.com/watch?v=' + one.videoId,
+        video: { videoId: one.videoId, trackId: one.trackId, trackLang: 'en', trackKind: 'manual' },
+      };
+      const blocks = [{ id: 'p1', text: one.text, startMs: one.startMs, endMs: one.endMs }];
+      const messages = [
+        {
+          id: 'q',
+          role: 'user',
+          text: 'Why?',
+          turnId: 'turn',
+          snapshotVersion: 1,
+          quote: { blockIds: ['p1'] },
+          at: 1000,
+        },
+        {
+          id: 'a',
+          role: 'assistant',
+          text: 'A recorded explanation [p1]',
+          turnId: 'turn',
+          state: 'done',
+          at: 2000,
+        },
+      ];
+      await lib.saveChat({
+        id: 'chat1',
+        title: 'A question',
+        source,
+        sourceKey: source.sourceKey,
+        activeSnapshotVersion: 1,
+        snapshots: [{ source, blocks, version: 1, createdAt: 1000, label: 'Timed cue' }],
+        messages,
+        updatedAt: 2000,
+      });
+      await lib.savePoint({
+        id: 'chat1:a',
+        title: 'Why?',
+        body: messages[1].text,
+        source,
+        language: 'en',
+        quotes: blocks,
+        origin: { chatId: 'chat1', messageId: 'a' },
+        createdAt: 2000,
+        updatedAt: 2000,
+      });
+      await lib.setPreference({ defaultComprehensionLang: 'fr', comprehensionOverrides: { ja: 'en' } });
+    },
+    [first, other],
+  );
+  await a.reload();
+  await mount(a);
+  assert.equal(await a.evaluate((item) => lib.hasWord(item) && lib.hasSentence(item), first), true);
+  assert.equal(await a.evaluate((id) => lib.forVideo(id).length, lesson.videoId), 3);
+  await a.getByRole('button', { name: 'word', exact: true }).click();
+  assert.equal(await a.locator('.book-context').count(), 2);
+  assert.equal(await a.getByRole('button', { name: '播放词语发音' }).count(), 0);
+  assert.equal(
+    await a.locator('.book-expression').evaluate((el) => getComputedStyle(el).fontSize),
+    '22px',
+  );
+  await a.getByRole('button', { name: /Library test.*0:03/ }).click();
+  assert.equal(await a.evaluate(() => window.opened.endMs), 6200);
+  await a.getByRole('button', { name: '搜索收藏' }).click();
+  await a.getByRole('searchbox').fill('unmatched search');
+  assert.match(await a.locator('main').innerText(), /没有匹配的收藏/);
+  await a.getByRole('button', { name: '收起搜索' }).click();
+  assert.equal(await a.locator('.book-context').count(), 2);
+  const files = await a.evaluate(async () => {
+    await lib.exportLibrary();
+    return window.files;
+  });
+  assert.equal(Object.keys(files).filter((p) => p.startsWith('对话/')).length, 1);
+  assert.match(Object.entries(files).find(([p]) => p.startsWith('对话/'))[1], /\[材料 v1\]\(/);
+  assert.ok(
+    await a.evaluate(async () => {
+      try {
+        await lib.restoreLibrary();
+      } catch (e) {
+        return e.message.includes('空学习库');
+      }
+    }),
+  );
+  // Edit in Obsidian, then let the actual desktop scanner read the Android folder through OPFS.
+  files['生词本.md'] = files['生词本.md']
+    .replace('status: saved', 'status: known\ncustom: retained')
+    .replace('### 我的笔记\n', '### 我的笔记\n外部词条笔记\n');
+  files['句子.md'] += '\n### 我的笔记\n外部原句笔记\n';
+  const chat = Object.keys(files).find((p) => p.startsWith('对话/'));
+  files[chat] += '\n外部对话笔记\n';
+  const renamed = '对话/2026/' + chat.slice(3);
+  files[renamed] = files[chat];
+  delete files[chat];
+  const desktopRead = await a.evaluate(async (files) => {
+    const root = await navigator.storage.getDirectory();
+    for (const [path, text] of Object.entries(files)) {
+      const parts = path.split('/');
+      let dir = root;
+      for (const name of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(name, { create: true });
+      const fh = await dir.getFileHandle(parts.at(-1), { create: true }),
+        out = await fh.createWritable();
+      await out.write(text);
+      await out.close();
+    }
+    const s = await desktop.scanVault(root);
+    return {
+      broken: s.broken,
+      words: s.vocab,
+      sentences: s.sentences,
+      points: s.knowledge,
+      materials: s.materials.length,
+      chats: s.chats.length,
+      pref: s.preference,
+    };
+  }, files);
+  assert.deepEqual(desktopRead.broken, []);
+  assert.equal(desktopRead.words[0].record.contexts.length, 2);
+  assert.equal(desktopRead.words[0].record.status, 'known');
+  assert.equal(desktopRead.words[0].note, '外部词条笔记');
+  assert.equal(desktopRead.sentences[0].record.endMs, 6200);
+  assert.equal(desktopRead.points[0].record.origin.messageId, 'a');
+  assert.deepEqual([desktopRead.materials, desktopRead.chats], [1, 1]);
+  assert.equal(desktopRead.pref.defaultComprehensionLang, 'fr');
+  const b = await start();
+  assert.equal(await b.evaluate(() => lib.restoreLibrary()), '');
+  const material = Object.keys(files).find((p) => p.startsWith('材料/'));
+  const incomplete = { ...files };
+  delete incomplete[material];
+  assert.match(
+    await b.evaluate(async (f) => {
+      window.files = f;
+      try {
+        await lib.restoreLibrary();
+      } catch (e) {
+        return e.message;
+      }
+    }, incomplete),
+    /材料/,
+  );
+  assert.equal(await b.evaluate(() => lib.listChats().length), 0);
+  assert.equal(
+    await b.evaluate(async (f) => {
+      window.files = f;
+      return lib.restoreLibrary();
+    }, files),
+    '学习库已恢复',
+  );
+  const restored = await b.evaluate(
+    (id) => ({
+      source: lib.forVideo(id).find((i) => i.word && i.startMs === 3500),
+      chat: lib.listChats()[0],
+      note: lib.chatNotes('chat1'),
+      point: lib.hasPoint('chat1:a'),
+      pref: lib.preference(),
+    }),
+    lesson.videoId,
+  );
+  assert.equal(restored.source.endMs, first.endMs);
+  assert.equal(restored.source.translation, first.translation);
+  assert.equal(restored.chat.snapshots[0].blocks[0].text, first.text);
+  assert.equal(restored.chat.messages[0].quote.blockIds[0], 'p1');
+  assert.equal(restored.note, '外部对话笔记');
+  assert.equal(restored.pref.comprehensionOverrides.ja, 'en');
+  assert.equal(restored.point, true);
+  await b.getByRole('button', { name: '句子', exact: true }).click();
+  assert.match(await b.locator('main').innerText(), /外部原句笔记/);
+  const projected = await b.evaluate(async () => {
+    await lib.exportLibrary();
+    return window.files;
+  });
+  assert.match(projected['生词本.md'], /custom: retained/);
+  assert.match(projected['句子.md'], /外部原句笔记/);
+  assert.match(projected[renamed], /外部对话笔记/);
+  assert.match(projected[renamed], /\(\.\.\/\.\.\//);
+  assert.equal(
+    JSON.parse(projected['.peak-distance/identity.json']).vaultId,
+    JSON.parse(files['.peak-distance/identity.json']).vaultId,
+  );
+  const kept = await b.evaluate(
+    async ([one, two]) => {
+      await lib.removeWord(one);
+      const oneLeft = lib.hasWord(one) && !lib.hasWordContext(one) && lib.hasWordContext(two);
+      await lib.removeWord(two);
+      await lib.exportLibrary();
+      const word = mobile.readLibraryFiles(window.files).vocab.get('en::word');
+      return {
+        oneLeft,
+        any: lib.hasWord(two),
+        contexts: word.contexts.length,
+        status: word.status,
+        note: word.note,
+        points: lib.pointsForVideo(one.videoId),
+        otherPoints: lib.pointsForVideo('alternate'),
+      };
+    },
+    [first, other],
+  );
+  assert.equal(kept.oneLeft, true);
+  assert.equal(kept.any, true);
+  assert.deepEqual([kept.contexts, kept.status, kept.note], [0, 'known', '外部词条笔记']);
+  assert.deepEqual(
+    [kept.points[0].id, kept.points[0].item.startMs, kept.points[0].item.endMs, kept.otherPoints.length],
+    ['chat1:a', 3500, 6200, 0],
+  );
+  await b.evaluate((item) => lib.openWord(item), first);
+  assert.match(await b.locator('main').innerText(), /外部词条笔记/);
+  await b.getByRole('button', { name: '删除词条', exact: true }).click();
+  await b.getByRole('button', { name: '保留', exact: true }).click();
+  assert.equal(await b.evaluate((item) => lib.hasWord(item), first), true);
+  await b.getByRole('button', { name: '删除词条', exact: true }).click();
+  await b.getByRole('button', { name: '确认删除', exact: true }).click();
+  await b.waitForFunction((item) => !lib.hasWord(item), first);
+  const rangeIds = await b.evaluate(async (item) => {
+    const a = { ...item, from: 0, to: 4 },
+      b = { ...item, from: 5, to: 9 };
+    const legacyUnique = lib.matchSentences([a])[0];
+    const ambiguous = lib.matchSentences([a, b]);
+    await Promise.all([lib.saveSentence(a), lib.saveSentence(b)]);
+    const saved = lib.matchSentences([a, b]);
+    const positions = lib
+      .forVideo(item.videoId)
+      .filter((i) => i.from !== undefined)
+      .map((i) => [i.from, i.to, i.id]);
+    const both = [lib.hasSentence(a), lib.hasSentence(b)];
+    await lib.removeSentence(a);
+    return {
+      legacyUnique,
+      ambiguous,
+      saved,
+      both,
+      positions,
+      remaining: [lib.hasSentence(a), lib.hasSentence(b), lib.hasSentence(item)],
+    };
+  }, first);
+  assert.ok(rangeIds.legacyUnique);
+  assert.deepEqual(rangeIds.ambiguous, [null, null]);
+  assert.deepEqual(rangeIds.both, [true, true]);
+  assert.deepEqual(rangeIds.remaining, [false, true, true]);
+  assert.notEqual(rangeIds.saved[0], rangeIds.saved[1]);
+  assert.deepEqual(
+    rangeIds.positions.sort((a, b) => a[0] - b[0]),
+    [
+      [0, 4, rangeIds.saved[0]],
+      [5, 9, rangeIds.saved[1]],
+    ],
+  );
+  const late = await b.evaluate(async (original) => {
+    const item = { ...original, word: 'later', definition: undefined };
+    const result = { kind: 'translation', source: 'google-gtx', text: '迟到的释义' };
+    const filled = { ...item, result, definition: result.text };
+    const hasResult = () =>
+      lib.forVideo(item.videoId).find((s) => s.word === 'later')?.result?.text ?? null;
+    await lib.saveWord(item);
+    await lib.fillWord(filled, 'previous-library');
+    const unrelated = hasResult();
+    await lib.fillWord(filled, lib.identity());
+    const same = hasResult();
+    await lib.removeWord(item);
+    await lib.fillWord(filled, lib.identity());
+    return [unrelated, same, lib.hasWordContext(item), lib.hasWord(item)];
+  }, first);
+  assert.deepEqual(late, [null, '迟到的释义', false, true]);
+  // Restore a vault created by the desktop writer itself, with no Android metadata.
+  const fromDesktop = await a.evaluate(async () => {
+    const parent = await navigator.storage.getDirectory();
+    const root = await parent.getDirectoryHandle('desktop-only', { create: true });
+    await desktop.ensureVault(root);
+    await desktop.writeVocabToVault(root, {
+      id: 'en::read',
+      language: 'en',
+      expression: 'read',
+      status: 'learning',
+      forms: ['reading'],
+      createdAt: 10,
+      updatedAt: 11,
+      note: '网页笔记',
+      contexts: [
+        {
+          sentence: 'We read a paper.',
+          url: 'https://example.org/read',
+          title: 'Paper',
+          sourceType: 'web',
+          video: null,
+          createdAt: 10,
+          definition: '阅读',
+        },
+      ],
+    });
+    const files = {};
+    async function list(dir, prefix) {
+      for await (const [name, h] of dir) {
+        if (h.kind === 'directory') await list(h, prefix + name + '/');
+        else files[prefix + name] = await (await h.getFile()).text();
+      }
+    }
+    await list(root, '');
+    return files;
+  });
+  const d = await start();
+  fromDesktop['对话/个人备忘.md'] = '# 今天的备忘\n';
+  assert.equal(
+    await d.evaluate(async (f) => {
+      window.files = f;
+      return lib.restoreLibrary();
+    }, fromDesktop),
+    '学习库已恢复',
+  );
+  assert.deepEqual(
+    await d.evaluate(async () => {
+      await lib.exportLibrary();
+      return [lib.listChats().length, window.files['对话/个人备忘.md']];
+    }),
+    [0, '# 今天的备忘\n'],
+  );
+  await d.getByRole('button', { name: 'read', exact: true }).click();
+  assert.match(await d.locator('main').innerText(), /网页笔记/);
+  await d.getByRole('button', { name: 'Paper', exact: true }).click();
+  assert.equal(await d.evaluate(() => window.opened.url), 'https://example.org/read');
+  // A collection made while the SAF chooser is open survives a concurrent restore.
+  const c = await start();
+  const outcome = await c.evaluate(
+    async ({ files, item }) => {
+      window.files = files;
+      window.newSave = item;
+      try {
+        await lib.restoreLibrary();
+      } catch (e) {
+        return [e.message, lib.hasSentence(item), lib.listChats().length];
+      }
+    },
+    { files, item: other },
+  );
+  assert.match(outcome[0], /空学习库/);
+  assert.deepEqual(outcome.slice(1), [true, 0]);
+  console.log(
+    'Android library: IDB restart, scoped search, timed sources, desktop scan, notes, material links, empty-only restore and concurrent save passed.',
+  );
+} finally {
+  await browser?.close();
+  server.close();
+}

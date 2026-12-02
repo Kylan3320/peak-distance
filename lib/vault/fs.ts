@@ -9,7 +9,6 @@ import {
   restoreLegacyNote,
   applySentenceToDocument,
   applyPreferenceToDocument,
-  contextIdentity,
   parseVocabDocument,
   serializePreferenceRecord,
   parsePreferenceDocument,
@@ -39,6 +38,7 @@ import { validSetting } from '@/shared/settings';
 import type { KnowledgeRecord } from '@/shared/knowledge';
 import type { MaterialSnapshotRecord } from '@/shared/chat';
 import { parseKnowledge, serializeKnowledge } from './knowledgeFormat';
+import { vocabRecord, sentenceRecord, type RecordData } from './collectionRecords';
 import { COLLECTION_FILES, emptyCollection, parseCollection, serializeCollection, type CollectionKind, type CollectionDocument } from './collectionFormat';
 
 /** 目录内学习库身份文件（JSON；vaultId 是换库判定依据）。 */
@@ -258,12 +258,6 @@ export function vaultFileName(title: string, recordId: string): string {
 
 // ---- Collection records and recovery metadata ----------------------------------
 
-type RecordData = {
-  vocab?: Record<string, VaultVocabRecord>;
-  sentence?: Record<string, VaultSentenceRecord>;
-  deletedKnowledge?: string[];
-};
-
 async function readLegacyRecordData(dir: DirHandle): Promise<RecordData> {
   const read = await readTextFile(dir, [META_DIR, RECORDS_FILE]);
   if ('missing' in read) return {};
@@ -295,42 +289,6 @@ async function readCollection(dir: DirHandle, kind: CollectionKind): Promise<Col
   const ids = collection.documents.map(text => documentId(text, kind));
   if (new Set(ids).size !== ids.length) throw new Error(`format: duplicate ID in ${COLLECTION_FILES[kind]}`);
   return { ...collection, source: 'text' in read ? read.text : null };
-}
-
-function vocabRecord(text: string, data: RecordData): VaultVocabRecord {
-  const parsed = parseVocabDocument(text);
-  if ('error' in parsed || !parsed.id || !parsed.expression || !parsed.language || !parsed.status) throw new Error('format: vocab');
-  const stored = data.vocab?.[parsed.id];
-  if (stored?.note && stored.note !== parsed.note) {
-    const recovered = restoreLegacyNote(text, stored.note);
-    if (recovered !== text) return vocabRecord(recovered,data);
-  }
-  const contexts = new Map(stored?.contexts.map(context => [contextIdentity(context), context]) ?? []);
-  return {
-    id: parsed.id, expression: parsed.expression, language: parsed.language, status: parsed.status,
-    note: parsed.note, forms: stored?.forms ?? [], createdAt: stored?.createdAt ?? 0, updatedAt: stored?.updatedAt ?? 0,
-    contexts: parsed.managed.contexts.map(context => {
-      const original = contexts.get(contextIdentity(context));
-      return original ? { ...context, result: original.result ?? context.result, explanation: original.explanation ?? context.explanation } : context;
-    }),
-  };
-}
-
-function sentenceRecord(text: string, data: RecordData): VaultSentenceRecord {
-  const parsed = parseSentenceDocument(text);
-  if ('error' in parsed || !parsed.id || !parsed.text || !parsed.language) throw new Error('format: sentence');
-  let stored = data.sentence?.[parsed.id];
-  // Old sentence files omitted the video fields. Their stable ID still contains the source and seek position.
-  if (!stored) {
-    const [videoId, trackId, startMs] = JSON.parse(parsed.id) as [string, string, number];
-    if (typeof videoId !== 'string' || typeof trackId !== 'string' || !Number.isFinite(startMs)) throw new Error('format: sentence source');
-    const kind = /[?&]kind=asr(?:&|$)/.test(trackId) ? 'asr' : 'manual';
-    stored = { id: parsed.id, language: parsed.language, text: parsed.text,
-      video: { videoId, trackId, trackKind: kind, trackLang: parsed.language, startMs }, endMs: startMs, title: '', createdAt: 0 };
-  }
-  if (!stored.video || !Number.isFinite(stored.endMs)) throw new Error('format: sentence source');
-  return { ...stored, id: parsed.id, language: parsed.language, text: parsed.text,
-    translation: parsed.translation ?? undefined, translationSource: parsed.translationSource ?? undefined };
 }
 
 function documentId(text: string, kind: CollectionKind): string {

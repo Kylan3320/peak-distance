@@ -1,6 +1,6 @@
 # Peak Distance 通用化工作区
 
-把桌面扩展的学习体验带到安卓和 Windows。安卓先做 YouTube 学习，支持在 App 内搜视频，也支持从官方 App 分享。浏览器外阅读按路线图接入。现在可以使用[桌面扩展](../README.md)和[手机交互原型](demos/cinema.html)，仓库尚无可安装的安卓 App。
+把桌面扩展的学习体验带到安卓和 Windows。安卓先做 YouTube 学习，支持在 App 内搜视频，也支持从官方 App 分享。浏览器外阅读按路线图接入。[安卓工程](android/README.md)可构建独立 APK，目前处于整机验收阶段。[桌面扩展](../README.md)和[手机交互原型](demos/cinema.html)仍有各自的入口。
 
 | 你想了解什么 | 从这里开始 |
 | --- | --- |

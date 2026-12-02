@@ -60,7 +60,13 @@ export function parseKnowledge(text: string): KnowledgeRecord {
 
 function validOrigin(record: KnowledgeRecord): boolean {
   const o = record.origin;
-  if (o?.type !== 'translation') return ['article', 'x'].includes(record.source.sourceType) && typeof o?.chatId === 'string' && !!o.chatId && typeof o.messageId === 'string' && !!o.messageId;
+  if (o?.type !== 'translation') {
+    const v = record.source.video;
+    const video = record.source.sourceType === 'youtube' && typeof v?.videoId === 'string' && !!v.videoId
+      && typeof v.trackId === 'string' && !!v.trackId && isLanguageTag(v.trackLang) && ['manual', 'asr'].includes(v.trackKind);
+    return (video || ['article', 'x'].includes(record.source.sourceType))
+      && typeof o?.chatId === 'string' && !!o.chatId && typeof o.messageId === 'string' && !!o.messageId;
+  }
   const p = o.position;
   return ['article', 'x', 'youtube'].includes(record.source.sourceType) && typeof o.identity === 'string' && !!o.identity && typeof o.text === 'string' && !!o.text.trim()
     && (o.translation === undefined || typeof o.translation === 'string') && (o.sourceMode === 'auto' || isLanguageTag(o.sourceMode)) && isLanguageTag(o.targetLang) && isSelectionTranslationService(o.service)

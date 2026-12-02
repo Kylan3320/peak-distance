@@ -1,6 +1,6 @@
 # 按定稿实现安卓首版
 
-[画面优先 Demo](../demos/cinema.html)是唯一的手机界面参照。原有排版与交互基线见 [333989b 的完整原型与资源](https://github.com/Kylan3320/peak-distance/tree/333989b75395ec067b54b6ae2a7b836913e9245a/universal/demos)。仓库已有可交互的 HTML 和桌面扩展，尚无 Android 工程或安装包。
+[画面优先 Demo](../demos/cinema.html)是唯一的手机界面参照。原有排版与交互基线见 [333989b 的完整原型与资源](https://github.com/Kylan3320/peak-distance/tree/333989b75395ec067b54b6ae2a7b836913e9245a/universal/demos)。[正式安卓工程与安装包构建入口](../android/README.md)已建立。
 
 ## 哪些已经可以照着做
 
@@ -15,7 +15,7 @@
 
 ## 怎样从原型做到可用
 
-1. **保留现有界面，先接一支真实视频。** 建议用轻量 Kotlin 宿主随包加载现有 HTML、CSS、图标和主题。安卓接收官方 App 分享的链接，提取视频 ID 与起点，与应用内选片进入同一个观看页。由独立的移动 YouTube 播放区域提供视频、当前时间、状态和实际可用字幕，学习界面控制这一个播放器。视频网页接触不到学习库和 AI 密钥。[Android 本地页面](https://developer.android.com/develop/ui/views/layout/webapps/load-local-content) · [接收系统分享](https://developer.android.com/training/sharing/receive) · [已核对的移动播放源码](../REUSE.md)
+1. **保留现有界面，先接一支真实视频。** 安卓使用轻量原生宿主随包加载学习界面、CSS、图标和主题。安卓接收官方 App 分享的链接，提取视频 ID 与起点，与应用内选片进入同一个观看页。由独立的移动 YouTube 播放区域提供视频、当前时间、状态和实际可用字幕，学习界面控制这一个播放器。视频网页接触不到学习库和 AI 密钥。[Android 本地页面](https://developer.android.com/develop/ui/views/layout/webapps/load-local-content) · [接收系统分享](https://developer.android.com/training/sharing/receive) · [已核对的移动播放源码](../REUSE.md)
 2. **把样片数据逐项换成真实来源。** Demo 有带原片时间的公开视频节选和预置词表。正式版要让内嵌 YouTube 结果页实际交回所选视频，接入人工与自动字幕、长视频定位、多语言分词以及手机可用的词典与翻译。沿用已有的[字幕边界规则](../../shared/subtitleBoundaries.ts)、[翻译与缺失状态](../../docs/specs/youtube-subtitles.md)、[查询路由](../../lib/lookupService.ts)和[多语言规则](../../docs/specs/m11-multilingual-local-vault.md)。无字幕的视频仍能看；有轨道但加载失败时保留重试入口。先用自己常看的一段视频完成「点词 → 收藏 → 重开 App → 回到这句」，即可在真实学习中判断时间是否对得上。
 3. **接入持久数据和真实问答。** 把浏览器演示存储换成 App 私有学习库，经系统文件夹选择器完成导出／恢复。沿用[收藏格式](../../lib/vault/collectionFormat.ts)、[材料与对话格式](../../lib/vault/chatFormat.ts)和[知识点格式](../../lib/vault/knowledgeFormat.ts)。手机安全保存服务凭据，复用[模型配置](../../shared/aiConfig.ts)、[请求协议](../../lib/aiTransport.ts)、[引用与材料范围](../../docs/specs/selection-chat-actions.md)和[会话保存规则](../../docs/specs/m10-chat-and-popup-interactions.md)。交付时，一份手机导出的学习库应能由桌面插件读回；空手机恢复该目录后仍能从对话引用找到当时的原句。
 
@@ -27,6 +27,6 @@
 
 - **搜索与分享。** HTML 提交搜索词会打开移动 YouTube。浏览器无法接管另一网站内的视频点击；搜索入口中的影片建议提供固定结果，可操作「点结果 → 学习 → 返回」。安卓接管站内选片和系统分享后须能对真实结果执行同一流程。三个公开视频节选的时间链接都定位到完整原片。
 - **返回与暂停。** 浏览器可以演示退词卡、退全屏、切后台暂停及续看。操作系统键盘、锁屏和从官方 App 分享后的返回由安卓宿主接入。
-- **学习库。** HTML 使用浏览器的文件夹选择器导出可阅读的 Markdown，并能在空库恢复本 Demo 导出的完整文件夹。恢复和再次导出会保留在这些文档中补写的笔记及词条复习状态。真实安卓需要读回通用桌面库及其中的外部笔记、复习状态、材料和偏好。当前桌面知识点读取器只接受网页／X 来源的问答知识点，带视频来源的问答知识点需在正式联调时补齐兼容，并验证版本间读回。[桌面知识点读取条件](../../lib/vault/knowledgeFormat.ts)
+- **学习库。** HTML 使用浏览器的文件夹选择器导出可阅读的 Markdown，并能在空库恢复本 Demo 导出的完整文件夹。恢复和再次导出会保留在这些文档中补写的笔记及词条复习状态。真实安卓需要读回通用桌面库及其中的外部笔记、复习状态、材料和偏好。本分支的桌面读取器支持有视频身份的问答知识点；旧桌面版本可能拒绝读取此类记录。[桌面知识点读取条件](../../lib/vault/knowledgeFormat.ts)
 
 实现中仍需解决安卓常规翻译的可用来源。优先沿用已确认的「已有目标语言字幕 → 平台翻译 → 可用免费来源」以及桌面的查词规则。若其中某一路在手机不可用，先显示可用的原文、译文和恢复操作；只有当解决方案要用户额外下载模型或付费时，才产生新的产品取舍。[翻译规格](../../docs/specs/translation-learning.md) · [字幕译文规则](../../docs/specs/youtube-subtitles.md#译文)
