@@ -1,4 +1,12 @@
 /* Only cinema.html loads this stylesheet. */
+:root,
+#app,
+#app * {
+  scrollbar-width: none;
+}
+::-webkit-scrollbar {
+  display: none;
+}
 .fullscreen-ask {
   display: none;
 }
@@ -16,6 +24,7 @@
 }
 .film-bar,
 .film-brand,
+.watch-heading,
 .watch-actions,
 .conversation-head,
 .drawer-tools,
@@ -151,28 +160,16 @@
 }
 .watch-actions {
   flex: none;
-  gap: 8px;
-  padding: 0 14px 8px;
-  overflow-x: auto;
-}
-.watch-actions button {
-  display: inline-flex;
-  min-height: 38px;
-  padding: 7px 12px;
-  align-items: center;
-  gap: 6px;
-  background: var(--pd-hover);
-  border-radius: 999px;
-  font: 600 13px/1.2 var(--pd-font-ui);
-  white-space: nowrap;
+  margin-inline-start: auto;
 }
 .watch-actions svg,
+.side-tabs [data-film='range'] svg {
+  width: 18px;
+  height: 18px;
+}
 .chapter svg {
   width: 16px;
   height: 16px;
-}
-#app:fullscreen .watch-actions {
-  display: none;
 }
 .chapter,
 .pick-line {
@@ -199,7 +196,14 @@
   color: var(--muted);
 }
 .watch-title {
-  padding-left: 5px;
+  flex-wrap: wrap;
+  padding: 5px 8px 0 5px;
+  gap: 0;
+  min-height: 54px;
+}
+.watch-heading {
+  min-width: 0;
+  max-width: 100%;
   gap: 2px;
 }
 .watch-title h1 {
@@ -207,7 +211,6 @@
   font-size: 20px;
 }
 .ask-word,
-.select-range,
 .film-primary,
 .reply-action,
 .reference-detail button,
@@ -228,7 +231,6 @@
   font-weight: 600;
 }
 .ask-word svg,
-.select-range svg,
 .film-primary svg,
 .reference svg,
 .past-ref svg,
@@ -238,10 +240,6 @@
 }
 .ask-word {
   margin: 13px 0 0;
-}
-.select-range {
-  padding: 0 7px;
-  color: var(--muted);
 }
 .line-actions {
   display: flex;
@@ -282,6 +280,8 @@
 #cinema-range .film-primary {
   background: var(--accent);
   color: white;
+  min-width: 44px;
+  min-height: 44px;
 }
 .pick-line {
   padding: 12px 8px;
@@ -722,13 +722,31 @@
   gap: 3px;
 }
 .book-source {
-  margin-right: auto;
-  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-end: auto;
+  min-width: 0;
+  min-height: 44px;
   text-align: left;
   font: 400 12px/1.5 var(--pd-font-ui);
-  color: var(--accent);
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  color: var(--muted);
+}
+.book-source svg {
+  width: 14px;
+  height: 14px;
+}
+.book-source span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.book-source time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.book-source:is(:hover, :focus-visible, :active) {
+  color: var(--ink);
 }
 .notebook-point summary {
   -webkit-tap-highlight-color: transparent;

@@ -57,7 +57,9 @@ window.createCinemaBookRows = function ({ book, catalog, icon, esc, clock, notif
   const audioButton = (attrs, label) =>
     control(attrs + ' aria-pressed="false"', label, 'volume', 'book-speaker');
   function source(film, i) {
-    return `<button type="button" class="book-source" data-origin="${i}" data-film-id="${film.id}" aria-label="回到视频：${esc(film.chinese)} ${clock(film.cues[i][0])}">${esc(film.chinese)} · <time>${clock(film.cues[i][0])}</time></button>`;
+    const time = clock(film.cues[i][0]);
+    return `<button type="button" class="book-source" data-origin="${i}" data-film-id="${film.id}" aria-label="回到视频《${esc(film.chinese)}》${time}">
+      ${icon('screen')}<span>${esc(film.chinese)}</span><time>${time}</time></button>`;
   }
   function bookmark(film, i, word) {
     return control(

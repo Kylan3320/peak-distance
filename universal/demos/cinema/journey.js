@@ -259,21 +259,19 @@ window.createCinemaJourney = function ({
           : pick.last === null
             ? '可再点一句作为结尾'
             : '已选 ' + count + ' 句') +
-        '</span><button class="film-primary" data-film="use-range" ' +
+        '</span><button type="button" class="film-primary" data-film="use-range" aria-label="就所选字幕提问" title="就所选字幕提问" ' +
         (count ? '' : 'disabled') +
         '>' +
         icon('chat') +
-        '提问' +
-        (count ? ' · ' + count + ' 句' : '') +
         '</button>';
     } else if (nativeRef) {
       bar.innerHTML =
         B('native-cancel', 'close', '取消选区') +
         '<span lang="en">' +
         esc(nativeRef.focus || nativeRef.text) +
-        '</span><button class="film-primary" data-film="native-ask">' +
+        '</span><button type="button" class="film-primary" data-film="native-ask" aria-label="就选区提问" title="就选区提问">' +
         icon('chat') +
-        '问选区</button>';
+        '</button>';
     }
   }
   function startSelecting() {
@@ -363,25 +361,16 @@ window.createCinemaJourney = function ({
   bar.addEventListener('pointerdown', (e) => {
     if (nativeRef && e.target.closest('button')) e.preventDefault();
   });
-  const rangeToggle = `<button class="select-range" data-film="range" title="选择一段字幕提问">${icon('list')}选段</button>`;
+  const rangeToggle = `<button type="button" class="icon-btn" data-film="range" aria-label="选段" aria-pressed="false" title="选择一段字幕提问">${icon('selectLines')}</button>`;
   function rowActions(i, bookmark) {
     return `<div class="line-actions"><button class="icon-btn" data-ask-row="${i}" title="问这句" aria-label="问 ${clock(cues[i][0])} 的字幕">${icon('chat')}</button>${bookmark}</div>`;
   }
   function controls() {
     const heading = content.querySelector('.watch-title');
-    heading.innerHTML =
-      B('home', 'back', '返回选片') +
-      '<h1>' +
-      esc(lesson.chinese) +
-      '</h1>' +
-      btn('settings', 'settings', '设置');
-    heading.insertAdjacentHTML(
-      'afterend',
-      `<div class="watch-actions">
-      <button data-film="ask">${icon('chat')}问这句</button>
-      <button data-act="replay">${icon('replay')}重听</button>
-      <button data-film="share">${icon('arrow')}分享片段</button></div>`,
-    );
+    heading.innerHTML = `<div class="watch-heading">${B('home', 'back', '返回选片')}<h1>${esc(lesson.chinese)}</h1></div>
+      <div class="watch-actions" role="group" aria-label="视频操作">
+        ${B('ask', 'chat', '问这句')}${btn('replay', 'replay', '重听当前句')}${B('share', 'share', '分享片段，复制链接')}${btn('settings', 'settings', '设置')}
+      </div>`;
     app.querySelector('[data-page=content] span').textContent = '看视频';
     content
       .querySelector('.player-row [data-act=fullscreen]')
@@ -568,8 +557,11 @@ window.createCinemaJourney = function ({
       return conversation.open || !!app.querySelector('#cinema-service[open]');
     },
     updateTab(tab) {
-      const b = content.querySelector('.select-range');
-      if (b) b.hidden = tab !== '字幕';
+      const b = content.querySelector('[data-film="range"]');
+      if (b) {
+        b.hidden = tab !== '字幕';
+        b.setAttribute('aria-pressed', String(!!pick));
+      }
     },
     get picking() {
       return !!pick;
