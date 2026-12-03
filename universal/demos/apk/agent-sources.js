@@ -50,11 +50,48 @@ export function richAnswer(text, annotations = []) {
   }
   html += esc(text.slice(end));
   plain += text.slice(end);
-  const sources = used.size ? '<details class="agent-sources"><summary>' + glyph('globe') +
-    '来源' + glyph('chevron') + '</summary><ul>' + Array.from(used.values(), (s) =>
-      '<li><a href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer"><span><strong>' +
-      esc(s.title) + '</strong><small>' + esc(s.domain) + '</small></span>' + glyph('external') + '</a></li>'
-    ).join('') + '</ul></details>' : '';
+  for (const annotation of annotations) {
+    const item = source(annotation?.url);
+    if (item && !used.has(item.url)) used.set(item.url, { ...item, title: annotation.title || item.domain });
+  }
   const links = [...used.keys()];
-  return { html, sources, plain, copyText: [plain, ...links].join('\n') };
+  return { html, sources: [...used.values()], plain, copyText: [plain, ...links].join('\n') };
+}
+
+export function createSourceSheet() {
+  const sheet = document.createElement('dialog');
+  sheet.className = 'pdc-dialog source-sheet';
+  sheet.setAttribute('aria-labelledby', 'source-sheet-title');
+  sheet.innerHTML = `<header><h2 id="source-sheet-title">来源</h2>
+    <button type="button" aria-label="关闭来源" autofocus>${glyph('close')}</button></header><ul></ul>`;
+  document.body.append(sheet);
+  sheet.querySelector('button').onclick = () => sheet.close();
+  sheet.addEventListener('click', (event) => {
+    if (event.target === sheet && event.clientY < sheet.getBoundingClientRect().top) sheet.close();
+  });
+  const header = sheet.querySelector('header');
+  let startY;
+  header.onpointerdown = (event) => {
+    if (!event.isPrimary || event.target.closest('button')) return;
+    startY = event.clientY;
+    header.setPointerCapture(event.pointerId);
+  };
+  header.onpointercancel = () => { startY = undefined; };
+  header.onpointerup = (event) => {
+    if (startY !== undefined && event.clientY - startY > 50) sheet.close();
+    startY = undefined;
+  };
+  return {
+    open(items) {
+      sheet.querySelector('ul').innerHTML = items.map((s) =>
+        `<li><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer"><span class="source-site-icon">${glyph('globe')}</span><span class="source-site"><small>${esc(s.domain)}</small><strong>${esc(s.title)}</strong></span>${glyph('external')}</a></li>`
+      ).join('');
+      sheet.showModal();
+    },
+    back() {
+      if (!sheet.open) return false;
+      sheet.close();
+      return true;
+    },
+  };
 }

@@ -1011,25 +1011,16 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
   header.append(el('h1', 'visually-hidden', '生词本'));
   tabs.setAttribute('role', 'group');
   tabs.setAttribute('aria-label', '收藏类型');
-  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-  let tabEntrance: Animation | undefined;
   const tabButtons = kinds.map((kind) => {
     const b = el('button', '', labels[kind]);
     b.type = 'button';
     b.onclick = () => {
-      const direction = kinds.indexOf(kind) - kinds.indexOf(tab);
+      if (tab === kind) return;
       tab = kind;
       expanded = '';
       refreshHeader();
       draw();
       results.scrollTop = 0;
-      tabEntrance?.cancel();
-      if (direction && !reducedMotion.matches) {
-        tabEntrance = results.animate([
-          { opacity: .65, transform: `translateX(${Math.sign(direction) * 5}px)` },
-          { opacity: 1, transform: 'none' },
-        ], { duration: 170, easing: 'cubic-bezier(.2,.75,.25,1)' });
-      }
     };
     tabs.append(b);
     return b;

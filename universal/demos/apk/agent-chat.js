@@ -12,7 +12,7 @@ import {
   levels,
   supportsAiFast,
 } from './agent-controls';
-import { richAnswer } from './agent-sources';
+import { createSourceSheet, richAnswer } from './agent-sources';
 import { voiceSession } from './agent-voice';
 import { sampleWord, moonSource, prompts, handouts, providers, summarize, picture, download } from './agent-fixtures';
 import { example, readDemo, saveDemo, connection, mountAgentSettings } from './agent-settings';
@@ -42,6 +42,7 @@ export function mountChat(host, context) {
   dialog.className = 'pdc-dialog pdc-history agent-history';
   dialog.setAttribute('aria-label', '历史对话');
   document.body.append(dialog);
+  const sourceSheet = createSourceSheet();
   const current = () => state.threads.find((t) => t.id === state.active);
   const messages = () => current()?.messages || [];
   let pending,
@@ -131,11 +132,11 @@ export function mountChat(host, context) {
     if (m.role === 'user') return '<div class="pdc-user"><p>' + esc(m.text) + '</p></div>';
     if (m.kind === 'error' || m.kind === 'retry') {
       const auth = m.code === 'invalid_api_key';
-      return `<article class="agent-error" data-message="${i}">${icon('warning')}<div><strong>${auth ? '连接需要更新' : '搜索暂时没有响应'}</strong><p>${auth ? esc(m.provider) + ' 未接受当前密钥。' : '可以用原问题再试一次。'}</p><button type="button" data-do="${auth ? 'fix-key' : 'retry'}">${icon(auth ? 'key' : 'retry')}${auth ? '更新密钥' : '重试'}</button></div></article>`;
+      return `<article class="agent-error" data-message="${i}"><p>${icon('warning')}<span>${auth ? esc(m.provider) + ' 密钥未通过验证。' : '这次搜索超时了。'}</span></p>
+        <button type="button" data-do="${auth ? 'fix-key' : 'retry'}">${auth ? '更换密钥' : '重新搜索'}${icon(auth ? 'next' : 'retry')}</button></article>`;
     }
     const body = richAnswer(m.text, m.sources || (m.kind === 'search' ? [moonSource] : []));
-    let details = body.sources;
-    if (m.kind === 'search' && !details) details = richAnswer('[1]', [moonSource]).sources;
+    let details = '';
     if (m.kind === 'library') details = button('origin', '查看学习库原句');
     if (m.kind === 'config' && pending?.provider === m.provider && i === messages().length - 1)
       details = button('config', '配置 ' + m.provider);
@@ -184,6 +185,7 @@ export function mountChat(host, context) {
       ${button('copy', '复制回答', 'copy')}${originalRequest(m, i) ? button('regenerate', '重新生成回答', 'retry') : ''}
       <button type="button" data-do="bookmark" aria-label="收藏回答" aria-pressed="${library.hasPoint('answer-' + state.active + '-' + bookmarkId(m, i))}">${icon('save')}</button>
       <details class="answer-more"><summary aria-label="更多回答操作">${icon('more')}</summary><div><button type="button" data-do="branch">${icon('branch')}从这里新建分支</button>${m.kind === 'example' ? '<button type="button" data-do="collect">' + icon('book') + '收藏学习原句</button>' : ''}</div></details>
+      ${body.sources.length ? '<button type="button" class="answer-sources" data-do="sources" aria-haspopup="dialog">' + icon('globe') + '来源</button>' : ''}
       ${m.versions?.length ? '<div class="answer-versions">' + versionButton(-1, m) + '<span>' + (m.version + 1) + ' / ' + m.versions.length + '</span>' + versionButton(1, m) + '</div>' : ''}
       </div>` : '';
     return `<article class="pdc-answer" data-message="${i}"><p>${body.html}</p>${details}${tools}</article>`;
@@ -298,7 +300,7 @@ export function mountChat(host, context) {
       <div class="pdc-log ${rows.length ? '' : 'agent-empty'}" role="log" aria-label="对话记录">${
         rows.length
           ? rows.map(renderMessage).join('')
-          : speaking ? '<div class="voice-welcome" aria-hidden="true">' + icon('wave') + '</div>' : '<h2 class="agent-welcome">有什么可以帮你？</h2>'
+          : speaking ? '<div class="voice-welcome" aria-hidden="true"></div>' : '<h2 class="agent-welcome">有什么可以帮你？</h2>'
       }</div>
       <form class="pdc-composer">${speaking ? voiceBar() : `<div class="pdc-shell">${attachment || mode ? `<div class="agent-chip">${icon(attachment ? 'article' : modes[mode][1])}<span>${esc(attachment?.name || modes[mode]?.[0])}</span>${button('remove', '移除', 'close')}</div>` : ''}
       <button type="button" data-do="tools" data-action="tools" class="pdc-icon" aria-label="附件与工具" aria-expanded="false">${icon('add')}</button>
@@ -308,6 +310,7 @@ export function mountChat(host, context) {
       <button type="button" data-do="voice" class="agent-speak" aria-label="开始语音">${icon('wave')}</button>
       <button type="submit" class="pdc-send" aria-label="发送">${icon('send')}</button></div>`}</form>`;
     if (!speaking) refreshModel();
+    else syncVoice();
     syncComposer();
     const log = page.querySelector('.pdc-log');
     log.scrollTop = scrollTop ?? log.scrollHeight;
@@ -320,19 +323,39 @@ export function mountChat(host, context) {
     }
   }
   function voiceBar() {
+    return `<div class="call-dock" role="group" aria-label="语音对话">
+      <div class="call-status" role="status"><i aria-hidden="true"><b></b><b></b><b></b><b></b><b></b></i><span></span></div>
+      <div class="call-buttons">${button('mute', '静音', 'mic')}${button('hang', '结束语音', 'close')}</div>
+      <button type="button" class="call-example" data-do="voice-sample" hidden>试用示例</button>
+      <button type="button" class="call-example" data-do="record-utterance" hidden>开始说话</button></div>`;
+  }
+  function syncVoice() {
+    const dock = page.querySelector('.call-dock');
+    if (!dock || !speaking) return;
     const { phase, muted, caption, local } = speaking;
-    const label = { opening: '正在连接', listening: '正在聆听', ready: '轮到你说', answer: '正在回答', muted: '麦克风已静音', sample: speaking.issue || '语音已就绪' }[phase];
-    return `<div class="call-dock" data-phase="${phase}" role="group" aria-label="语音对话"><div class="call-status" role="status"><i aria-hidden="true"><b></b><b></b><b></b><b></b><b></b></i><span>${esc(caption || label)}</span></div>
-      <div class="call-buttons">${phase === 'answer' ? '<button type="button" class="call-example" data-do="interrupt">打断</button>' : phase === 'ready' ? '<button type="button" class="call-example" data-do="record-utterance">开始说话</button>' : !local && !muted && phase === 'sample' ? '<button type="button" class="call-example" data-do="voice-sample">试用示例</button>' : ''}
-      <button type="button" data-do="mute" aria-pressed="${muted}" aria-label="${muted ? '打开麦克风' : '静音'}">${icon(muted ? 'muted' : 'mic')}</button>${button('hang', '结束语音', 'close')}</div></div>`;
+    dock.dataset.phase = phase;
+    const label = { opening: '正在连接', listening: '正在聆听', ready: '轮到你说', answer: '正在回答',
+      muted: '麦克风已静音', sample: speaking.issue || '语音已就绪' }[phase];
+    const line = dock.querySelector('.call-status span');
+    if (line.textContent !== (caption || label)) line.textContent = caption || label;
+    const mic = dock.querySelector('[data-do=mute]');
+    if (mic.getAttribute('aria-pressed') !== String(muted)) {
+      mic.setAttribute('aria-pressed', String(muted));
+      mic.title = muted ? '打开麦克风' : '静音';
+      mic.setAttribute('aria-label', mic.title);
+      mic.innerHTML = icon(muted ? 'muted' : 'mic');
+    }
+    dock.querySelector('[data-do=voice-sample]').hidden = local || muted || phase !== 'sample';
+    dock.querySelector('[data-do=record-utterance]').hidden = !local || muted || phase !== 'ready';
   }
   function voiceView(provider, recorded = false) {
     speaking?.close();
-    speaking = voiceSession(render, (text) => {
+    speaking = voiceSession(syncVoice, (text) => {
       add('user', text);
       const task = { kind: 'spoken', text };
       const reply = answerFor(task, provider);
       add('assistant', reply.text, reply);
+      render();
       return reply.text;
     }, recorded);
     speaking.start();
@@ -627,6 +650,9 @@ export function mountChat(host, context) {
       return;
     }
     switch (b.dataset.do) {
+      case 'sources':
+        sourceSheet.open(richAnswer(m.text, m.sources || (m.kind === 'search' ? [moonSource] : [])).sources);
+        break;
       case 'history':
         if (speaking) endVoice();
         history();
@@ -755,9 +781,6 @@ export function mountChat(host, context) {
         break;
       case 'document':
         toggleDocument(b, m.file);
-        break;
-      case 'interrupt':
-        speaking?.interrupt();
         break;
       case 'mute':
         speaking?.mute();
@@ -937,6 +960,7 @@ export function mountChat(host, context) {
       render();
     },
     back() {
+      if (sourceSheet.back()) return true;
       if (menu) {
         closeMenu(true);
         return true;

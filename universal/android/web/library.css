@@ -88,19 +88,17 @@
 .mobile-notebook .notebook-bar .tabs button {
   padding-inline: 8px;
   border-radius: 9px;
-  transition: color 140ms, transform 120ms, background-color 140ms;
+  font-weight: 500;
+  transition: color 140ms, background-color 140ms;
 }
 .mobile-notebook .notebook-bar .tabs button:active {
-  transform: scale(.96);
   background-color: var(--pd-hover);
 }
 .mobile-notebook .notebook-bar .tabs button[aria-pressed='true'] {
   background-color: var(--pd-rail-active);
   color: var(--ink);
-  font-weight: 600;
 }
 .mobile-notebook .notebook-bar .tabs button[aria-pressed='true']::after { content: none; }
 @media (prefers-reduced-motion: reduce) {
   .mobile-notebook .notebook-bar .tabs button { transition: none; }
-  .mobile-notebook .notebook-bar .tabs button:active { transform: none; }
 }
