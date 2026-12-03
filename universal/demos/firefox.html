@@ -52,11 +52,21 @@
       <section class="group ai">
         <div class="groupHead"><h2>AI 服务</h2><button class="icon key" data-panel="credentials" data-icon="key" aria-label="配置服务商与密钥"></button></div>
         <div class="modelCard">
-          <div class="modelHead"><button class="model" data-panel="models"><small id="provider">OpenAI</small><span id="modelName">gpt-6.1-terra</span><span data-icon="down"></span></button><button data-do="fast" class="fast" aria-label="加速模式" aria-pressed="false"><span data-icon="bolt"></span>Fast</button></div>
-          <div class="inline" id="models" hidden></div>
-          <div class="effortHead"><label for="effort">推理强度</label><button id="reset" class="icon" data-do="reset" data-icon="reset" aria-label="恢复模型默认推理强度" hidden></button><output id="effortRead" for="effort">高</output></div>
-          <div class="scale"><div class="ticks" aria-hidden="true"></div><input id="effort" type="range" min="0" max="4" value="3" step="1" aria-label="推理强度"></div>
-          <div class="ends" aria-hidden="true"><span>默认</span><span id="maxLevel">最高</span></div>
+          <div class="modelHead">
+            <button class="model" data-panel="models">
+              <small id="provider">OpenAI</small>
+              <span class="modelTitle"><span id="modelName">gpt-6.1-terra</span><span data-icon="down"></span></span>
+            </button>
+            <button data-do="fast" class="fast" aria-label="加速模式" aria-pressed="false" title="Fast 加速模式"><span data-icon="bolt"></span><span>Fast</span></button>
+          </div>
+          <div id="models" class="modelDrawer" inert><div class="drawerClip"><div class="modelOptions" role="group" aria-label="选择模型"></div></div></div>
+          <div class="effortGroup">
+            <label for="effort">推理强度</label>
+            <div class="effortRail">
+              <div class="effortSlots" aria-hidden="true"></div>
+              <input id="effort" type="range" min="0" max="4" value="3" step="1" aria-valuetext="高">
+            </div>
+          </div>
         </div>
         <form class="inline fields" id="credentials" hidden><label>服务商<select id="service"><option>OpenAI</option><option>DeepSeek</option></select></label><label>API Key<input type="password" id="apiKey" placeholder="填写新密钥" autocomplete="off"></label><div class="formFoot"><span id="keyState"></span><button class="plain" type="submit">保存</button></div></form>
       </section>
@@ -74,12 +84,15 @@
       </section>
       <section class="group library">
         <div class="groupHead"><h2>手机学习库</h2></div>
-        <button class="libraryRow" data-panel="pairing"><span class="libraryIcon" data-icon="book"></span><span>Peak Distance</span><small id="pairState">已连接</small><span data-icon="down"></span></button>
-        <div class="inline" id="pairing" hidden>
-          <button class="more danger" data-do="disconnect">解除配对</button>
-          <div class="confirm" id="confirm" hidden><span>解除与手机学习库的配对？</span><button data-do="cancel">取消</button><button class="danger" data-do="unlink">解除</button></div>
-          <form class="fields" id="pairForm" hidden><label>配对码<input required id="pairCode" placeholder="粘贴手机学习库的配对码" autocomplete="off" type="password" minlength="43" maxlength="43" pattern="[A-Za-z0-9_\-]{43}"></label><button class="plain" type="submit">连接学习库</button></form>
+        <div class="libraryRow" role="group" aria-label="Peak Distance 配对">
+          <span class="libraryIcon" data-icon="book"></span>
+          <div class="libraryIdentity"><span>Peak Distance</span><small id="pairState" aria-live="polite">已配对</small></div>
+          <div class="pairActions">
+            <div class="pairRest"><button class="icon" data-do="disconnect" aria-label="解除与 Peak Distance 的配对" title="解除配对" aria-controls="confirm" aria-expanded="false" data-icon="unlink"></button><button data-do="connect" class="connect" aria-controls="pairForm" aria-expanded="false" hidden><span data-icon="link"></span>配对</button></div>
+            <div id="confirm" class="pairConfirm" role="group" aria-label="确认解除配对" inert><button data-do="cancel">取消</button><button data-do="unlink">解除配对</button></div>
+          </div>
         </div>
+        <form class="fields inline" id="pairForm" hidden><label>配对码<input required id="pairCode" placeholder="粘贴手机学习库的配对码" autocomplete="off" type="password" minlength="43" maxlength="43" pattern="[A-Za-z0-9_\-]{43}"></label><button class="plain" type="submit">连接学习库</button></form>
       </section>
     </div>
   </section>

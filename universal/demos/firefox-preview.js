@@ -3,6 +3,8 @@
   const $ = selector => document.querySelector(selector);
   const $$ = selector => [...document.querySelectorAll(selector)];
   const paths = {
+    link:'m9 15 6-6m-4-2 2-2a4.25 4.25 0 0 1 6 6l-2 2m-4 4-2 2a4.25 4.25 0 0 1-6-6l2-2',
+    unlink:'M7 8H6a4 4 0 0 0 0 8h3m5-8h4a4 4 0 0 1 2.5 7.1M8 12h4m-9-9 18 18',
     bookmark:'M6 3h12v18l-6-4-6 4z',close:'m6 6 12 12M18 6 6 18',
     sound:'m11 5-5 4H3v6h3l5 4Zm4 4c2 1 2 5 0 6m3-9c4 3 4 9 0 12',
     tune:'M3 7h7m5 0h6M3 17h3m5 0h10 M15 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM11 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z',
@@ -221,47 +223,78 @@
     OpenAI:{models:['gpt-6.1-terra','gpt-6.1-sol'],fast:true},
     DeepSeek:{models:['deepseek-flash','deepseek-v4-pro'],fast:false}
   };
-  const levelsFor = model => model==='gpt-6.1-sol'?['默认','低','高','最高']:['默认','关','低','高','最高'];
+  const levelsFor = model => model==='gpt-6.1-sol'?['默认','低','高','最高']:['默认','关闭','低','高','最高'];
   const profiles={ OpenAI:{model:'gpt-6.1-terra',level:3,fast:false,configured:true}, DeepSeek:{model:'deepseek-flash',level:0,fast:false,configured:false} };
   let provider='OpenAI',paired=true;
   function panel(id,open) {
     const button=$('[data-panel='+id+']');
-    $('#'+id).hidden=!open; button.setAttribute('aria-expanded',String(open));
+    button.setAttribute('aria-expanded',String(open));
+    if (id==='models') {
+      $('#models').inert=!open;
+      return;
+    }
+    $('#'+id).hidden=!open;
     if (id==='credentials') {
       $('#service').value=provider;
       $('#apiKey').value='';
       $('#keyState').textContent=profiles[provider].configured?'密钥已配置':'尚未配置密钥';
     }
-    if (id==='pairing') pairControls();
   }
-  function pairControls() {
-    $('#confirm').hidden=true; $('#pairForm').hidden=paired;
-    $('[data-do=disconnect]').hidden=!paired;
-    $('#pairState').textContent=paired?'已连接':'未连接';
-    $('#pairState').classList.toggle('connected',paired);
+  function pairControls(confirming=false) {
+    $('#confirm').inert= !confirming;
+    $('.pairRest').inert=confirming;
+    $('.libraryRow').classList.toggle('confirming',confirming);
+    $('[data-do=disconnect]').hidden= !paired;
+    $('[data-do=disconnect]').setAttribute('aria-expanded',String(confirming));
+    $('[data-do=connect]').hidden=paired;
+    $('[data-do=connect]').setAttribute('aria-expanded','false');
+    $('#pairForm').hidden=true;
+    $('#pairState').textContent=confirming?'解除后将暂停同步':paired?'已配对':'未配对';
+    $('#pairState').classList.toggle('connected',paired && !confirming);
+  }
+  const effort = $('#effort'), rail = $('.effortRail'), slots = $('.effortSlots');
+  function selectEffort(level) {
+    profiles[provider].level = level;
+    effort.value = level;
+    effort.setAttribute('aria-valuetext', slots.children[level].textContent);
+    rail.style.setProperty('--selected',level);
+    [...slots.children].forEach((label,i) => label.classList.toggle('chosen',i===level));
   }
   function drawModel() {
-    const profile=profiles[provider], options={...providers[provider],levels:levelsFor(profile.model)};
-    $('#provider').textContent=provider; $('#modelName').textContent=profile.model;
-    $('#effort').max=options.levels.length-1; $('#effort').value=profile.level;
-    $('#effortRead').textContent=options.levels[profile.level];
-    $('#effort').setAttribute('aria-valuetext',options.levels[profile.level]);
-    $('#maxLevel').textContent=options.levels.at(-1);
-    $('.scale').style.setProperty('--fill',100*profile.level/(options.levels.length-1)+'%');
-    $('.ticks').replaceChildren(...options.levels.map((_,i)=>{
-      const dot=document.createElement('i'); dot.classList.toggle('lit',i<=profile.level);return dot;
+    const profile = profiles[provider], levels = levelsFor(profile.model);
+    $('#provider').textContent = provider;
+    const name = $('#modelName');
+    if (name.textContent!==profile.model) {
+      name.textContent = profile.model;
+      if (!reduced.matches) name.animate([{opacity:.3,transform:'translateY(2px)'},{opacity:1,transform:'translateY(0)'}],{duration:180,easing:'ease-out'});
+    }
+    $('[data-panel=models]').setAttribute('aria-label','选择模型，当前 '+profile.model);
+    const fast = $('[data-do=fast]');
+    fast.hidden = !providers[provider].fast;
+    fast.setAttribute('aria-pressed',String(profile.fast));
+    $('.modelOptions').replaceChildren(...providers[provider].models.map(model => {
+      const button = document.createElement('button');
+      button.textContent = model;
+      button.append(icon('check'));
+      button.setAttribute('aria-pressed',String(model===profile.model));
+      button.onclick = () => {
+        const chosen = levels[profile.level];
+        profile.model = model;
+        profile.level = Math.max(0,levelsFor(model).indexOf(chosen));
+        panel('models',false);
+        drawModel();
+        $('[data-panel=models]').focus({preventScroll:true});
+      };
+      return button;
     }));
-    $('[data-do=fast]').hidden=!options.fast;
-    $('[data-do=fast]').setAttribute('aria-pressed',String(profile.fast));
-    $('#reset').hidden=profile.level===0;
-    $('#models').replaceChildren(...options.models.map(name=>{
-      const b=document.createElement('button'); b.textContent=name;
-      if(name===profile.model) b.append(icon('check'));
-      b.onclick=()=>{const chosen=options.levels[profile.level];profile.model=name;profile.level=Math.max(0,levelsFor(name).indexOf(chosen));panel('models',false);drawModel();$('[data-panel=models]').focus();};
-      return b;
+    effort.max = levels.length-1;
+    rail.style.setProperty('--count',levels.length);
+    slots.replaceChildren(...levels.map(text => {
+      const label = document.createElement('span'); label.textContent = text; return label;
     }));
+    selectEffort(profile.level);
   }
-  $('#effort').oninput=e=>{profiles[provider].level=Number(e.target.value);drawModel();};
+  effort.oninput = () => selectEffort(Number(effort.value));
   $('#service').onchange=e=>{
     $('#keyState').textContent=profiles[e.target.value].configured?'密钥已配置':'尚未配置密钥';
     $('#apiKey').value='';
@@ -273,13 +306,13 @@
     provider=chosen;profiles[provider].configured=true;$('#apiKey').value='';
     panel('credentials',false);panel('models',false);drawModel();
   };
-  $('#pairForm').onsubmit=e=>{e.preventDefault();paired=true;$('#pairCode').value='';panel('pairing',false);};
+  $('#pairForm').onsubmit=e=>{e.preventDefault();paired=true;$('#pairCode').value='';pairControls();$('[data-do=disconnect]').focus({preventScroll:true});};
   document.addEventListener('click',e=>{
     const b=e.target.closest('button');
     if (sourceOpen && !e.target.closest('.sourceControl')) sourceTray(false);
     if (!$('.sizeTray').hidden && !e.target.closest('.videoTools')) sizeTray(false);
     if (!b) return;
-    if (b.dataset.panel) {panel(b.dataset.panel,$('#'+b.dataset.panel).hidden);return;}
+    if (b.dataset.panel) {panel(b.dataset.panel,b.getAttribute('aria-expanded')!=='true');return;}
     if (b.dataset.src) {videoSource=b.dataset.src;sourceTray(false);redrawCues();$('[data-do=source]').focus();return;}
     if (b.dataset.default) {defaultSource=b.dataset.default;redrawCues();return;}
     if (b.dataset.selection) {selectionSource=b.dataset.selection;redrawCues();return;}
@@ -306,15 +339,23 @@
       case 'closeGloss': closeGloss(true);break;
       case 'sound': pronunciation?.pause();pronunciation=new Audio('media/pronunciation/'+selectedWord+'.mp3');void pronunciation.play().catch(()=>{});break;
       case 'saveWord': if(savedWords.has(selectedWord)) savedWords.delete(selectedWord);else savedWords.add(selectedWord);wordState();break;
-      case 'fast': profiles[provider].fast=!profiles[provider].fast;drawModel();break;
-      case 'reset': profiles[provider].level=0;drawModel();break;
-      case 'disconnect': b.hidden=true;$('#confirm').hidden=false;break;
-      case 'cancel': pairControls();break;
-      case 'unlink': paired=false;panel('pairing',false);break;
+      case 'fast': profiles[provider].fast=!profiles[provider].fast;b.setAttribute('aria-pressed',String(profiles[provider].fast));break;
+      case 'connect': {
+        const opening=$('#pairForm').hidden;
+        $('#pairForm').hidden=!opening;
+        b.setAttribute('aria-expanded',String(opening));
+        if (opening) $('#pairCode').focus(); else $('#pairCode').value='';
+        break;
+      }
+      case 'disconnect': pairControls(true);$('[data-do=cancel]').focus({preventScroll:true});break;
+      case 'cancel': pairControls();$('[data-do=disconnect]').focus({preventScroll:true});break;
+      case 'unlink': paired=false;pairControls();$('[data-do=connect]').focus({preventScroll:true});break;
     }
   });
   document.addEventListener('keydown',e=>{
     if (e.key!=='Escape') return;
+    if (!$('#confirm').inert) {pairControls();$('[data-do=disconnect]').focus({preventScroll:true});return;}
+    if (!$('#models').inert) {panel('models',false);$('[data-panel=models]').focus({preventScroll:true});return;}
     if (!$('.sizeTray').hidden) sizeTray(false);
     else if (sourceOpen) {sourceTray(false);$('[data-do=source]').focus();}
     else if (full && !document.fullscreenElement) fullUI(false);
