@@ -6,7 +6,9 @@
 
 ## 下一版对话原型
 
-[对话与权限规格](../specs/android-agent-chat.md)和[分类备份规格](../specs/learning-flows.md#安卓-app-的学习库与导出)描述新版目标。在仓库根目录运行 `node universal/demos/apk/build.mjs --agent`，打开 `.output/apk-agent-demo/index.html` 评审对话、设置与操作反馈。正式交付物是安卓 APK，数据、服务调用和升级行为以规格及真机验收为准。新版使用固定网页和讲义示例，支持选择本机的小型 CSV 或文本文件，生图和语音用样图及转写模拟。接入真实服务后的文件类型、音频延迟和用量需另行验收。
+在仓库根目录运行 `node universal/demos/apk/build.mjs --agent`，打开 `.output/apk-agent-demo/index.html` 可体验输入框和语音入口。同目录的 `sources.html` 可试引用、重新生成与会话分支，`error.html` 可试更换密钥后的恢复流程，`services.html` 直达服务商设置。评审密钥可填写任意测试值。
+
+原型用固定回答、网页、讲义和样图展示交互，支持打开本机小型 CSV 或文本文件。语音优先使用浏览器已安装的中文本地识别，其他环境可点「试用示例」体验轮流发言。正式 APK 的服务能力和数据边界见[安卓对话规格](../specs/android-agent-chat.md)与[分类备份规格](../specs/learning-flows.md#安卓-app-的学习库与导出)。
 
 提交 `7555d02` 的 demo 仍复用旧生词本的分类横线，配对由本地模拟状态驱动。这两处以[安卓选中样式](../../docs/DESIGN.md#安卓-apk-的选中与焦点)和[首次连通规格](../specs/learning-flows.md#apk-的首次配对与日常接收)为准。
 

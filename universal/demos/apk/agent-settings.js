@@ -1,8 +1,9 @@
 import { icon, esc } from '../../android/web/icons';
 import { permissions, providers, download, picture } from './agent-fixtures';
 
-import { defaults, glyph, updateModel } from './agent-controls';
-const key = 'peak-distance-agent-demo-v1';
+import { defaults, glyph, presets, updateModel } from './agent-controls';
+export const example = new URLSearchParams(location.search).get('example');
+const key = 'peak-distance-agent-demo-v1' + (['sources', 'error', 'services'].includes(example) ? '-' + example : '');
 export function readDemo() {
   const raw = localStorage.getItem(key);
   const state = raw
@@ -157,7 +158,7 @@ export function mountAgentSettings(state, context, changed) {
         if (['off', 'low', 'high', 'max'].includes(data.preferences.efforts?.[name]))
           restored.efforts[name] = data.preferences.efforts[name];
         if (data.preferences.fast?.[name] === true) restored.fast[name] = true;
-        updateModel(restored, name, model && model !== '默认对话模型' ? String(model) : defaults[name]);
+        if (model || defaults[name]) updateModel(restored, name, model && model !== '默认对话模型' ? String(model) : defaults[name]);
       }
       Object.assign(state, restored, {
         threads: data.threads,
@@ -186,30 +187,28 @@ export function mountAgentSettings(state, context, changed) {
     access.open = true;
   };
 }
-export function connection(container, state, { target, once, onSave, onCancel }) {
-  let editing = target,
-    selecting = false;
+export function connection(container, state, { target, once, needsKey, onSave, onCancel }) {
+  let adding = false;
+  const row = (name) => {
+    const active = state.current === name;
+    return `<button type="button" class="service-item" data-edit="${esc(name)}"><span>${esc(presets[name].label)}</span>${active ? '<small>默认</small>' : ''}${glyph('next')}</button>`;
+  };
   function list() {
-    editing = null;
-    container.innerHTML =
-      '<div class="agent-connections">' +
-      providers
-        .map((name) => {
-          const active = state.current === name,
-            ready = state.configured.includes(name);
-          return `<div class="agent-provider"><button type="button" data-select="${name}" aria-pressed="${active}" aria-label="使用 ${name}"><span class="agent-radio">${active ? glyph('check') : ''}</span><span>${name}</span></button>
-        <button type="button" data-edit="${name}" aria-label="配置 ${name}">${ready ? glyph('settings') : '配置'}</button></div>`;
-        })
-        .join('') +
-      '</div>';
+    const connected = providers.filter((name) => state.configured.includes(name));
+    connected.sort((a, b) => Number(b === state.current) - Number(a === state.current));
+    const choices = providers.filter((name) => !connected.includes(name));
+    container.innerHTML = adding
+      ? `<div class="service-list"><header><button type="button" data-return aria-label="返回已连接服务">${icon('back')}</button><strong>添加服务</strong></header>${choices.map(row).join('')}</div>`
+      : `<div class="service-list">${connected.map(row).join('')}${choices.length ? '<button type="button" class="service-add" data-add>' + glyph('add') + '添加服务</button>' : ''}</div>`;
   }
   function form(name) {
-    editing = name;
+    const custom = name === '自定义服务';
     const connected = state.configured.includes(name);
-    container.innerHTML = `<form class="agent-connection" autocomplete="off"><header><button type="button" data-return aria-label="返回服务列表">${icon('back')}</button><strong>${esc(name)}</strong></header>
-      <label>API Key<input type="password" autocomplete="new-password" placeholder="${connected ? '已配置' : '输入密钥'}" ${connected ? '' : 'required'}></label>
+    container.innerHTML = `<form class="agent-connection" autocomplete="off"><header><button type="button" data-return aria-label="返回服务列表">${icon('back')}</button><strong>${esc(presets[name].label)}</strong></header>
+      ${custom ? '<label>服务地址<input type="url" name="endpoint" required value="' + esc(state.endpoint || '') + '" placeholder="https://…"></label>' : ''}
+      <label>API Key<input type="password" autocomplete="new-password" placeholder="${needsKey ? '输入新密钥' : connected ? '已配置' : '输入密钥'}" ${connected && !needsKey ? '' : 'required'}></label>
       <label>模型<input name="model" value="${esc(state.models[name])}" autocomplete="off" maxlength="200" required></label>
-      <p role="alert" hidden></p><button class="agent-save" type="submit">保存</button></form>`;
+      <p role="alert" hidden></p><div class="service-form-actions"><button class="agent-save" type="submit">保存</button>${!once && connected && name !== state.current ? '<button type="submit" data-default>设为默认</button>' : ''}</div></form>`;
     container.querySelector('form').onsubmit = (e) => {
       e.preventDefault();
       try {
@@ -221,7 +220,9 @@ export function connection(container, state, { target, once, onSave, onCancel })
         return;
       }
       if (!state.configured.includes(name)) state.configured.push(name);
-      if (selecting && !once) state.current = name;
+      if (e.submitter?.hasAttribute('data-default')) state.current = name;
+      if (custom) state.endpoint = e.currentTarget.elements.endpoint.value.trim();
+      adding = false;
       saveDemo(state);
       onSave(name);
       if (!once) list();
@@ -232,26 +233,21 @@ export function connection(container, state, { target, once, onSave, onCancel })
     if (!b) return;
     if (b.hasAttribute('data-return')) {
       if (once) onCancel();
-      else list();
-      return;
-    }
-    if (b.dataset.edit) {
-      selecting = false;
-      form(b.dataset.edit);
-      return;
-    }
-    if (b.dataset.select) {
-      if (!state.configured.includes(b.dataset.select)) {
-        selecting = true;
-        form(b.dataset.select);
-        return;
+      else {
+        adding = false;
+        list();
       }
-      state.current = b.dataset.select;
-      saveDemo(state);
-      onSave(state.current);
+      return;
+    }
+    if (b.hasAttribute('data-add')) {
+      adding = true;
       list();
+    } else if (b.dataset.edit) {
+      form(b.dataset.edit);
+      const header = container.querySelector('header button');
+      header.focus({ preventScroll: true });
     }
   };
-  if (editing) form(editing);
+  if (target) form(target);
   else list();
 }

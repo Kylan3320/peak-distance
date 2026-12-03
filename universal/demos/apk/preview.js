@@ -25,7 +25,14 @@ function archive(i) {
 async function launch() {
   const scene=new URLSearchParams(location.search).get('scene')||'history';
   installBackNavigation();
-  if (scene === 'agent') { $('.app-nav [data-page="chat"]').click(); return; }
+  if (scene === 'agent') {
+    $('.app-nav [data-page="chat"]').click();
+    if (new URLSearchParams(location.search).get('example') === 'services') {
+      $('#book-page [aria-label="设置"]').click();
+      $('[data-film=service]').closest('details').open = true;
+    }
+    return;
+  }
   if (!localStorage.getItem('apk-preview-seeded')) {
     for(let i=examples.length-1;i>=0;i--) await archive(i);
     localStorage.setItem('apk-preview-seeded','1');

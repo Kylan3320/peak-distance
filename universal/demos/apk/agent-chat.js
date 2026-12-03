@@ -1,6 +1,7 @@
 import '../../android/web/chat.css';
 import './agent-chat.css';
 import { esc } from '../../android/web/icons';
+import { answerPoint } from '../../android/web/chat-record';
 import { captureModelMenu, enableHistorySwipe } from '../../android/web/chat-motion';
 import {
   glyph as icon,
@@ -11,15 +12,17 @@ import {
   levels,
   supportsAiFast,
 } from './agent-controls';
-import { sampleWord, prompts, handouts, providers, summarize, picture, download } from './agent-fixtures';
-import { readDemo, saveDemo, connection, mountAgentSettings } from './agent-settings';
+import { richAnswer } from './agent-sources';
+import { voiceSession } from './agent-voice';
+import { sampleWord, moonSource, prompts, handouts, providers, summarize, picture, download } from './agent-fixtures';
+import { example, readDemo, saveDemo, connection, mountAgentSettings } from './agent-settings';
 
 const button = (act, label, glyph = '') =>
   '<button type="button" data-do="' +
   act +
   '" aria-label="' +
   esc(label) +
-  '">' +
+  '" title="' + esc(label) + '">' +
   (glyph ? icon(glyph) : esc(label)) +
   '</button>';
 const modes = {
@@ -68,6 +71,7 @@ export function mountChat(host, context) {
   }
   const say = (text, extra) => add('assistant', text, extra);
   function clearTask() {
+    speaking?.close();
     speaking = undefined;
     pending = undefined;
     attachment = undefined;
@@ -86,14 +90,14 @@ export function mountChat(host, context) {
     const list = dialog.querySelector('.agent-recent');
     function filter(value = '') {
       const rows = recent.filter((t) =>
-        t.messages.some((m) => m.text.toLowerCase().includes(value.trim().toLowerCase())),
+        [t.title || '', ...t.messages.map((m) => m.text)].some((line) => line.toLowerCase().includes(value.trim().toLowerCase())),
       );
       list.innerHTML = rows.length
         ? '<h2>最近对话</h2>' +
           rows
             .map(
               (t) =>
-                `<div class="agent-history-row"><button data-thread="${esc(t.id)}" aria-current="${t.id === state.active}">${esc(t.messages[0]?.text || '新对话')}</button><button data-delete="${esc(t.id)}" aria-label="删除这段对话">${icon('trash')}</button></div>`,
+                `<div class="agent-history-row"><button data-thread="${esc(t.id)}" aria-current="${t.id === state.active}">${esc(t.title || t.messages[0]?.text || '新对话')}</button><button data-delete="${esc(t.id)}" aria-label="删除这段对话">${icon('trash')}</button></div>`,
             )
             .join('')
         : '<p>' + (value ? '没有匹配的对话' : '还没有历史对话') + '</p>';
@@ -102,23 +106,45 @@ export function mountChat(host, context) {
     dialog.querySelector('input').oninput = (e) => filter(e.target.value);
     if (!dialog.open) dialog.showModal();
   }
+  function originalRequest(m, i) {
+    if (m.request) return m.request;
+    const kind = { example: 'plain', text: 'plain', search: 'search', library: 'library',
+      file: 'file', chart: 'file', compare: 'compare', image: 'image' }[m.kind];
+    const question = kind && messages().slice(0, i).findLast((turn) => turn.role === 'user');
+    if (question) return { kind, text: question.text, file: m.file, alternate: m.alternate,
+      lastOnly: /只看最后|只看最近|去掉上个月/.test(question.text) };
+  }
+  function bookmarkId(m, i) {
+    return 'reply-' + i + '-v' + (m.version || 0);
+  }
+  function bookmark(m, i) {
+    const id = bookmarkId(m, i);
+    const question = messages().slice(0, i).findLast((turn) => turn.role === 'user');
+    const record = { id: state.active, title: current().title || messages()[0].text, snapshots: [],
+      messages: [{ role: 'user', text: question?.text || '语音对话', turnId: id },
+        { role: 'assistant', state: 'done', turnId: id, id, text: richAnswer(m.text, m.sources).plain,
+          sources: m.sources, at: Date.now() }] };
+    const point = answerPoint(record, id);
+    return library.hasPoint(point.id) ? library.removePoint(point.id) : library.savePoint(point);
+  }
   function renderMessage(m, i) {
     if (m.role === 'user') return '<div class="pdc-user"><p>' + esc(m.text) + '</p></div>';
-    let details = '';
-    if (m.kind === 'search')
-      details =
-        '<a class="agent-source" href="https://science.nasa.gov/moon/" target="_blank" rel="noopener">NASA · Earth’s Moon ↗</a>';
+    if (m.kind === 'error' || m.kind === 'retry') {
+      const auth = m.code === 'invalid_api_key';
+      return `<article class="agent-error" data-message="${i}">${icon('warning')}<div><strong>${auth ? '连接需要更新' : '搜索暂时没有响应'}</strong><p>${auth ? esc(m.provider) + ' 未接受当前密钥。' : '可以用原问题再试一次。'}</p><button type="button" data-do="${auth ? 'fix-key' : 'retry'}">${icon(auth ? 'key' : 'retry')}${auth ? '更新密钥' : '重试'}</button></div></article>`;
+    }
+    const body = richAnswer(m.text, m.sources || (m.kind === 'search' ? [moonSource] : []));
+    let details = body.sources;
+    if (m.kind === 'search' && !details) details = richAnswer('[1]', [moonSource]).sources;
     if (m.kind === 'library') details = button('origin', '查看学习库原句');
-    if (m.kind === 'example') details = button('collect', '收藏这句话', 'save');
     if (m.kind === 'config' && pending?.provider === m.provider && i === messages().length - 1)
       details = button('config', '配置 ' + m.provider);
-    if (m.kind === 'voice-options' && pending?.kind === 'voice' && i === messages().length - 1)
+    if (m.kind === 'voice-options' && m.provider === 'DeepSeek' && pending?.kind === 'voice' && i === messages().length - 1)
       details = button('recorded', '录音转写与朗读');
     if (m.kind === 'permission' && i === messages().length - 1)
       details = button('access', '打开 AI 访问权限');
     if (m.kind === 'file' && m.file) details = button('document', '打开 ' + m.file.name);
     if (m.kind === 'compare') details = handouts.map((f, i) => button('handout-' + i, f.name)).join('');
-    if (m.kind === 'retry' && i === messages().length - 1) details = button('retry', '重试本次请求');
     if (m.kind === 'chart' && Array.isArray(m.rows)) {
       const max = Math.max(1, ...m.rows.map((r) => Number(r[1])));
       details =
@@ -153,27 +179,33 @@ export function mountChat(host, context) {
         '</strong><pre>' +
         esc(inspected.file.text) +
         '</pre></div>';
-    return (
-      '<article class="pdc-answer" data-message="' +
-      i +
-      '"><small>' +
-      esc(m.provider || '') +
-      '</small><p>' +
-      esc(m.text) +
-      '</p>' +
-      details +
-      '</article>'
-    );
+    const actions = !['config', 'permission', 'choice', 'voice-options'].includes(m.kind);
+    const tools = actions ? `<div class="answer-tools" role="group" aria-label="回答操作">
+      ${button('copy', '复制回答', 'copy')}${originalRequest(m, i) ? button('regenerate', '重新生成回答', 'retry') : ''}
+      <button type="button" data-do="bookmark" aria-label="收藏回答" aria-pressed="${library.hasPoint('answer-' + state.active + '-' + bookmarkId(m, i))}">${icon('save')}</button>
+      <details class="answer-more"><summary aria-label="更多回答操作">${icon('more')}</summary><div><button type="button" data-do="branch">${icon('branch')}从这里新建分支</button>${m.kind === 'example' ? '<button type="button" data-do="collect">' + icon('book') + '收藏学习原句</button>' : ''}</div></details>
+      ${m.versions?.length ? '<div class="answer-versions">' + versionButton(-1, m) + '<span>' + (m.version + 1) + ' / ' + m.versions.length + '</span>' + versionButton(1, m) + '</div>' : ''}
+      </div>` : '';
+    return `<article class="pdc-answer" data-message="${i}"><p>${body.html}</p>${details}${tools}</article>`;
+  }
+  function versionButton(step, m) {
+    const next = m.version + step;
+    return `<button type="button" data-version="${next}" aria-label="${step < 0 ? '上一版回答' : '下一版回答'}" ${next < 0 || next >= m.versions.length ? 'disabled' : ''}>${icon(step < 0 ? 'back' : 'next')}</button>`;
   }
   function syncComposer() {
     const composer = page.querySelector('.pdc-composer');
-    if (!composer) return;
+    if (!composer || speaking) return;
     const open = expanded || !!draft.trim() || !!attachment || !!mode || !!menu;
     const shell = composer.querySelector('.pdc-shell'),
       resized = composer.classList.contains('expanded') !== open;
     const before = resized ? shell.getBoundingClientRect().height : 0;
     composer.classList.toggle('expanded', open);
     composer.classList.toggle('has-draft', !!draft.trim());
+    const input = composer.querySelector('textarea');
+    input.placeholder = document.activeElement === input ? '' : pending ? '回复…' :
+      mode ? modes[mode][2] : !messages().length ? '问点什么…' : '';
+    input.style.height = 'auto';
+    input.style.height = input.scrollHeight + 'px';
     const sendButton = composer.querySelector('.pdc-send');
     sendButton.hidden = !draft.trim();
     composer.querySelector('.agent-speak').hidden = !!draft.trim();
@@ -261,22 +293,21 @@ export function mountChat(host, context) {
     const scrollTop =
       oldLog && oldLog.scrollHeight - oldLog.scrollTop - oldLog.clientHeight > 60 ? oldLog.scrollTop : null;
     menu = '';
-    page.innerHTML = `<header class="pdc-head">${button('history', '历史对话', 'sidebar')}<h1>${rows.length ? esc(rows[0].text) : ''}</h1>
+    page.innerHTML = `<header class="pdc-head">${button('history', '历史对话', 'sidebar')}<h1>${rows.length ? esc(current()?.title || rows[0].text) : ''}</h1>
       ${rows.length ? button('new', '新对话', 'compose') : button('settings', '设置', 'settings')}</header>
       <div class="pdc-log ${rows.length ? '' : 'agent-empty'}" role="log" aria-label="对话记录">${
         rows.length
           ? rows.map(renderMessage).join('')
-          : '<h2 class="agent-welcome">有什么可以帮你？</h2>'
+          : speaking ? '<div class="voice-welcome" aria-hidden="true">' + icon('wave') + '</div>' : '<h2 class="agent-welcome">有什么可以帮你？</h2>'
       }</div>
-      <form class="pdc-composer">${speaking ? voiceBar() : ''}
-      <div class="pdc-shell">${attachment || mode ? `<div class="agent-chip">${icon(attachment ? 'article' : modes[mode][1])}<span>${esc(attachment?.name || modes[mode]?.[0])}</span>${button('remove', '移除', 'close')}</div>` : ''}
+      <form class="pdc-composer">${speaking ? voiceBar() : `<div class="pdc-shell">${attachment || mode ? `<div class="agent-chip">${icon(attachment ? 'article' : modes[mode][1])}<span>${esc(attachment?.name || modes[mode]?.[0])}</span>${button('remove', '移除', 'close')}</div>` : ''}
       <button type="button" data-do="tools" data-action="tools" class="pdc-icon" aria-label="附件与工具" aria-expanded="false">${icon('add')}</button>
-      <textarea rows="1" aria-label="输入问题" placeholder="${pending ? '回复…' : mode ? modes[mode][2] : '发消息'}">${esc(draft)}</textarea>
+      <textarea rows="1" aria-label="输入问题" placeholder="${pending ? '回复…' : mode ? modes[mode][2] : ''}">${esc(draft)}</textarea>
       <button type="button" data-do="models" data-action="models" class="pdc-model-button" aria-label="调整模型与推理强度" aria-expanded="false"></button>
       <button type="button" data-do="fast" data-action="fast" aria-label="Fast 高速模式" title="Fast 高速模式">${icon('bolt')}</button>
       <button type="button" data-do="voice" class="agent-speak" aria-label="开始语音">${icon('wave')}</button>
-      <button type="submit" class="pdc-send" aria-label="发送">${icon('send')}</button></div></form>`;
-    refreshModel();
+      <button type="submit" class="pdc-send" aria-label="发送">${icon('send')}</button></div>`}</form>`;
+    if (!speaking) refreshModel();
     syncComposer();
     const log = page.querySelector('.pdc-log');
     log.scrollTop = scrollTop ?? log.scrollHeight;
@@ -289,25 +320,25 @@ export function mountChat(host, context) {
     }
   }
   function voiceBar() {
-    const phrases = [
-      'A crater is a hollow on the Moon.',
-      '你想接着问什么？',
-      'CRAY-ter。重音在第一个音节。',
-    ];
-    return `<div class="agent-voice" role="group" aria-label="实时语音"><div class="voice-title">${icon('wave')}<strong>${esc(speaking.provider)} 语音</strong>${button('hang', '结束通话', 'close')}</div>
-      <p>${phrases[speaking.step]}</p>${speaking.step < 2 ? button('interrupt', speaking.step ? '接着问发音' : '打断回答') : ''}</div>`;
+    const { phase, muted, caption, local } = speaking;
+    const label = { opening: '正在连接', listening: '正在聆听', ready: '轮到你说', answer: '正在回答', muted: '麦克风已静音', sample: speaking.issue || '语音已就绪' }[phase];
+    return `<div class="call-dock" data-phase="${phase}" role="group" aria-label="语音对话"><div class="call-status" role="status"><i aria-hidden="true"><b></b><b></b><b></b><b></b><b></b></i><span>${esc(caption || label)}</span></div>
+      <div class="call-buttons">${phase === 'answer' ? '<button type="button" class="call-example" data-do="interrupt">打断</button>' : phase === 'ready' ? '<button type="button" class="call-example" data-do="record-utterance">开始说话</button>' : !local && !muted && phase === 'sample' ? '<button type="button" class="call-example" data-do="voice-sample">试用示例</button>' : ''}
+      <button type="button" data-do="mute" aria-pressed="${muted}" aria-label="${muted ? '打开麦克风' : '静音'}">${icon(muted ? 'muted' : 'mic')}</button>${button('hang', '结束语音', 'close')}</div></div>`;
   }
-  function voiceView(provider) {
-    speaking = { provider, step: 0 };
+  function voiceView(provider, recorded = false) {
+    speaking?.close();
+    speaking = voiceSession(render, (text) => {
+      add('user', text);
+      const task = { kind: 'spoken', text };
+      const reply = answerFor(task, provider);
+      add('assistant', reply.text, reply);
+      return reply.text;
+    }, recorded);
+    speaking.start();
   }
   function endVoice() {
-    if (!speaking) return;
-    say(
-      speaking.step === 2
-        ? '通话转写：你问了 crater 的发音。重音在第一音节，CRAY-ter。'
-        : '通话转写：练习了 “A crater is a hollow on the Moon.”',
-      { provider: speaking.provider },
-    );
+    speaking?.close();
     speaking = undefined;
     render();
   }
@@ -344,7 +375,7 @@ export function mountChat(host, context) {
       task.sourceProvider &&
       task.sourceProvider !== provider &&
       !task.shareConfirmed &&
-      provider !== 'DeepSeek'
+      ['OpenAI', 'Google'].includes(provider)
     ) {
       pending = { ...task, shareConfirmed: true };
       say(
@@ -359,7 +390,7 @@ export function mountChat(host, context) {
       return;
     }
     if (
-      provider === 'DeepSeek' &&
+      !['OpenAI', 'Google'].includes(provider) &&
       (['image', 'voice'].includes(task.kind) ||
         (task.kind === 'file' && task.file?.name.toLowerCase().endsWith('.csv')))
     ) {
@@ -376,78 +407,83 @@ export function mountChat(host, context) {
           '可以用 OpenAI 或 Google。只会发送' +
           payload +
           '。你想用哪家？' +
-          (task.kind === 'voice' ? ' 也可以留在 DeepSeek 使用录音转写与朗读。' : ''),
+          (task.kind === 'voice' && provider === 'DeepSeek' ? ' 也可以留在 DeepSeek 使用录音转写与朗读。' : ''),
         { provider, kind: task.kind === 'voice' ? 'voice-options' : 'choice' },
       );
       return;
     }
+    if (task.kind === 'voice') return voiceView(provider);
+    const reply = answerFor(task, provider);
+    say(reply.text, reply);
+  }
+  function answerFor(task, provider, alternate = false) {
+    const answer = (text, extra = {}) => ({ role: 'assistant', text, provider, request: task, ...extra });
     switch (task.kind) {
       case 'image':
-        say(task.alternate ? '已改成浅色版本。' : '做好了，这张词卡把 crater 和它的意思放在一起。', {
-          kind: 'image',
-          provider,
-          alternate: !!task.alternate,
+        return answer(task.alternate ? '已改成浅色版本。' : '这张月面词卡可以用来复习 crater。', {
+          kind: 'image', alternate: !!task.alternate,
         });
-        break;
       case 'compare':
-        say(
-          '两份讲义分别从形状和成因解释 crater。A 讲形状，像碗状凹陷；B 讲成因，物体撞击表面可形成撞击坑。',
-          { kind: 'compare', files: handouts, provider },
-        );
-        break;
-      case 'search':
-        say('NASA 的月球专题汇集了探月任务和科学进展。打开下面的官方来源可以查看当前内容。', {
-          kind: 'search',
-          provider,
-        });
-        break;
+        return answer(alternate ? 'A 讲的是坑的形状，B 补充了撞击形成坑的过程。' : '讲义 A 把 crater 描述为碗状凹陷。讲义 B 解释了成因：物体撞击表面会形成撞击坑。', { kind: 'compare', files: handouts });
+      case 'search': {
+        const citation = '([science.nasa.gov](' + moonSource.url + ')) [1]';
+        return answer((alternate ? '可以从 NASA 的月球专题进入探月任务和科学资料。' : 'NASA 把月球科学资料和探月任务收在同一个专题里。') + citation,
+          { kind: 'search', sources: [moonSource] });
+      }
       case 'library':
-        if (library.hasWord(sampleWord))
-          say('你在 Reading the Moon 的这句里学过 crater：\n“' + sampleWord.text + '”', {
-            kind: 'library',
-            provider,
-          });
-        else say('学习库中没有找到这条原句。', { provider });
-        break;
+        return library.hasWord(sampleWord)
+          ? answer((alternate ? '在 Reading the Moon 里，你收藏过这句：' : '你在 Reading the Moon 里学过 crater：') + '\n“' + sampleWord.text + '”', { kind: 'library' })
+          : answer('学习库中没有找到这条原句。');
       case 'history': {
         const other = state.threads.find((t) => t.id !== state.active && t.messages.length);
-        say(
-          other ? '另一段对话中，你问过：“' + other.messages[0].text + '”' : '没有找到其他已保存的对话。',
-          { provider },
-        );
-        break;
+        return answer(other ? '另一段对话中，你问过：“' + other.messages[0].text + '”' : '没有找到其他已保存的对话。');
       }
       case 'file': {
         const file = task.file;
-        if (!file) {
-          say('点加号添加要分析的文件。', { provider });
-          break;
-        }
-        if (!file.name.toLowerCase().endsWith('.csv')) {
-          say('文件中的原文：\n' + file.text.slice(0, 400), { kind: 'file', file, provider });
-          break;
-        }
+        if (!file) return answer('点加号添加要分析的文件。');
+        if (!file.name.toLowerCase().endsWith('.csv'))
+          return answer('文件中的原文：\n' + file.text.slice(0, 400), { kind: 'file', file });
         const rows = summarize(file, task.lastOnly);
-        say('按月份汇总，' + rows.map(([k, v]) => k + '复习 ' + v + ' 次').join('，') + '。', {
-          kind: 'chart',
-          file,
-          rows,
-          provider,
-        });
-        break;
+        return answer((alternate ? '每月的复习次数如下：' : '按月份汇总，') + rows.map(([k, v]) => k + '复习 ' + v + ' 次').join('，') + '。', { kind: 'chart', file, rows });
       }
-      case 'voice':
-        voiceView(provider);
-        break;
-      case 'plain':
-        say(
-          /affect|effect/i.test(task.text)
-            ? 'affect 常作动词，effect 常作名词。比如：Sleep affects memory. The effect is noticeable.'
-            : '可以用这句练习 crater：\n“' + sampleWord.text + '”',
-          { kind: /affect|effect/i.test(task.text) ? 'text' : 'example', provider },
-        );
-        break;
+      case 'spoken':
+        if (/发音|读|念/.test(task.text)) return answer(alternate ? '把重音放在开头：CRAY-ter。' : '读作 CRAY-ter，重音在第一个音节。试着把结尾读轻一点。');
+        if (/造句|句子/.test(task.text)) return answer('可以说 “We saw a crater on the Moon.”，意思是“我们看到了月球上的一个陨石坑”。');
+        return answer('我们可以练习 crater 的发音，也可以用它造句。你想先试哪个？');
+      default:
+        return /affect|effect/i.test(task.text)
+          ? answer(alternate ? '记这一对：Stress affects sleep. Stress has an effect on sleep. 两句都表示压力会影响睡眠。' : 'affect 常作动词，effect 常作名词。比如：Sleep affects memory. The effect is noticeable.', { kind: 'text' })
+          : answer((alternate ? '把 crater 放回原句里读一遍：' : '可以用这句练习 crater：') + '\n“' + sampleWord.text + '”', { kind: 'example' });
     }
+  }
+  function regenerate(m, index) {
+    const task = originalRequest(m, index);
+    const need = { search: 'web', library: 'library', history: 'history' }[task.kind];
+    if (need && !state.access[need]) {
+      notify('请先在 AI 访问权限中开启此项');
+      accessSettings();
+      return;
+    }
+    const { versions, version, ...base } = m;
+    const alternatives = versions ? [...versions] : [base];
+    const fresh = answerFor(task, m.provider, alternatives.length % 2 === 1);
+    alternatives.push(fresh);
+    messages()[index] = { ...fresh, versions: alternatives, version: alternatives.length - 1 };
+    saveDemo(state);
+    render();
+    page.querySelector('[data-message="' + index + '"] [data-do=regenerate]')?.focus({ preventScroll: true });
+  }
+  function recover(m, index) {
+    const task = m.request || { kind: 'search', text: prompts.search };
+    pending = undefined;
+    if (!state.access.web) {
+      notify('请先允许联网搜索');
+      accessSettings();
+      return;
+    }
+    messages()[index] = answerFor(task, m.provider || state.current);
+    saveDemo(state);
+    render();
   }
   function send(text, kind, extra = {}) {
     text = text.trim();
@@ -455,6 +491,7 @@ export function mountChat(host, context) {
     const previous = messages().findLast((m) => m.file);
     const lastImage = messages().findLast((m) => m.kind === 'image');
     if (!kind && mode) kind = mode;
+    speaking?.close();
     speaking = undefined;
     mode = '';
     menu = '';
@@ -462,17 +499,11 @@ export function mountChat(host, context) {
     inspected = null;
     add('user', text);
     draft = '';
-    if (!pending && text === prompts.timeout) {
-      pending = { kind: 'search', text: prompts.search, failed: true };
-      say('搜索超时了。要再试一次，还是换一家服务商？', { kind: 'retry', provider: state.current });
-    } else if (pending?.kind === 'voice' && /录音|转写|朗读/.test(text)) {
+    if (!pending && [prompts.timeout, prompts.auth].includes(text)) {
+      showFailure(text === prompts.auth ? 'invalid_api_key' : 'timeout');
+    } else if (pending?.kind === 'voice' && state.current === 'DeepSeek' && /录音|转写|朗读/.test(text)) {
       pending = undefined;
-      say('语音转写：“How do you say crater?” 回答：CRAY-ter，重音在第一个音节。', {
-        kind: 'recorded',
-        provider: 'DeepSeek',
-      });
-    } else if (pending?.failed && /重试/.test(text)) {
-      execute({ ...pending, failed: false }, state.current);
+      voiceView('DeepSeek', true);
     } else if (pending && /取消|算了|不用/.test(text)) {
       pending = undefined;
       say('好，已取消这次操作。');
@@ -486,25 +517,30 @@ export function mountChat(host, context) {
       const task = {
         kind: kind || detect(text),
         text,
-        file: attachment || previous?.file,
         lastOnly: /只看最后|只看最近|去掉上个月/.test(text),
         ...extra,
       };
+      if (task.kind === 'file') task.file = attachment || previous?.file;
       attachment = undefined;
       if (task.kind === 'image' && lastImage && /改|换成|上.*图/.test(text)) {
         task.alternate = true;
         task.sourceProvider = lastImage.provider;
       }
-      const explicit = providers.find((p) => text.toLowerCase().includes(p.toLowerCase()));
+      const explicit = providers.find((p) => new RegExp('(?:请用|使用|用|切换到)\\s*' + p + '(?:\\s|来|帮|画|搜|查|生成|分析|回答|$)', 'i').test(text));
       execute(task, explicit || state.current);
     }
     render();
   }
+  function showFailure(code) {
+    say('', { kind: 'error', code, provider: state.current, request: { kind: 'search', text: prompts.search } });
+  }
+  let keyRepair;
   function configure(selected) {
     targetConnection = selected;
     context.openSettings();
     const disclosure = document.querySelector('[data-film=service]').closest('details');
-    disclosure.open = true;
+    if (disclosure.open) showDemoConnection(demoConnection);
+    else disclosure.open = true;
     disclosure.scrollIntoView({ block: 'nearest' });
   }
   function closeMenu(focus = false) {
@@ -580,9 +616,19 @@ export function mountChat(host, context) {
       render();
       return;
     }
-    const m = messages()[Number(b.closest('[data-message]')?.dataset.message)];
+    const index = Number(b.closest('[data-message]')?.dataset.message);
+    const m = messages()[index];
+    if (m && b.dataset.version !== undefined) {
+      const n = Number(b.dataset.version);
+      messages()[index] = { ...m.versions[n], versions: m.versions, version: n };
+      saveDemo(state);
+      render();
+      page.querySelector('[data-message="' + index + '"] .answer-versions button:not(:disabled)')?.focus({ preventScroll: true });
+      return;
+    }
     switch (b.dataset.do) {
       case 'history':
+        if (speaking) endVoice();
         history();
         break;
       case 'new':
@@ -593,6 +639,7 @@ export function mountChat(host, context) {
         render();
         break;
       case 'settings':
+        if (speaking) endVoice();
         if (dialog.open) dialog.close();
         context.openSettings();
         break;
@@ -622,8 +669,46 @@ export function mountChat(host, context) {
         break;
       }
       case 'retry':
-        send('重试');
+        recover(m, index);
         break;
+      case 'fix-key':
+        keyRepair = { thread: state.active, index };
+        configure(m.provider || state.current);
+        break;
+      case 'copy':
+        try {
+          await navigator.clipboard.writeText(richAnswer(m.text, m.sources).copyText);
+          b.innerHTML = icon('check');
+          setTimeout(() => { if (b.isConnected) b.innerHTML = icon('copy'); }, 1200);
+          notify('已复制回答');
+        } catch {
+          const range = document.createRange(), selection = getSelection();
+          range.selectNodeContents(b.closest('article').querySelector('p'));
+          selection.removeAllRanges();
+          selection.addRange(range);
+          if (document.execCommand('copy')) { selection.removeAllRanges(); notify('已复制回答'); }
+          else notify('已选中回答，可使用系统复制');
+        }
+        break;
+      case 'bookmark':
+        await bookmark(m, index);
+        b.setAttribute('aria-pressed', String(library.hasPoint('answer-' + state.active + '-' + bookmarkId(m, index))));
+        notify(b.getAttribute('aria-pressed') === 'true' ? '已收藏到学习库' : '已取消收藏');
+        break;
+      case 'regenerate':
+        regenerate(m, index);
+        break;
+      case 'branch': {
+        const title = current().title || messages()[0].text || '语音对话';
+        const branch = { id: crypto.randomUUID(), title: '分支 · ' + title.replace(/^分支 · /, ''), messages: structuredClone(messages().slice(0, index + 1)) };
+        clearTask();
+        state.threads.push(branch);
+        state.active = branch.id;
+        saveDemo(state);
+        render();
+        notify('已在新分支中继续');
+        break;
+      }
       case 'remove':
         attachment = undefined;
         mode = '';
@@ -631,10 +716,16 @@ export function mountChat(host, context) {
         page.querySelector('textarea').focus();
         break;
       case 'voice':
-        send(prompts.voice, 'voice');
+        execute({ kind: 'voice', text: '' }, state.current);
+        render();
         break;
       case 'recorded':
-        send('用录音转写与朗读');
+        pending = undefined;
+        voiceView('DeepSeek', true);
+        render();
+        break;
+      case 'record-utterance':
+        speaking?.record();
         break;
       case 'config':
         configure(pending.provider);
@@ -666,8 +757,13 @@ export function mountChat(host, context) {
         toggleDocument(b, m.file);
         break;
       case 'interrupt':
-        speaking.step++;
-        render();
+        speaking?.interrupt();
+        break;
+      case 'mute':
+        speaking?.mute();
+        break;
+      case 'voice-sample':
+        speaking?.sample();
         break;
       case 'hang':
         endVoice();
@@ -688,6 +784,10 @@ export function mountChat(host, context) {
       syncComposer();
     }
   };
+  document.querySelector('.app-nav').addEventListener('click', (e) => {
+    if (speaking && e.target.closest('[data-page]')?.dataset.page !== 'chat') endVoice();
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && speaking) endVoice(); });
   page.addEventListener('focusin', (e) => {
     if (e.target.tagName === 'TEXTAREA') {
       expanded = true;
@@ -726,6 +826,12 @@ export function mountChat(host, context) {
       e.preventDefault();
       return;
     }
+    if (e.key === 'Escape' && page.querySelector('.answer-more[open]')) {
+      const more = page.querySelector('.answer-more[open]');
+      more.open = false;
+      more.querySelector('summary').focus();
+      return;
+    }
     if (e.key === 'Escape' && menu) {
       e.preventDefault();
       closeMenu(true);
@@ -744,6 +850,7 @@ export function mountChat(host, context) {
   document.addEventListener(
     'pointerdown',
     (e) => {
+      for (const more of page.querySelectorAll('.answer-more[open]')) if (!more.contains(e.target)) more.open = false;
       if (!page.contains(e.target) || !e.target.closest('.pdc-composer')) {
         if (menu) closeMenu();
         expanded = false;
@@ -757,6 +864,7 @@ export function mountChat(host, context) {
   });
   $('#settings').addEventListener('close', () => {
     targetConnection = null;
+    keyRepair = null;
     if (
       permissionTask &&
       state.access[{ search: 'web', library: 'library', history: 'history' }[permissionTask.kind]]
@@ -771,6 +879,16 @@ export function mountChat(host, context) {
     if (!state.seeded) {
       await library.saveWord(sampleWord);
       state.seeded = true;
+      saveDemo(state);
+    }
+    if (!state.openedExample && (example === 'sources' || example === 'error')) {
+      add('user', prompts.search);
+      if (example === 'error') showFailure('invalid_api_key');
+      else {
+        execute({ kind: 'search', text: prompts.search }, state.current);
+        send('我在哪里学过 crater？');
+      }
+      state.openedExample = true;
       saveDemo(state);
     }
     render();
@@ -790,12 +908,18 @@ export function mountChat(host, context) {
     connection(el, state, {
       target,
       once: !!target,
+      needsKey: !!keyRepair,
       onCancel() {
         document.querySelector('[data-act=settings-close]').click();
       },
       onSave(name) {
         document.dispatchEvent(new Event('learningserviceschange'));
-        if (target && pending?.provider === name) {
+        if (target && keyRepair?.thread === state.active) {
+          const i = keyRepair.index;
+          keyRepair = null;
+          document.querySelector('[data-act=settings-close]').click();
+          recover(messages()[i], i);
+        } else if (target && pending?.provider === name) {
           document.querySelector('[data-act=settings-close]').click();
           execute(pending, name);
         }
@@ -817,6 +941,8 @@ export function mountChat(host, context) {
         closeMenu(true);
         return true;
       }
+      const more = page.querySelector('.answer-more[open]');
+      if (more) { more.open = false; return true; }
       if (dialog.open) {
         dialog.close();
         return true;

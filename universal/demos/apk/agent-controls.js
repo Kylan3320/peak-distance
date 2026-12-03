@@ -4,6 +4,15 @@ import { uiIcon } from '@/shared/uiControls';
 import { esc, icon } from '../../android/web/icons';
 
 const paths = {
+  copy: '<rect x="8" y="8" width="12" height="13" rx="3"/><path d="M15 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>',
+  retry: '<path d="M4 5v5h5M4.5 10a8 8 0 1 1 1 7"/>',
+  branch: '<circle cx="6" cy="5" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="6" cy="19" r="2"/><path d="M6 7v10m0-3c7 0 12-1 12-6"/>',
+  next: '<path d="m9 6 6 6-6 6"/>',
+  external: '<path d="M8 5h11v11M19 5 6 18"/>',
+  warning: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3h.01"/>',
+  mic: '<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4"/>',
+  muted: '<path d="m3 3 18 18M9 9v3a3 3 0 0 0 5 2m1-5V5a3 3 0 0 0-5.7-1.3M5 11a7 7 0 0 0 12 5m2-5-.3 2M12 18v4"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="3" fill="currentColor" stroke="none"/>',
   sidebar: '<path d="M4 8h16M4 16h11"/>',
   wave: '<path d="M4 10v4m4-8v12m4-15v18m4-15v12m4-8v4"/>',
   clip: '<path d="m8 13 6-6a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l9-9"/>',
@@ -26,11 +35,14 @@ export const presets = {
   OpenAI: AI_PRESETS.openai,
   DeepSeek: AI_PRESETS.deepseek,
   Google: AI_PRESETS.gemini,
+  Anthropic: AI_PRESETS.anthropic,
+  GLM: AI_PRESETS.glm,
+  Kimi: AI_PRESETS.kimi,
+  '自定义服务': AI_PRESETS.custom,
 };
 export const defaults = {
+  ...Object.fromEntries(Object.entries(presets).map(([name, p]) => [name, p.model])),
   OpenAI: 'gpt-6.1-terra',
-  DeepSeek: presets.DeepSeek.model,
-  Google: presets.Google.model,
 };
 export function profile(state) {
   const name = state.current;

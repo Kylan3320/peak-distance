@@ -1,4 +1,5 @@
 import moonImage from './moon-example.jpg';
+import { presets } from './agent-controls';
 
 // Fixed inputs for the browser review. None of these actions calls a provider.
 export const sampleWord = {
@@ -11,11 +12,11 @@ export const sampleWord = {
 };
 export const prompts = {
   timeout: '重现搜索超时',
+  auth: '重现密钥错误',
   search: 'NASA 现在在哪里发布月球探索的消息？',
   library: '我在哪里学过 crater？',
   file: '比较两个月的复习记录，画一张图。',
   image: '把 crater 做成一张月面词卡。',
-  voice: '用实时语音陪我练 crater 这个词。',
 };
 export const handouts = [
   {
@@ -32,7 +33,8 @@ export const permissions = [
   ['library', '读取学习库', true],
   ['history', '参考其他对话', false],
 ];
-export const providers = ['OpenAI', 'DeepSeek', 'Google'];
+export const providers = Object.keys(presets);
+export const moonSource = { url: 'https://science.nasa.gov/moon/', title: 'Moon · NASA Science' };
 export function summarize(file, lastOnly = false) {
   const rows = file.text.trim().split(/\r?\n/).slice(1);
   const sums = new Map();

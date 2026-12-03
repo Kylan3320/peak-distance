@@ -34,5 +34,8 @@ await writeFile(join(ui,'index.html'),html.replace('<title>Peak Distance</title>
 await cp(join(repo,'public/brand/peak-icon.png'),join(ui,'brand/peak-icon.png'));
 const frame = await readFile(join(here,'index.html'),'utf8');
 await writeFile(join(out,'index.html'), agent ? frame.replace('<iframe title=', '<iframe data-scene="agent" title=') : frame);
+if (agent) for (const example of ['sources', 'error', 'services']) {
+  await writeFile(join(out, example + '.html'), frame.replace('<iframe title=', '<iframe data-scene="agent" data-example="' + example + '" title='));
+}
 await cp(join(here,'frame.js'),join(out,'frame.js'));
 console.log(out);
