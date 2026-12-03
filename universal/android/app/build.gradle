@@ -23,6 +23,7 @@ def bundleUi = tasks.register('bundleLearningUI', Exec) {
     workingDir rootProject.projectDir
     commandLine 'node', 'build-web.mjs', layout.buildDirectory.dir('generated/libraryAssets').get().asFile.absolutePath
     inputs.dir rootProject.file('web')
+    inputs.file rootProject.file('../selectionMaterial.ts')
     inputs.file rootProject.file('build-web.mjs')
     inputs.dir rootProject.file('../../shared')
     inputs.dir rootProject.file('../../lib')

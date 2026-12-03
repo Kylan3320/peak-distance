@@ -211,12 +211,22 @@ final class AgentHttp {
         }
     }
 
-    private static IllegalStateException httpError(HttpURLConnection c, int code) {
+    static final class HttpFailure extends Exception {
+        final JSONObject detail;
+        HttpFailure(int status, String code, String message) throws org.json.JSONException {
+            super(message);
+            detail = new JSONObject().put("httpStatus", status).put("code", code).put("message", message);
+        }
+    }
+
+    private static HttpFailure httpError(HttpURLConnection c, int code) throws org.json.JSONException {
         String summary;
-        if (code == 401 || code == 403) summary = "服务商拒绝授权，请检查 API Key 或模型权限";
+        if (code == 401) summary = "服务商未能验证 API Key";
+        else if (code == 403) summary = "服务商拒绝访问，请检查模型或账号权限";
         else if (code == 429) summary = "额度或请求频率受限，请稍后重试";
         else if (code == 413) summary = "文件或上下文超过服务商限制";
         else summary = "服务商请求失败（HTTP " + code + "）";
+        String serviceCode = "";
         // Error bodies can echo submitted material or credentials. Only expose the structured code.
         try {
             JSONObject error =
@@ -226,11 +236,11 @@ final class AgentHttp {
                                             StandardCharsets.UTF_8))
                             .optJSONObject("error");
             String slug = error == null ? "" : error.optString("code");
-            if (slug.matches("[a-zA-Z0-9_]{1,64}")) summary += " · " + slug;
+            if (slug.matches("[a-zA-Z0-9_]{1,64}")) serviceCode = slug;
         } catch (Exception ignored) {
             /* status alone is sufficient */
         }
-        return new IllegalStateException(summary);
+        return new HttpFailure(code, serviceCode, serviceCode.isEmpty() ? summary : summary + " · " + serviceCode);
     }
 
     private static void upload(HttpsURLConnection c, JSONObject args) throws Exception {

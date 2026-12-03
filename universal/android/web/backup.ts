@@ -41,7 +41,8 @@ export function backupPath(path: string, kind: BackupKind) {
 }
 
 export interface BackupManifest {
-  version: 1;
+  version: 1 | 2;
+  files?: string[];
   kind: BackupKind;
   preferences?: PortablePreferences;
   chats?: string[];
@@ -50,8 +51,10 @@ export interface BackupManifest {
 
 export function readManifest(text: string, kind: BackupKind): BackupManifest {
   const manifest = JSON.parse(text) as BackupManifest;
-  if (manifest?.version !== 1 || !['usage','learning'].includes(manifest.kind)) throw Error('不支持这个备份版本');
+  if ((manifest?.version !== 1 && manifest?.version !== 2) || !['usage','learning'].includes(manifest.kind)) throw Error('不支持这个备份版本');
   if (manifest.kind !== kind) throw Error('请选择' + (kind === 'usage' ? '使用' : '学习') + '数据备份');
+  if (manifest.version === 2 && (!Array.isArray(manifest.files) || !manifest.files.length ||
+      !manifest.files.every(path => typeof path === 'string' && backupPath(path, kind)))) throw Error('备份文件清单无效');
   if (kind === 'usage' && (!Array.isArray(manifest.chats) ||
     !manifest.chats.every(id => typeof id === 'string' && id) || new Set(manifest.chats).size !== manifest.chats.length ||
     !Array.isArray(manifest.assets) || !manifest.assets.every(isChatFileRef) ||

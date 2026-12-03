@@ -14,6 +14,7 @@ import javax.net.ssl.HttpsURLConnection;
 public final class AgentHttpCheck {
     private static byte[] incoming;
     private static boolean hold;
+    private static int stubStatus = 200;
     private static Stub connection;
     private static CountDownLatch waiting;
 
@@ -36,8 +37,10 @@ public final class AgentHttpCheck {
         public void connect() {}
 
         public int getResponseCode() {
-            return 200;
+            return stubStatus;
         }
+
+        public InputStream getErrorStream() { return new ByteArrayInputStream(incoming); }
 
         public String getCipherSuite() {
             return "";
@@ -120,6 +123,19 @@ public final class AgentHttpCheck {
         JSONObject google = profile("gemini", "https://generativelanguage.googleapis.com/v1beta");
         JSONObject ai = profile("openai", "https://api.openai.com/v1");
         JSONObject respond = request("response", "deepseek", "respond");
+        for (int status : new int[]{401, 403}) {
+            stubStatus = status;
+            String code = status == 401 ? "invalid_api_key" : "permission_denied";
+            data(new JSONObject().put("error", new JSONObject().put("code", code)).toString());
+            try {
+                http.agent(deep, respond);
+                throw new AssertionError("Missing HTTP failure");
+            } catch (AgentHttp.HttpFailure failure) {
+                check(failure.detail.getInt("httpStatus") == status);
+                check(code.equals(failure.detail.getString("code")));
+            }
+        }
+        stubStatus = 200;
         String search =
                 "event: response.web_search_call.searching\r\n"
                     + "data: {\"type\":\"response.web_search_call.searching\"}\r\n\r\n";

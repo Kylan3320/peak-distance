@@ -16,7 +16,7 @@ declare global {
   interface Window {
     PeakHost: { request(id: number, method: string, payload: string): void };
     PD: {
-      reply(args: [number, any, string | null]): void;
+      reply(args: [number, any, string | {message: string; httpStatus: number; code: string} | null]): void;
       event(args: [string, any]): void;
       back(): boolean;
     };
@@ -298,7 +298,9 @@ window.PD = {
     const task = calls.get(id);
     if (!task) return;
     calls.delete(id);
-    error ? task.reject(Error(error)) : task.resolve(value);
+    if (!error) task.resolve(value);
+    else if (typeof error === 'string') task.reject(Error(error));
+    else task.reject(Object.assign(Error(error.message), {httpStatus:error.httpStatus, code:error.code}));
   },
   event([type, data]) {
     if (type === 'firefoxCommand') {
@@ -333,13 +335,13 @@ async function init() {
     },
   });
   handleCommand = createFirefoxHandler(library);
-  await Promise.all([library.ready, chat.ready]);
+  await library.ready;
   setPage('book');
-  await applyRestoredPreferences();
+  await call('ready');
+  void applyRestoredPreferences().catch(report);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && settings.open) void receiver.refresh().catch(report);
   });
-  await call('ready');
 }
 init().catch((err) => {
   root.textContent = '无法打开学习工作区：' + (err instanceof Error ? err.message : String(err));

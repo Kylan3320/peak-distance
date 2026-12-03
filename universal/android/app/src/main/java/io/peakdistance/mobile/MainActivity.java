@@ -162,6 +162,8 @@ public final class MainActivity extends Activity {
                                         () -> {
                                             try {
                                                 reply(id, method.startsWith("voice.") ? voice.handle(method,p) : services.handle(method, p), null);
+                                            } catch (AgentHttp.HttpFailure e) {
+                                                reply(id, null, e.detail);
                                             } catch (Exception e) {
                                                 reply(
                                                         id,
@@ -238,7 +240,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void reply(int id, Object value, String error) {
+    private void reply(int id, Object value, Object error) {
         runOnUiThread(
                 () -> {
                     if (isDestroyed()) return;
@@ -297,7 +299,7 @@ public final class MainActivity extends Activity {
                                 this,
                                 error -> {
                                     if (isDestroyed() || isFinishing()) return;
-                                    if (error != null) {
+                                    if (error != null && browser == null) {
                                         callback.complete(null, error);
                                         return;
                                     }
@@ -305,7 +307,11 @@ public final class MainActivity extends Activity {
                                         JSONObject state = FirefoxReceiver.status(this);
                                         if (browser == null)
                                             state.put("token", FirefoxReceiver.token(this));
-                                        else startActivity(browser);
+                                        else {
+                                            if (error != null)
+                                                android.widget.Toast.makeText(this, "同步接收未启动 · " + error, android.widget.Toast.LENGTH_LONG).show();
+                                            startActivity(browser);
+                                        }
                                         callback.complete(state, null);
                                     } catch (ActivityNotFoundException missing) {
                                         callback.complete(null, "请先安装 Android 版 Firefox 正式版");

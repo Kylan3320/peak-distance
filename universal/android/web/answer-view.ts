@@ -28,6 +28,10 @@ export function formatAnswer(message: ChatMessageRecord, renderText: (s: string)
     html: string[] = [],
     plain: string[] = [];
   const indexes = new Map<string, number>();
+  const references: ChatSourceRef[] = [];
+  let plainLength = 0;
+  function appendPlain(text: string) { plain.push(text); plainLength += text.length; }
+
   function indexOf(s: ChatSourceRef) {
     if (s.kind === 'web' && !webAddress(s.url)) return -1;
     const key =
@@ -43,13 +47,13 @@ export function formatAnswer(message: ChatMessageRecord, renderText: (s: string)
     .sort((a, b) => a.end! - b.end!);
   let offset = 0,
     next = 0;
-  function citation(s: ChatSourceRef, label = sourceName(s), named = false) {
+  function citation(s: ChatSourceRef, label = sourceName(s), named = false, decoration = true) {
     const i = indexOf(s);
     if (i < 0) return renderText(label);
     return (
       '<button type="button" class="' +
       (named ? 'pd-answer-link' : 'pd-inline-source') +
-      '" data-source-index="' +
+      (decoration ? '" data-excerpt-decoration' : '"') + ' data-source-index="' +
       i +
       '" data-mid="' +
       esc(message.id) +
@@ -67,13 +71,14 @@ export function formatAnswer(message: ChatMessageRecord, renderText: (s: string)
         at = s.end!;
       if (at < offset) continue;
       html.push(renderText(message.text.slice(offset, at)));
+      appendPlain(message.text.slice(offset, at));
+      references.push({...s, end:plainLength});
       if (!following || message.text.slice(at,end).trim() || indexOf(s) !== indexOf(following))
         html.push(citation(s));
-      plain.push(message.text.slice(offset, at));
       offset = at;
     }
     html.push(renderText(message.text.slice(offset, end)));
-    plain.push(message.text.slice(offset, end));
+    appendPlain(message.text.slice(offset, end));
     offset = end;
   }
   for (const match of message.text.matchAll(linkPattern)) {
@@ -94,7 +99,7 @@ export function formatAnswer(message: ChatMessageRecord, renderText: (s: string)
       if (label) {
         textUntil(match.index!);
         html.push(renderText(label));
-        plain.push(label);
+        appendPlain(label);
         offset = match.index! + token.length;
       }
       continue;
@@ -108,8 +113,9 @@ export function formatAnswer(message: ChatMessageRecord, renderText: (s: string)
       label !== url?.hostname &&
       !annotations.some((s) => s.kind === 'web' && webAddress(s.url)?.href === url?.href);
     const display = named ? label! : sourceName(ref);
-    html.push(citation(ref, display, named));
-    plain.push(display);
+    html.push(citation(ref, display, named, false));
+    appendPlain(display);
+    references.push({...ref, end:plainLength});
     const adjacent = message.text.slice(offset).match(/^\s*\[(\d+)\]/);
     if (
       adjacent &&
@@ -119,7 +125,10 @@ export function formatAnswer(message: ChatMessageRecord, renderText: (s: string)
       offset += adjacent[0].length;
     while (next < positions.length && positions[next]!.end! <= offset) {
       const inside = positions[next++]!;
-      if (indexOf(inside) !== indexOf(ref)) html.push(citation(inside));
+      if (indexOf(inside) !== indexOf(ref)) {
+        html.push(citation(inside));
+        references.push({...inside, end:plainLength});
+      }
     }
   }
   textUntil(message.text.length);
@@ -129,8 +138,33 @@ export function formatAnswer(message: ChatMessageRecord, renderText: (s: string)
     html: html.join(''),
     plain: plain.join(''),
     sources,
+    references,
     copyText: [plain.join(''), ...urls].join('\n'),
   };
+}
+
+export interface AnswerRange { start: number; end: number }
+
+export function selectedAnswerRange(body: HTMLElement): AnswerRange | undefined {
+  const selection = window.getSelection();
+  if (!selection?.rangeCount || selection.isCollapsed) return;
+  const range = selection.getRangeAt(0);
+  if (!body.contains(range.commonAncestorContainer)) throw Error('请在这条回答内选择要收藏的文字');
+  function textOf(part: Range) {
+    const copy = part.cloneContents();
+    copy.querySelectorAll('[data-excerpt-decoration]').forEach(node => node.remove());
+    return copy.textContent || '';
+  }
+  function offset(node: Node, at: number) {
+    const prefix = document.createRange();
+    prefix.selectNodeContents(body);
+    prefix.setEnd(node, at);
+    return textOf(prefix).length;
+  }
+  const start = offset(range.startContainer, range.startOffset);
+  const end = offset(range.endContainer, range.endOffset);
+  if (end <= start) throw Error('请选择回答中的正文');
+  return {start,end};
 }
 
 export function createSourceSheet(
@@ -211,10 +245,11 @@ export function createSourceSheet(
   };
 }
 
-export function isKeyError(reason = '') {
+export function isKeyError(reason = '', classified?: boolean) {
+  if (classified !== undefined) return classified;
   if (/\b403\b/.test(reason) && !/invalid[_ -]?(?:api[_ -]?)?key|incorrect api key/i.test(reason))
     return false;
-  return /(?:invalid[_ -]?(?:api[_ -]?)?key|incorrect api key|unauthenticated|unauthorized|\b401\b|拒绝授权|密钥.{0,8}(?:错误|无效|未通过)|请先配置.{0,40}API Key)/i.test(
+  return /(?:invalid[_ -]?(?:api[_ -]?)?key|incorrect api key|unauthenticated|unauthorized|\b401\b|密钥.{0,8}(?:错误|无效|未通过)|请先配置.{0,40}API Key)/i.test(
     reason,
   );
 }

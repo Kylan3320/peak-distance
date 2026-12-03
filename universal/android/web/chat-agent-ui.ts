@@ -33,35 +33,18 @@ export function namedProvider(text: string, answer = false): AiProvider | undefi
     自定义服务: 'custom',
   };
   const value = text.trim().toLowerCase();
-  if (/不要|不用|别用|不想|区别|比较|哪个好/.test(value)) return;
-  const matches = Object.entries(names).filter(([name]) =>
-    answer
-      ? new RegExp(
-          '^(?:(?:这次|本次|那就|还是|请|我|就|想|用|选|选择|使用|改用|换用|换成|切换到)\\s*)*' +
-            name +
-            '(?:吧|好了|来|帮我|继续|执行|完成|进行|生成|画|做|[。！，,!.\\s]|$)',
-        ).test(value)
-      : new RegExp(
-          '^(?:(?:这次|本次|请|麻烦|我想|帮我)[，, ]*)*(?:用|选|选择|使用|让|换成|换用|切换到)\\s*' +
-            name +
-            '(?=[^a-z]|$)',
-        ).test(value),
-  );
-  const providers = [...new Set(matches.map(([, id]) => id))];
-  return providers.length === 1 ? providers[0] : undefined;
+  for (const [name, provider] of Object.entries(names)) {
+    // A handoff carries the previous task and its files. Accept a complete choice only.
+    const pattern = answer
+      ? '^(?:(?:这次|本次|那就|还是|请|我想|就|用|选|选择|使用|改用|换用|换成|切换到)\\s*)*' + name + '\\s*(?:吧|好了|继续)?[。！!.]?$'
+      : '^(?:(?:这次|本次|请|麻烦|我想|帮我)[，, ]*)*(?:用|选|选择|使用|让|换成|换用|切换到)\\s*' + name +
+        '\\s*(?:来|帮我)?(?:回答|解释|翻译|分析|生成|画|制作|搜索|联网搜索|查找|总结|朗读|计算|处理)';
+    if (new RegExp(pattern).test(value)) return provider;
+  }
 }
 export function inferMode(text: string, selected: Mode): Mode {
   if (/只(?:根据|按|用|参考).*(?:材料|附件|文件)|不要联网|不用联网/.test(text)) return 'materials';
-  if (selected !== 'auto') return selected;
-  if (/(?:实时|开始|进行|打开|切换到).{0,4}(?:语音|通话)|语音陪练/.test(text)) return 'live';
-  if (
-    /(?:画|生成|绘制|做|改|编辑).{0,12}(?:张图|图片|插画|海报|配图|词卡图)|(?:改|编辑|修改).{0,5}(?:上张|上一张|这张)图/.test(
-      text,
-    )
-  )
-    return 'image';
-  if (/(?:上网|联网|网上)(?:查|搜)|搜索网页/.test(text)) return 'search';
-  return 'auto';
+  return selected;
 }
 export function resultsMarkup(m: ChatMessageRecord) {
   return (

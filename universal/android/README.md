@@ -17,7 +17,7 @@ APK 管理手机学习库和独立对话。[安卓 Firefox](../firefox/README.md
 
 | 改动涉及 | 检查入口 |
 | --- | --- |
-| 生词本、配对设置或对话界面 | `node universal/android/tests/watch-check.mjs` |
+| APK 启动、配对、连接设置、生词本、备份界面、旧对话迁移、任务路由、回答操作或语音布局 | `node universal/android/tests/watch-check.mjs <场景>`，依次对应 `startup`、`pairing`、`services`、`notebook`、`backup`、`legacy`、`routing`、`answers`、`voice`。可指定多个场景，省略时覆盖全部。 |
 | 学习记录、来源、数据升级或备份 | `node universal/android/tests/library-check.mjs` |
 | 服务商请求、工具与权限 | `npx tsx universal/android/tests/agent-provider-check.ts` |
 | APK 原生接收 | `node universal/android/tests/firefox-receiver-check.mjs`。需要空闲测试设备，可用 `ANDROID_SERIAL` 指定。 |

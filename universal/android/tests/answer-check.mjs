@@ -155,7 +155,7 @@ export async function checkAnswers(browser, url, installHost) {
     assert.equal(await chat.getByText('分支里的回答').count(), 0);
     await first.getByRole('button', { name: '下一版回答' }).click();
     await first.getByText('2 / 2', { exact: true }).waitFor();
-    await send('用 DeepSeek 回答这个问题。', { error: 'HTTP 401 invalid_api_key' });
+    await send('用 DeepSeek 回答这个问题。', {error:{httpStatus:401,code:'invalid_api_key',message:'服务商未能验证 API Key'}});
     await done();
     const last = answers.last();
     await last.getByRole('button', { name: '更换密钥' }).click();
@@ -219,6 +219,38 @@ export async function checkAnswers(browser, url, installHost) {
     await restoredFirst.getByRole('button', { name: '来源', exact: true }).click();
     assert.match(await restored.getByRole('dialog', { name: '来源' }).innerText(), /词典/);
     await restored.close();
+
+    await p.locator('[data-act=settings-close]').click();
+    await p.locator('[data-page=chat]').click();
+    await send('模型访问受限', {error:{httpStatus:403,code:'permission_denied',message:'服务商拒绝访问，请检查模型或账号权限'}});
+    await done();
+    await last.getByRole('button',{name:'重试',exact:true}).waitFor();
+    assert.equal(await last.getByRole('button',{name:'更换密钥'}).count(),0);
+
+    const line = 'Same line.';
+    await send('两个例句', {text:line+' '+line,sources:[
+      {type:'url_citation',url:'https://one.example',title:'First',end_index:10},
+      {type:'url_citation',url:'https://two.example',title:'Second',end_index:21},
+    ]});
+    await done();
+    for (const n of [0,1]) {
+      await last.locator('p').first().evaluate((body,n) => {
+        const node = [...body.childNodes].filter(x => x.nodeType === Node.TEXT_NODE && x.textContent.includes('Same line.'))[n];
+        const start = node.textContent.indexOf('Same line.');
+        const range = document.createRange();
+        range.setStart(node,start); range.setEnd(node,start+10);
+        getSelection().removeAllRanges(); getSelection().addRange(range);
+      },n);
+      await last.locator('[data-action=point]').click();
+      await p.waitForFunction(() => !document.querySelector('.pdc-answer:last-of-type [data-action=point]:disabled'));
+    }
+    const saved = await p.evaluate(async () => {
+      const db = await new Promise(ok => { const op=indexedDB.open('peak-distance-mobile-library'); op.onsuccess=()=>ok(op.result); });
+      const row = await new Promise(ok => { const op=db.transaction('books').objectStore('books').get('current'); op.onsuccess=()=>ok(op.result); });
+      db.close();
+      return [...row.knowledge.values()].filter(k=>k.body==='Same line.').map(k=>k.source.url);
+    });
+    assert.deepEqual(saved,['https://one.example','https://two.example']);
   } finally {
     await ctx.close();
   }

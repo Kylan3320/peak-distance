@@ -360,6 +360,8 @@ export interface ChatAgentTurn {
   operationText?: string;
   fileIds?: string[];
   voice?: boolean;
+  keyRejected?: boolean;
+  includeLegacyHistory?: boolean;
 }
 
 export function projectChatAgent(value: ChatAgentTurn): ChatAgentTurn {
@@ -382,9 +384,10 @@ export function projectChatAgent(value: ChatAgentTurn): ChatAgentTurn {
     if (!Array.isArray(value.fileIds) || !value.fileIds.every(id => typeof id === 'string')) throw Error('对话文件标识错误');
     projected.fileIds = [...value.fileIds];
   }
-  if (value.voice !== undefined) {
-    if (typeof value.voice !== 'boolean') throw Error('对话语音状态错误');
-    projected.voice = value.voice;
+  for (const key of ['voice','keyRejected','includeLegacyHistory'] as const) {
+    if (value[key] === undefined) continue;
+    if (typeof value[key] !== 'boolean') throw Error('对话操作状态错误');
+    projected[key] = value[key];
   }
   return projected;
 }

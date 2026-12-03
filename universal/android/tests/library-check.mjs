@@ -615,7 +615,7 @@ try {
           searchSuggestions:'<style>li{display:block}</style>\n<a href="https://example.org/search">Search</a>'},
       ]};
     await lib.saveChat(chat);
-    const point = answerPoint(chat,'answer','A rose by 41.');
+    const point = answerPoint(chat,'answer',{start:0,end:'A rose by 41.'.length});
     await lib.savePoint(point);
     const words = await lib.lookup('library', '外部词条笔记', 'plain');
     const hits = await lib.lookup('chats', 'figures', 'chat1');
@@ -657,10 +657,14 @@ try {
   }, [kind,backup]);
   const target = await start();
   assert.match(await apply(target,'usage',pair.learning),/使用数据备份/);
+  const missingContexts = {...pair.learning};
+  delete missingContexts['.peak-distance/word-contexts.json'];
+  assert.match(await apply(target,'learning',missingContexts),/备份缺少文件.*word-contexts/);
+  assert.equal(await target.evaluate(() => lib.listChats().length),0);
   const before = await target.evaluate(async item => {await lib.saveSentence(item); return lib.identity();},other);
   const corrupted = structuredClone(pair.usage);
   delete corrupted[Object.keys(corrupted).find(path => path.startsWith('对话/') && corrupted[path].includes('id: plain'))];
-  assert.match(await apply(target,'usage',corrupted),/缺少对话/);
+  assert.match(await apply(target,'usage',corrupted),/备份缺少文件/);
   assert.equal(await target.evaluate(() => lib.pendingPreferences()),null);
   assert.equal(await target.evaluate(() => lib.listChats().length),0);
   assert.equal(await apply(target,'usage',pair.usage),'使用数据已恢复');
@@ -693,7 +697,9 @@ try {
   const oldChats = await split.evaluate(() => lib.listChats());
   assert.equal(oldChats.length,1);
   assert.equal(await split.evaluate(item => lib.hasWord(item),first),false);
-  assert.equal(await apply(split,'learning',pair.learning),'学习数据已恢复');
+  const v1 = {...pair.learning};
+  v1['.peak-distance/backup.json'] = JSON.stringify({version:1,kind:'learning'});
+  assert.equal(await apply(split,'learning',v1),'学习数据已恢复');
   assert.deepEqual(await split.evaluate(() => lib.listChats()),oldChats);
   assert.equal(await split.evaluate(id => lib.hasPoint(id),pair.pointId),true);
   assert.match(await apply(split,'learning',files),/现有记录已保留/);

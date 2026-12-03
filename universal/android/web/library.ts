@@ -468,7 +468,7 @@ function categoryFiles(lib: Library, kind: BackupKind, prefs?: PortablePreferenc
   const files = Object.fromEntries(Object.entries(writeLibraryFiles(projected)).filter(([path]) =>
     backupPath(path, kind) && path !== '.peak-distance/records.json'));
   files[identityFile] = JSON.stringify({...projected.identity, mobileBackup:kind});
-  const manifest: BackupManifest = {version:1, kind};
+  const manifest: BackupManifest = {version:2, kind, files:Object.keys(files)};
   if (kind === 'usage') Object.assign(manifest, {
     preferences:portablePreferences(prefs), chats:[...lib.chats.values()].filter(c => !c.localDraft || c.messages.length).map(c => c.id),
     assets:[...referencedFiles(lib.chats).values()],
@@ -499,6 +499,10 @@ function restoredCategory(files: Files, kind: BackupKind) {
   const subset = Object.fromEntries(Object.entries(files).filter(([path]) => backupPath(path, kind)));
   if (manifest) {
     const required = kind === 'learning' ? Object.values(COLLECTION_FILES) : [deletedChatsFile, '偏好.md'];
+    if (manifest.version === 2) {
+      const missing = manifest.files!.find(path => !Object.hasOwn(subset, path));
+      if (missing) throw Error('备份缺少文件 · ' + missing);
+    }
     if (required.some(path => !Object.hasOwn(subset, path))) throw Error('备份缺少所需文档');
   }
   const lib = readLibraryFiles(subset);
@@ -1691,6 +1695,7 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
         if (r.video.videoId === videoId) found.push(sentenceItem(r));
       return found.sort((a, b) => a.startMs! - b.startMs!);
     },
+    getChat: (id: string) => structuredClone(current().chats.get(id)),
     listChats: () =>
       structuredClone([...current().chats.values()].sort((a, b) => b.updatedAt - a.updatedAt)),
     chatNotes: (id: string) => noteText(current().chatNotes.get(id)),

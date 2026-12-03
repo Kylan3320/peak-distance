@@ -67,7 +67,7 @@ try {
         if(method==='voice.cancel')return true;throw Error(method);},
       notify(text){w.notes.push(text);},openSource(){},
       async openSettings(target){w.calls.push(['settings',target]);if(target?.provider)profiles[target.provider].configured=true;return true;},
-      library:{ready:Promise.resolve(),hasPoint:()=>false,chatNotes:()=>'',listChats:()=>structuredClone(w.saved),
+      library:{ready:Promise.resolve(),hasPoint:()=>false,chatNotes:()=>'',listChats:()=>structuredClone(w.saved),getChat:id=>structuredClone(w.saved.find(c=>c.id===id)),
         async saveChat(r){const idx=w.saved.findIndex(x=>x.id===r.id);if(idx<0)w.saved.push(structuredClone(r));else w.saved[idx]=structuredClone(r);}}
     });
     await w.ui.ready;

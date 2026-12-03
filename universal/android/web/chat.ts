@@ -12,7 +12,7 @@ import {
 } from '@/shared/aiConfig';
 import { openAiModels, sameEndpoint, withModel } from '@/shared/aiSettingsView';
 import { runAgentTurn, agentCapabilities, type AgentMode } from './agent-provider';
-import { readAgentPermissions, type SettingsTarget } from './agent-settings';
+import { announceServices, readAgentPermissions, type SettingsTarget } from './agent-settings';
 import { isSearchSuggestions } from '@/shared/chat';
 import { mountSearchSuggestions } from './search-suggestions';
 import { readDeepSeekAnswer, type VoiceProvider } from './voice';
@@ -49,24 +49,10 @@ import { captureModelMenu, enableHistorySwipe } from './chat-motion';
 import { controlFeedback } from './control-motion';
 import { icon } from './icons';
 import { visibleMessages, versionsOf, regenerateAnswer, selectAnswer, branchAt } from './answer-turns';
-import { copyAnswer, createSourceSheet, formatAnswer, isKeyError, webAddress } from './answer-view';
+import { copyAnswer, createSourceSheet, formatAnswer, selectedAnswerRange, isKeyError, webAddress } from './answer-view';
 import { layoutComposer } from './composer-layout';
 import { icon as mobileIcon } from './icons';
 
-export interface ChatItem {
-  videoId: string;
-  title: string;
-  trackId: string;
-  trackLang: string;
-  trackKind: 'manual' | 'asr';
-  startMs: number;
-  endMs: number;
-  text: string;
-  translation?: string;
-  word?: string;
-  definition?: string;
-  cueCount?: number;
-}
 type Call = (method: string, payload: Record<string, unknown>) => Promise<any>;
 interface ChatContext {
   call: Call;
@@ -74,8 +60,6 @@ interface ChatContext {
   openSource(item: LibraryItem): void;
   openSettings(target?: SettingsTarget): Promise<boolean>;
   openLearning?(id: string): boolean;
-  currentCue?(): ChatItem | null;
-  cues?(): ChatItem[];
   library: ReturnType<typeof mountLibrary>;
 }
 
@@ -136,32 +120,34 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
   let services: Services = { active: 'openai', profiles: {} };
   let ready = false;
   let savingModel = Promise.resolve();
-  const serviceReady = call('learning.services', {}).then((state) => {
-    services = state;
-    ready = true;
-  });
+  let loading: Promise<void> | undefined;
+  let serviceError = '';
+  function ensureServices() {
+    if (ready) return Promise.resolve();
+    return loading ??= call('learning.services', {})
+      .then(announceServices)
+      .catch(error => { serviceError = errorText(error); throw error; })
+      .finally(() => { loading = undefined; });
+  }
   function profile() {
     return profileFor(services, services.active);
   }
   function serviceLabel() {
-    return profile().configured ? AI_PRESETS[services.active].label : '未配置';
+    return serviceError || (profile().configured ? AI_PRESETS[services.active].label : '未配置');
   }
-  const updateState = (state: Services) => {
-    services = state;
-    document.dispatchEvent(new CustomEvent('learningserviceschange', { detail: state }));
-    render();
-  };
   async function saveProfile(provider: AiProvider, next: Profile, newKey = '', requireKey = false) {
     next.baseUrl = normalizeAiBaseUrl(next.baseUrl);
     const error = validateAiProfile({ ...next, apiKey: newKey || 'stored' });
     if (error) throw Error(error);
-    updateState(await call('learning.save', { provider, profile: next, newKey, requireKey }));
+    announceServices(await call('learning.save', { provider, profile: next, newKey, requireKey }));
   }
   document.addEventListener('learningserviceschange', (event) => {
     const state = (event as CustomEvent<Services>).detail;
     if (state) {
       services = state;
-      if (ready) render();
+      ready = true;
+      serviceError = '';
+      render();
     }
   });
   function makeDialog(label: string, className: string) {
@@ -190,8 +176,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
     sheetEdit = emptyChat(),
     active = pageEdit;
   let afterSheet: ((resume: boolean) => void) | undefined;
-  let menu: 'models' | 'tools' | 'cues' | null = null;
-  let picker: ChatItem[] = [];
+  let menu: 'models' | 'tools' | null = null;
   let preview = false,
     deleting = '';
   let submitting = false;
@@ -204,7 +189,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
 
   }
   const pending = new Map<string, Operation>();
-  const drafts = new WeakMap<ChatRecord, { files: ChatFileRef[]; mode: Mode }>();
+  const drafts = new WeakMap<ChatRecord, { files: ChatFileRef[]; mode: Mode; legacyFor?: AiProvider }>();
   function draftFor(record = active) {
     let d = drafts.get(record);
     if (!d) {
@@ -267,8 +252,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
     if (history.open) history.close();
     const saved = await context.openSettings({ section: 'service', provider, needsKey });
     if (saved) {
-      services = await call('learning.services', {});
-      render();
+      announceServices(await call('learning.services', {}));
     }
     return saved;
   }
@@ -334,7 +318,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
     const saved = library.hasPoint(pointId(m.id));
     const versions = versionsOf(record,m), selected = versions.findIndex(v=>v.id === m.id);
     const target = m.agent?.provider || q?.agent?.provider;
-    const auth = retry && !!target && isKeyError(m.errorKind);
+    const auth = retry && !!target && isKeyError(m.errorKind, m.agent?.keyRejected);
     const configured = target && Object.hasOwn(AI_PRESETS,target) && profileFor(services,target as AiProvider).configured;
     if (auth && target && Object.hasOwn(AI_PRESETS,target))
       status = AI_PRESETS[target as AiProvider].label + (configured ? ' 密钥未通过验证。' : ' 还未配置密钥。');
@@ -379,10 +363,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
   function menuHtml() {
     if (!menu) return '';
     if (menu === 'tools')
-      return `<div class="pdc-menu pdc-tools chat-tool-menu" role="group" aria-label="附件与工具"><button type="button" data-action="pick-files">${mobileIcon('clip')}添加文件</button>${(['image', 'search', 'library'] as const).map((id) => `<button type="button" data-mode="${id}">${id === 'search' ? uiIcon('globe') : mobileIcon(id === 'library' ? 'book' : 'image')}${modeLabels[id]}</button>`).join('')}${context.currentCue?.() ? '<button type="button" data-action="attach-current">引用当前字幕</button>' : ''}
-      ${context.cues?.().length ? '<button type="button" data-action="choose-cue">选择字幕</button>' : ''}</div>`;
-    if (menu === 'cues')
-      return `<div class="pdc-menu pdc-tools">${picker.map((item, i) => `<button type="button" data-cue="${i}"><time>${fmtClock(item.startMs)}</time>${escapeHtml(item.text)}</button>`).join('')}</div>`;
+      return `<div class="pdc-menu pdc-tools chat-tool-menu" role="group" aria-label="附件与工具"><button type="button" data-action="pick-files">${mobileIcon('clip')}添加文件</button>${(['image', 'search', 'library'] as const).map((id) => `<button type="button" data-mode="${id}">${id === 'search' ? uiIcon('globe') : mobileIcon(id === 'library' ? 'book' : 'image')}${modeLabels[id]}</button>`).join('')}</div>`;
     const p = profile();
     const levels = Object.keys(aiReasoningOptions(p)) as AiReasoningEffort[];
     return `<div class="pdc-menu pdc-model-menu" aria-label="模型与推理强度"><div class="pdc-model-list">${modelOptions()
@@ -453,8 +434,10 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
         ${preview ? `<div class="pdc-preview"><p>${escapeHtml(ref?.text || mat.blocks.map((b) => b.text).join('\n'))}</p>${ref ? `<button type="button" data-origin="">${ref.videoId ? '回到原句' : '打开原文'}</button>` : ''}</div>` : ''}`
           : ''
       }
+      ${ready && active.messages.some(m => m.role === 'user' && !m.agent?.provider && (!m.snapshotVersion || m.snapshotVersion === active.activeSnapshotVersion))
+        ? `<label><input type="checkbox" data-legacy-history ${draft.legacyFor === services.active ? 'checked' : ''}>本轮向 ${escapeHtml(AI_PRESETS[services.active].label)} 附带来源服务未知的旧问答</label>` : ''}
       <div class="pdc-shell">${draft.files.length || draft.mode !== 'auto' ? `<div class="pd-drafts">${draft.files.map((f) => `<button type="button" data-drop="${escapeHtml(f.id)}" aria-label="移除 ${escapeHtml(f.name)}">${uiIcon('article')}${escapeHtml(f.name)}${uiIcon('close')}</button>`).join('')}${draft.mode !== 'auto' ? `<button type="button" data-mode="auto">${modeLabels[draft.mode]}${uiIcon('close')}</button>` : ''}</div>` : ''}<textarea rows="1" maxlength="4000" aria-label="输入问题">${escapeHtml(active.draft)}</textarea>
-      ${icons('tools', 'add', '附件与工具', `aria-expanded="${menu === 'tools' || menu === 'cues'}"`)}
+      ${icons('tools', 'add', '附件与工具', `aria-expanded="${menu === 'tools'}"`)}
       <button type="button" class="pdc-model-button" data-action="models" aria-label="调整模型与推理强度" aria-expanded="${menu === 'models'}"><span>${escapeHtml(label)}</span>${p.reasoningEffort ? `<small>· ${effortNames[p.reasoningEffort]}</small>` : ''}${uiIcon('expand')}</button>
       ${supportsAiFast(p) ? icons('fast', 'bolt', 'Fast 按更高费率计费', `aria-pressed="${p.serviceTier === 'fast'}"`) : ''}
        ${currentRequest ? icons('stop', 'stop', '停止回答') : `<button type="button" data-action="voice" class="pdc-icon" aria-label="开始语音" ${hasInput ? 'hidden' : ''}>${waveform}</button><button type="submit" class="pdc-send" aria-label="发送" ${hasInput ? '' : 'hidden'} ${!submitting ? '' : 'disabled'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7m-7-7v15"/></svg></button>`}</div></form>`;
@@ -504,8 +487,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
     const term = history.querySelector('input')!.value.trim().toLowerCase();
     const rows = library
       .listChats()
-      .filter((s) => [s.title, ...s.messages.map((m) => m.text)].join('\n').toLowerCase().includes(term))
-      .sort((a, b) => b.updatedAt - a.updatedAt);
+      .filter((s) => [s.title, ...s.messages.map((m) => m.text)].join('\n').toLowerCase().includes(term));
     history.querySelector<HTMLElement>('h2')!.hidden = !rows.length;
     history.querySelector('.pdc-history-rows')!.innerHTML = rows.length
       ? rows
@@ -590,6 +572,10 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
   function destinations(mode: Mode) {
     return (['openai', 'gemini', 'deepseek'] as AiProvider[]).filter((p) => supported(mode, p));
   }
+  function historyForProvider(record: VaultChatRecord, provider: AiProvider, turn: string, version: number, legacy: boolean) {
+    const messages = visibleMessages(record.messages).filter(m => m.agent?.provider === provider || (legacy && !m.agent?.provider));
+    return historyForTurn(messages, turn, version);
+  }
   async function request(record: VaultChatRecord, answerId: string) {
     const a = record.messages.find((m) => m.id === answerId)!;
     const q = record.messages.find((m) => m.role === 'user' && m.turnId === a.turnId)!;
@@ -663,11 +649,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
           question: prompt,
           quote: same ? q.quote || null : null,
           history: same
-            ? historyForTurn(
-                visibleMessages(record.messages).filter((m) => m.agent?.provider === provider),
-                q.turnId,
-                q.snapshotVersion || 0,
-              )
+            ? historyForProvider(record, provider, q.turnId, q.snapshotVersion || 0, !!plan.includeLegacyHistory)
             : [],
         });
         messages[0]!.content +=
@@ -727,6 +709,10 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
     } catch (error) {
       a.state = 'error';
       a.errorKind = errorText(error);
+      if (error instanceof Error && 'httpStatus' in error) {
+        a.agent.keyRejected = error.httpStatus === 401 ||
+          (error.httpStatus === 403 && 'code' in error && error.code === 'invalid_api_key');
+      }
       a.text = op.liveText;
     }
     if (op.stopped) {
@@ -753,7 +739,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
     if (voiceOpening || liveCall || pending.has(owner.id) || voiceWrites.has(owner)) return;
     voiceOpening = true;
     try {
-      await serviceReady;
+      await ensureServices();
       if (active !== owner || document.hidden || !current().getClientRects().length) return;
       const excerpt = agreedExcerpt ?? selectedVoiceExcerpt(owner);
       if (!supported(mode, provider)) {
@@ -763,12 +749,13 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
       }
       if (!profileFor(services, provider).configured && !await revealService(provider)) return;
       if (active !== owner || document.hidden || !current().getClientRects().length) return;
-      const history = !single && provider === services.active ? historyForTurn(
-        visibleMessages(owner.messages).filter(m => m.agent?.provider === provider), '', owner.activeSnapshotVersion || 0,
+      const history = !single && provider === services.active ? historyForProvider(
+        owner, provider, '', owner.activeSnapshotVersion || 0, draftFor(owner).legacyFor === provider
       ).slice(-2).map(h => h.question + '\n' + h.answer).join('\n').slice(-3000) : '';
       const context = [history, prompt, excerpt].filter(Boolean).join('\n');
       voiceChoice = undefined; menu = null;
       if (owner.draft.trim() === prompt) owner.draft = '';
+      delete draftFor(owner).legacyFor;
       const target = provider as VoiceProvider;
       const panel = createVoicePanel(target, mode, context, call, (lines, dictated, error) => {
         liveCall = undefined;
@@ -781,7 +768,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
             if (writing) return;
             writing = true;
             try {
-              const latest = owner.id ? library.listChats().find(chat => chat.id === owner.id) : undefined;
+              const latest = owner.id ? library.getChat(owner.id) : undefined;
               if (owner.id && !latest) { voiceWrites.delete(owner); return; }
               const record = withSpokenMessages(latest || chatToVaultRecord(owner), messages);
               await library.saveChat(record);
@@ -810,7 +797,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
         voiceChoice = undefined; active.draft = ''; render(); return;
       }
       const provider = namedProvider(answer, true);
-      const recorded = services.active === 'deepseek' && /录音|转写/.test(answer);
+      const recorded = services.active === 'deepseek' && /^(?:录音转文字|录音转写|转写)[。！!]?$/u.test(answer);
       if (!provider && !recorded) { notify('请选择服务商、录音转写，或取消'); return; }
       if (provider && !supported('live', provider)) { notify('这家服务商不支持实时语音'); return; }
       active.draft = '';
@@ -821,7 +808,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
       notify('请先重新保存上一条回答');
       return;
     }
-    if (!ready) await serviceReady;
+    await ensureServices();
     const edit = active,
       draft = draftFor(edit),
       record = structuredClone(chatToVaultRecord(edit));
@@ -856,9 +843,10 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
         last?.role === 'assistant'
           ? record.messages.find((m) => m.turnId === last.turnId && m.role === 'user')
           : undefined;
-      const named = namedProvider(text, !!awaiting || last?.state === 'error');
-      let target = named || services.active,
-        mode = inferMode(text, draft.mode),
+      const choice = (awaiting || last?.state === 'error') ? namedProvider(text, true) : undefined;
+      const named = choice || (!awaiting ? namedProvider(text) : undefined);
+      const target = named || services.active;
+      let mode = inferMode(text, draft.mode),
         operationText = text;
       let refs = [...draft.files],
         oneTime = !!named && target !== services.active;
@@ -868,15 +856,16 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
           : undefined;
       if (awaiting && last?.agent) {
         if (/^(?:取消|算了|不用了|不用|不需要)[。！]?$/u.test(text)) localReply = '好，已取消这次操作。';
-        else if (!named) {
-          localReply = offerText(awaiting, services.active, destinations(awaiting), prev?.files || []);
+        else if (!choice || !supported(awaiting, choice)) {
+          notify(offerText(awaiting, services.active, destinations(awaiting), prev?.files || []));
+          return;
         } else {
           mode = awaiting;
           operationText = last.agent.operationText || prev?.text || text;
           refs = prev?.files || [];
           oneTime = true;
         }
-      } else if (last?.state === 'error' && named && prev && !draft.files.length) {
+      } else if (last?.state === 'error' && choice && prev && !draft.files.length) {
         mode = prev.agent?.mode || 'auto';
         operationText = prev.agent?.operationText || prev.text;
         refs = prev.files || [];
@@ -888,17 +877,12 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
           text,
         )
       ) {
-        const oldQuestion = record.messages.find(
-          (m) => m.turnId === lastResult.turnId && m.role === 'user',
-        );
+        const oldQuestion = prev;
         const editImage = mode === 'image' || /图.{0,8}(?:改|换)|换成浅色|换成深色/.test(text);
         const priorFiles = editImage
           ? (lastResult.files || []).filter((f) => f.mime.startsWith('image/'))
           : oldQuestion?.files || [];
-        if (!editImage && priorFiles.length && /统计|计算|只算|只看|排除|去掉/.test(text))
-          mode = 'analysis';
         refs = [...priorFiles];
-        if (refs.some((f) => f.mime.startsWith('image/')) && /改|画|编辑/.test(text)) mode = 'image';
         if (refs.length && lastResult.agent?.provider && lastResult.agent.provider !== target) {
           localReply =
             '参考文件来自 ' +
@@ -906,7 +890,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
             '。修改需要发送 ' +
             refs.map((f) => '「' + f.name + '」').join('、') +
             ' 和本次要求。你想用哪家？';
-          mode = mode === 'image' ? 'image' : 'analysis';
+          mode = editImage ? 'image' : 'analysis';
         }
       }
       if (!localReply && (mode === 'live' || mode === 'dictation')) {
@@ -921,6 +905,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
       a = appendTurn(record, { ...edit, draft: text });
       const q = record.messages.find((m) => m.role === 'user' && m.turnId === a.turnId)!;
       q.agent = { provider: target, mode, operationText, ...(oneTime ? { sendTo: target } : {}) };
+      if (!oneTime && draft.legacyFor === target) q.agent.includeLegacyHistory = true;
       q.files = refs;
       if (oneTime) {
         const excerpt = quoteExcerpt(q, record);
@@ -933,11 +918,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
       if (localReply) {
         a.text = localReply;
         a.state = 'done';
-        if (awaiting && !named && !localReply.startsWith('好，')) {
-          a.agent = { ...last!.agent };
-          q.files = prev?.files || [];
-          q.agent.operationText = last!.agent?.operationText || prev?.text;
-        } else if (!awaiting) a.agent = { ...q.agent, handoff: mode as 'image' | 'analysis' };
+        if (!awaiting) a.agent = { ...q.agent, handoff: mode as 'image' | 'analysis' };
       }
     }
     record.updatedAt = Date.now();
@@ -952,6 +933,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
         edit.draft = '';
         edit.pendingQuote = null;
         draft.files = [];
+        delete draft.legacyFor;
         draft.mode = 'auto';
       }
       expanded = false;
@@ -976,7 +958,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
       closeSheet(false);
       if (!context.openLearning?.(src.id)) notify('原收藏已移除');
     } else if (src.kind === 'chat') {
-      const chat = library.listChats().find(c => c.id === src.location);
+      const chat = src.location && library.getChat(src.location);
       if (!chat || !chat.messages.some(m => m.id === src.id)) {notify('引用的对话或消息已删除'); return;}
       if (!visibleMessages(chat.messages).some(m=>m.id===src.id)) {
         if (pending.has(chat.id)) {notify('这段对话正在回答，请稍后查看旧版本');return;}
@@ -1031,7 +1013,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
       return;
     }
     if (d.session !== undefined) {
-      const record = library.listChats().find((r) => r.id === d.session);
+      const record = library.getChat(d.session);
       if (record) {
         history.close();
         switchChat(unsaved.get(record.id)?.record || record);
@@ -1069,7 +1051,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
       const answer = active.messages.find((m) => m.id === d.retry);
       const chatId = active.id;
       const provider = (answer?.agent?.provider ?? active.messages.find(m=>m.role==='user' && m.turnId===answer?.turnId)?.agent?.provider) as AiProvider | undefined;
-      if (provider && Object.hasOwn(AI_PRESETS,provider) && (isKeyError(answer?.errorKind) || !profileFor(services,provider).configured)) {
+      if (provider && Object.hasOwn(AI_PRESETS,provider) && (isKeyError(answer?.errorKind, answer?.agent?.keyRejected) || !profileFor(services,provider).configured)) {
         if (!(await revealService(provider,true)) || active.id !== chatId) return;
       }
       await submit(d.retry);
@@ -1092,7 +1074,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
       // Derive each edit from the most recently acknowledged profile.
       savingModel = savingModel
         .then(async () => {
-          if (!ready) await serviceReady;
+          await ensureServices();
           const next = asConfig(profile());
           const updated = value !== undefined ? withModel(next, value) : next;
           if (d.effort !== undefined)
@@ -1106,12 +1088,6 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
           if (err) err.textContent = errorText(e);
           else notify(errorText(e));
         });
-    } else if (d.cue !== undefined) {
-      const item = picker[Number(d.cue)];
-      if (item) attach(active, item);
-      menu = null;
-      preview = false;
-      render();
     } else
       switch (d.action) {
         case 'copy-answer': {
@@ -1231,19 +1207,6 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
           menu = menu === 'tools' ? null : 'tools';
           render();
           break;
-        case 'choose-cue':
-          picker = context.cues?.() || [];
-          menu = 'cues';
-          render();
-          break;
-        case 'attach-current': {
-          const ref = context.currentCue?.();
-          if (ref) attach(active, ref);
-          menu = null;
-          preview = false;
-          render();
-          break;
-        }
         case 'detach':
           editChatMaterial(active, { removeMaterial: true });
           preview = false;
@@ -1265,10 +1228,12 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
         }
         case 'point': {
           const answer = active.messages.find((m) => m.id === d.id)!;
-          const selected = window.getSelection()?.toString().trim();
+          const body = button.closest('article')!.querySelector('p')!;
+          const range = selectedAnswerRange(body);
           const view = formatAnswer(answer);
-          const record = { ...active, messages:active.messages.map(m => m === answer ? {...m,text:view.plain,sources:view.sources} : m) };
-          const point = answerPoint(record,answer.id,selected && view.plain.includes(selected) ? selected : undefined);
+          const record = { ...active, messages:active.messages.map(m => m === answer
+            ? {...m,text:view.plain,sources:range && view.references.length ? view.references : view.sources} : m) };
+          const point = answerPoint(record, answer.id, range);
           button.disabled = true;
           try {
             const remove = library.hasPoint(point.id);
@@ -1294,6 +1259,14 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
       void click(e).catch((e) => notify(errorText(e)));
     });
   for (const el of [page, question]) {
+    el.addEventListener('mousedown', e => {
+      if ((e.target as Element).closest('[data-action=point]')) e.preventDefault();
+    });
+    el.addEventListener('change', e => {
+      const input = e.target;
+      if (input instanceof HTMLInputElement && input.hasAttribute('data-legacy-history'))
+        draftFor().legacyFor = input.checked ? services.active : undefined;
+    });
     el.addEventListener('focusin', (e) => {
       if (e.target instanceof HTMLTextAreaElement) {
         expanded = true;
@@ -1367,22 +1340,20 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
   document.addEventListener('librarychange', (event) => {
     const archivedId = (event as CustomEvent).detail?.archivedChatId;
     if (archivedId && (archivedId === pageEdit.id || archivedId === sheetEdit.id)) {
-      const chat = library.listChats().find((record) => record.id === archivedId);
+      const chat = library.getChat(archivedId);
       if (chat) syncRecord(chat);
     }
     if (history.open) drawHistory();
     // The library can be restored while the chat tab is in the background.
     if (!active.messages.length && !active.draft && !active.id && page.getClientRects().length) render();
   });
-  const initialized = Promise.all([serviceReady, library.ready]).then(() => {
-    render();
-  });
-  void initialized.catch((e) => notify(errorText(e)));
+  const initialized = ensureServices().catch(() => { render(); });
   render();
   return {
     ready: initialized,
     serviceLabel,
     show() {
+      if (!ready) void ensureServices().catch(e => notify(errorText(e)));
       menu = null;
       if (!question.open) active = pageEdit;
       render();

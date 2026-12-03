@@ -1,3 +1,5 @@
+import { isAiProvider, type AiProvider } from '@/shared/aiConfig';
+import type { AnswerRange } from './answer-view';
 import { editChatMaterial, emptyChat, parseAnswerCitations, type ChatMessageRecord, type ChatRecord } from '@/shared/chat';
 import { chatToVaultRecord, type VaultChatRecord } from '@/shared/vault';
 import type { KnowledgeRecord } from '@/shared/knowledge';
@@ -10,6 +12,7 @@ export interface ArchivedTurn extends LibraryItem {
   question: string;
   answer: string;
   createdAt?: number;
+  provider?: AiProvider;
 }
 
 export function attach(chat: ChatRecord, item: LibraryItem & {cueCount?: number}): boolean {
@@ -28,11 +31,13 @@ export function appendTurn(record: VaultChatRecord, edit: ChatRecord, archived?:
   const turnId = crypto.randomUUID(), mat = record.snapshots.find(s => s.version === record.activeSnapshotVersion);
   record.messages.push({
     id: crypto.randomUUID(), turnId, at: now, role: 'user', text: edit.draft.trim(),
+    ...(archived?.provider && { agent: { provider: archived.provider } }),
     ...(mat && { snapshotVersion: mat.version, segmentIndex: 0, scopeLabel: mat.label }),
     ...(edit.pendingQuote && { quote: structuredClone(edit.pendingQuote) }),
   });
   const answer: ChatMessageRecord = {
     id: archived?.messageId ?? crypto.randomUUID(), turnId, at: now, role: 'assistant',
+    ...(archived?.provider && { agent: { provider: archived.provider } }),
     ...(archived ? {text: archived.answer, state: 'done'} : {text: '', requestId: crypto.randomUUID(), state: 'streaming'}),
   };
   record.messages.push(answer);
@@ -42,6 +47,7 @@ export function appendTurn(record: VaultChatRecord, edit: ChatRecord, archived?:
 
 export function archiveTurn(previous: MobileChat | undefined, item: ArchivedTurn): MobileChat | undefined {
   if (previous?.messages.some(m => m.role === 'assistant' && m.id === item.messageId)) return;
+  if (item.provider !== undefined && !isAiProvider(item.provider)) throw Error('未知的归档服务商');
   if (![item.messageId, item.conversationId].every(id => typeof id === 'string' && id.trim() && !/[\r\n]/.test(id)) ||
       typeof item.title !== 'string' || !item.question?.trim() || !item.answer?.trim() ||
       (item.createdAt !== undefined && (typeof item.createdAt !== 'number' || !Number.isFinite(new Date(item.createdAt).getTime()))))
@@ -65,22 +71,24 @@ export function archiveTurn(previous: MobileChat | undefined, item: ArchivedTurn
   return record;
 }
 
-export function answerPoint(record: VaultChatRecord | undefined, messageId: string, selectedText?: string): KnowledgeRecord {
+export function answerPoint(record: VaultChatRecord | undefined, messageId: string, range?: AnswerRange): KnowledgeRecord {
   const answer = record?.messages.find(m => m.id === messageId && m.role === 'assistant' && m.state === 'done');
   const q = answer && record?.messages.find(m => m.role === 'user' && m.turnId === answer.turnId);
   const mat = q && record?.snapshots.find(s => s.version === q.snapshotVersion);
   if (!record || !answer || !q || !answer.text.trim()) throw Error('找不到已完成的回答');
-  const excerpt = selectedText?.trim();
-  const start = excerpt ? answer.text.indexOf(excerpt) : -1;
-  if (excerpt && start < 0) throw Error('所选原句不在这条回答中');
+  const selected = range && answer.text.slice(range.start, range.end);
+  const excerpt = selected?.trim();
+  if (range && (!excerpt || range.start < 0 || range.end > answer.text.length))
+    throw Error('请选择回答中的正文');
+  const start = range && selected ? range.start + selected.length - selected.trimStart().length : 0;
   const cited = new Set(parseAnswerCitations(answer.text).flatMap(t => t.type === 'cite' ? [t.id] : []));
   const quotes = mat?.blocks.filter(b => cited.has(b.id) || q.quote?.blockIds.includes(b.id) ||
     (['词句与字幕', '词句与原句'].includes(mat.label) && b.id === 'p2')) ?? [];
   if (!quotes.length && mat?.blocks[0]) quotes.push(mat.blocks[0]);
   if (!mat) quotes.push({id: 'p1', text: q.text});
   const sources = answer.sources ?? [];
-  const nearby = excerpt ? sources.filter(s => s.end !== undefined && s.end >= start && s.end <= start + excerpt.length + 1) : [];
-  const attributed = nearby.length ? nearby : sources;
+  const nearby = excerpt ? sources.filter(s => s.end !== undefined && s.end > start && s.end <= (range?.end ?? start + excerpt.length)) : [];
+  const attributed = excerpt && sources.some(s => s.end !== undefined) ? nearby : sources;
   const details = new Set<string>();
   for (const s of attributed) {
     const caption = [s.title, s.kind === 'file' && s.location, s.url].filter(Boolean).join(' · ');
