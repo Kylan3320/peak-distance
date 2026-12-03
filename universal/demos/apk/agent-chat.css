@@ -1,0 +1,217 @@
+.agent-page .pdc-head h1 {
+  margin: 0;
+  flex: 1;
+  text-align: center;
+  font-size: 16px;
+}
+.agent-page .pdc-head > button,
+.agent-sheet header > button {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+}
+.agent-page .pdc-log {
+  padding: 0 19px 12px;
+}
+.agent-start {
+  max-width: 368px;
+  margin: clamp(22px, 8vh, 72px) auto 24px;
+}
+.agent-start h2 {
+  margin: 0 0 5px;
+  font-size: 26px;
+  letter-spacing: -0.04em;
+  font-weight: 580;
+}
+.agent-start p,
+.agent-sheet small,
+.agent-page .pdc-answer small {
+  color: var(--pd-muted);
+  font-size: 13px;
+}
+.agent-start p {
+  margin: 0 0 22px;
+}
+.agent-start button {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  min-height: 45px;
+  border-radius: 0;
+  border-bottom: 1px solid var(--pd-line);
+  padding: 5px 2px;
+}
+.agent-start button span {
+  flex: 1;
+}
+.agent-start button svg:first-child,
+.agent-source,
+.agent-page article button,
+.agent-link {
+  color: var(--pd-accent);
+}
+.agent-start button svg:last-child {
+  width: 13px;
+  transform: rotate(-90deg);
+}
+.agent-page .pdc-shell {
+  grid-template-columns: 40px minmax(0, 1fr) 40px 40px;
+  grid-template-areas: 'input input input input' 'plus model voice send';
+}
+.agent-page .pdc-shell textarea {
+  grid-area: input;
+}
+.agent-mic {
+  grid-area: voice;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+}
+.agent-page .pdc-answer small {
+  display: block;
+  margin: 16px 0 3px;
+}
+.agent-page article button,
+.agent-source {
+  display: inline-block;
+  padding: 7px 4px 6px 0;
+  margin-right: 12px;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.agent-page canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: 10px;
+  border-radius: 10px;
+}
+.agent-sheet[open] {
+  transform: none;
+  height: auto;
+  max-height: 74dvh;
+  padding: 8px 16px 22px;
+  overflow: auto;
+}
+.agent-sheet h2 {
+  font-size: 17px;
+  margin: 0;
+}
+.agent-sheet .pdc-head {
+  padding: 0;
+}
+.agent-sheet-body > button,
+.agent-history-row,
+.agent-upload {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 44px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--pd-line);
+  border-radius: 0;
+}
+.agent-sheet-body > button small {
+  margin-left: auto;
+}
+.agent-connection input,
+.agent-permission input:not([type='checkbox']) {
+  max-width: 52%;
+  border: 1px solid var(--pd-line);
+  padding: 5px;
+}
+.agent-permission {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 0;
+  min-height: 40px;
+}
+.agent-permission input[type='checkbox'] {
+  width: 19px;
+  height: 19px;
+  accent-color: var(--pd-accent);
+}
+.agent-backup {
+  padding: 8px 0;
+}
+.agent-history-row button:first-child {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-sheet pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.agent-chart {
+  margin: 12px 0 4px;
+  padding: 12px 0;
+  border-block: 1px solid var(--pd-line);
+}
+.agent-chart figcaption {
+  font-size: 13px;
+  color: var(--pd-muted);
+  margin-bottom: 7px;
+}
+.agent-chart div {
+  display: grid;
+  grid-template-columns: minmax(42px, auto) 1fr 28px;
+  gap: 8px;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+.agent-chart meter {
+  width: 100%;
+  height: 15px;
+  accent-color: var(--pd-accent);
+}
+.agent-voice {
+  text-align: center;
+  padding: 26px 0;
+}
+.agent-voice svg {
+  width: 42px;
+  height: 42px;
+  color: var(--pd-accent);
+}
+.agent-upload {
+  cursor: pointer;
+}
+.agent-upload input {
+  max-width: 48%;
+  margin-left: auto;
+  font-size: 12px;
+}
+.agent-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  font-size: 13px;
+}
+.agent-chip button {
+  display: grid;
+  place-items: center;
+}
+.agent-page button:hover,
+.agent-sheet button:hover {
+  background: var(--pd-hover);
+}
+@media (max-height: 590px) {
+  .agent-start {
+    margin: 8px auto;
+  }
+  .agent-start button {
+    min-height: 36px;
+  }
+  .agent-start p {
+    margin: 0 0 6px;
+  }
+}

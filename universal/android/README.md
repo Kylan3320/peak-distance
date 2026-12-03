@@ -1,8 +1,12 @@
 # Peak Distance 安卓
 
-本目录维护手机主学习库 APK，负责接收收藏与已完成的问答、复习、回源、Obsidian 格式导出与恢复。Firefox 里的查词、常规和 AI 翻译、引用提问由扩展直接处理。APK 里已有的服务配置仅用于在 APK 内主动发起的对话。[双端交付与验收](../specs/android-v1-handoff.md) · [数据归属](../ARCHITECTURE.md)
+当前 0.13 APK 负责接收收藏与已完成的问答、复习、回源、Obsidian 格式导出与恢复。Firefox 里的查词、常规和 AI 翻译、引用提问由扩展直接处理。APK 里已有的服务配置仅用于在 APK 内主动发起的对话。[双端交付与验收](../specs/android-v1-handoff.md) · [数据归属](../ARCHITECTURE.md)
 
 安装扩展及首次配对见[安卓 Firefox 安装指南](../firefox/README.md)。在设置中复制配对码后，接收服务仅在本机运行，每次最长两小时，可从通知或设置停止。重新进入「去 Firefox 学习」可再次启动。
+
+## 下一版对话原型
+
+[对话与权限规格](../specs/android-agent-chat.md)和[分类备份规格](../specs/learning-flows.md#安卓-app-的学习库与导出)描述新版目标。运行 `node universal/demos/apk/build.mjs --agent` 可在 `.output/apk-agent-demo/index.html` 打开固定示例；省略 `--agent` 构建原版。两个浏览器演示均与签名 APK 分开交付。新版使用固定网页和讲义示例，支持选择本机的小型 CSV 或文本文件，生图和语音用样图及转写模拟。接入真实服务后的文件类型、音频延迟和用量需另行验收。
 
 ## 本地构建
 

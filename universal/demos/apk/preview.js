@@ -25,6 +25,7 @@ function archive(i) {
 async function launch() {
   const scene=new URLSearchParams(location.search).get('scene')||'history';
   installBackNavigation();
+  if (scene === 'agent') { $('.app-nav [data-page="chat"]').click(); return; }
   if (!localStorage.getItem('apk-preview-seeded')) {
     for(let i=examples.length-1;i>=0;i--) await archive(i);
     localStorage.setItem('apk-preview-seeded','1');
@@ -90,7 +91,13 @@ async function dispatch(method,p) {
     case 'firefox.revoke':receiver={running:false,paired:false};return receiver;
     case 'firefox.start':window.open('https://m.youtube.com','_blank','noopener');return receiver;
     case 'firefox.open':window.open(p.url,'_blank','noopener');return null;
-    case 'library.export':return exportFolder(p.files);
+    case 'library.export': {
+      if(new URLSearchParams(location.search).get('scene')!=='agent')return exportFolder(p.files);
+      const learning=Object.fromEntries(Object.entries(p.files).filter(([path]) =>
+        ['生词本.md','句子.md','知识点.md'].includes(path) ||
+        ['.peak-distance/identity.json','.peak-distance/word-contexts.json'].includes(path)));
+      return exportFolder(learning);
+    }
     case 'library.restore':return importFolder();
     default:throw Error('未知操作 '+method);
   }

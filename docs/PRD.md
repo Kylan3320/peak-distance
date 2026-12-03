@@ -2,6 +2,8 @@
 
 Peak Distance 是个人自用的桌面 Chrome / Edge 多语言学习扩展，覆盖普通网页 / X 与 YouTube 常规视频。原文用于学习，所有原文语言共用默认翻译与释义语言。本文维护已确认的产品约定。阶段目标与优先顺序见[路线图](ROADMAP.md)。多语言行为见[多语言规格](specs/m11-multilingual-local-vault.md)，选区翻译及查询缓存见 [翻译学习规格](specs/translation-learning.md)。
 
+安卓 APK 的独立对话按当前服务商提供工具能力，用户可为一次操作选择另一家。手机学习数据与对话使用数据分别备份。具体行为见[安卓对话与权限](../universal/specs/android-agent-chat.md)及[数据归属](../universal/specs/learning-flows.md#安卓-app-的学习库与导出)。
+
 ## 核心行为
 
 在 HTTPS 文章或文档的正文中按 Alt+S 开启逐段翻译，再按一次恢复原文。点击侧栏设置「整页翻译」中的快捷键可直接录入新组合，按 Esc 取消。可在已有翻译设置中选择双语直显、磨砂译文、仅看译文，以及浏览器内置或 AI 渠道。默认先读原文，悬浮或聚焦本段的磨砂译文即可核对。仅看译文在原位置呈现，恢复原文使用同一开关。
