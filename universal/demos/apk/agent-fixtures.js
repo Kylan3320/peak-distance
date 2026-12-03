@@ -6,10 +6,11 @@ export const sampleWord = {
   lang: 'en',
   text: 'A crater is a bowl-shaped depression on the surface.',
   definition: '陨石坑；环形山',
-  title: 'Reading the Moon · 演示原句',
+  title: 'Reading the Moon',
   url: 'https://science.nasa.gov/moon/',
 };
 export const prompts = {
+  timeout: '重现搜索超时',
   search: 'NASA 现在在哪里发布月球探索的消息？',
   library: '我在哪里学过 crater？',
   file: '比较两个月的复习记录，画一张图。',
@@ -32,7 +33,6 @@ export const permissions = [
   ['history', '参考其他对话', false],
 ];
 export const providers = ['OpenAI', 'DeepSeek', 'Google'];
-export const exampleCsv = { name: '复习记录.csv', text: '月份,次数\n10月,12\n10月,6\n11月,15\n11月,9' };
 export function summarize(file, lastOnly = false) {
   const rows = file.text.trim().split(/\r?\n/).slice(1);
   const sums = new Map();
@@ -46,7 +46,7 @@ export function summarize(file, lastOnly = false) {
       !Number.isFinite(value) ||
       value < 0
     )
-      throw Error('演示支持两列 CSV：月份、次数。你也可以使用内置的复习记录。');
+      throw Error('请使用两列 CSV，第一列为月份，第二列为次数。');
     sums.set(fields[0].trim(), (sums.get(fields[0].trim()) || 0) + value);
   }
   if (!sums.size) throw Error('文件中没有可计算的数据行。');

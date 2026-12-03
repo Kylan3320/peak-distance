@@ -1,5 +1,5 @@
 export function installBackNavigation(){
-  const layer=()=>document.querySelector('dialog[open],.pdc-model-menu:not(.menuEcho)');
+  const layer=()=>document.querySelector('dialog[open],.pdc-model-menu:not(.menuEcho),.agent-tools:not(.menuEcho)');
   // The browser's Back gesture should unwind the active layer as Android's
   // WebView back callback would. Keep at most one guard entry in this frame.
   let unwinding=false;

@@ -1,11 +1,11 @@
 import { icon, esc } from '../../android/web/icons';
 import { permissions, providers, download, picture } from './agent-fixtures';
 
-export const defaults = { OpenAI: '默认对话模型', DeepSeek: '默认对话模型', Google: '默认对话模型' };
+import { defaults, glyph, updateModel } from './agent-controls';
 const key = 'peak-distance-agent-demo-v1';
 export function readDemo() {
   const raw = localStorage.getItem(key);
-  return raw
+  const state = raw
     ? JSON.parse(raw)
     : {
         current: 'OpenAI',
@@ -16,15 +16,22 @@ export function readDemo() {
         active: '',
         seeded: false,
       };
+  for (const name of providers)
+    if (!state.models[name] || state.models[name] === '默认对话模型') state.models[name] = defaults[name];
+  state.efforts ??= { OpenAI: 'low' };
+  state.fast ??= {};
+  return state;
 }
 export function saveDemo(state) {
   localStorage.setItem(key, JSON.stringify(state));
 }
-function section(title, html) {
+function section(title, symbol, html) {
   const row = document.createElement('details');
   row.name = 'settings-disclosure';
   row.innerHTML =
-    '<summary class="settings-row"><span>' +
+    '<summary class="settings-row">' +
+    glyph(symbol) +
+    '<span>' +
     title +
     '</span>' +
     icon('chevron') +
@@ -36,12 +43,22 @@ function section(title, html) {
 export function mountAgentSettings(state, context, changed) {
   const vault = document.querySelector('.vault-setting');
   vault.hidden = true;
+  const group = vault.closest('section');
+  group.classList.add('agent-services');
+  const service = group.querySelector('[data-film=service]');
+  service.querySelector('span').textContent = 'AI 服务';
+  service.insertAdjacentHTML('afterbegin', glyph('key'));
   const access = section(
     'AI 访问权限',
+    'shield',
     permissions
       .map(
         ([id, label]) =>
-          '<label class="agent-permission">' + label + '<input type="checkbox" name="' + id + '"></label>',
+          '<label class="agent-permission">' +
+          label +
+          '<input type="checkbox" role="switch" name="' +
+          id +
+          '"></label>',
       )
       .join(''),
   );
@@ -54,23 +71,15 @@ export function mountAgentSettings(state, context, changed) {
     };
   }
   const panel = section(
-    '数据导出与恢复',
+    '数据与备份',
+    'box',
     ['学习数据', '使用数据']
       .map(
-        (name, i) =>
-          '<div class="agent-backup"><strong>' +
-          name +
-          '</strong><p>' +
-          (i ? '对话、附件、生成内容和普通偏好' : '收藏的词句、笔记、状态和出处') +
-          '</p><div class="vault-actions"><button data-export="' +
-          i +
-          '">导出' +
-          name +
-          '</button><button data-import="' +
-          i +
-          '">恢复' +
-          name +
-          '</button></div></div>',
+        (
+          name,
+          i,
+        ) => `<div class="agent-backup"><div><strong>${name}</strong><p>${i ? '对话、附件与偏好' : '词句、笔记与学习进度'}</p></div><div class="agent-backup-actions">
+      <button type="button" data-export="${i}" aria-label="导出${name}" title="导出${name}">${icon('export')}</button><button type="button" data-import="${i}" aria-label="恢复${name}" title="恢复${name}">${icon('restore')}</button></div></div>`,
       )
       .join('') + '<p role="status"></p>',
   );
@@ -84,6 +93,8 @@ export function mountAgentSettings(state, context, changed) {
   const portable = () => ({
     provider: state.current,
     models: state.models,
+    efforts: state.efforts,
+    fast: state.fast,
     language: document.documentElement.lang,
     theme: document.documentElement.dataset.pdTheme || 'simple',
   });
@@ -138,14 +149,20 @@ export function mountAgentSettings(state, context, changed) {
             ),
         )
       )
-        throw Error('请选择此演示导出的使用数据。');
-      const models = {};
-      for (const name of providers)
-        models[name] = String(data.preferences.models?.[name] || defaults[name]);
-      state.threads = data.threads;
-      state.active = state.threads.at(-1)?.id || '';
-      state.current = data.preferences.provider;
-      state.models = models;
+        throw Error('请选择有效的使用数据备份。');
+      const restored = { models: {}, efforts: {}, fast: {} };
+      for (const name of providers) {
+        const model = data.preferences.models?.[name];
+        if (['off', 'low', 'high', 'max'].includes(data.preferences.efforts?.[name]))
+          restored.efforts[name] = data.preferences.efforts[name];
+        if (data.preferences.fast?.[name] === true) restored.fast[name] = true;
+        updateModel(restored, name, model && model !== '默认对话模型' ? String(model) : defaults[name]);
+      }
+      Object.assign(state, restored, {
+        threads: data.threads,
+        active: data.threads.at(-1)?.id || '',
+        current: data.preferences.provider,
+      });
       if (['simple', 'classic'].includes(data.preferences.theme))
         document.querySelector('[data-appearance="' + data.preferences.theme + '"]')?.click();
       saveDemo(state);
@@ -168,19 +185,72 @@ export function mountAgentSettings(state, context, changed) {
     access.open = true;
   };
 }
-export function connection(container, state, selected, onSave) {
-  container.innerHTML =
-    '<h3>' +
-    esc(selected) +
-    '</h3><p>使用演示连接，无需输入 API Key。</p><label class="agent-permission">模型 <input aria-label="模型" value="' +
-    esc(state.models[selected]) +
-    '"></label><button type="button" class="agent-link">保存演示配置</button>';
-  container.querySelector('button').onclick = () => {
-    const model = container.querySelector('input').value.trim();
-    if (!model) return;
-    state.models[selected] = model;
-    if (!state.configured.includes(selected)) state.configured.push(selected);
-    saveDemo(state);
-    onSave();
+export function connection(container, state, { target, once, onSave, onCancel }) {
+  let editing = target,
+    selecting = false;
+  function list() {
+    editing = null;
+    container.innerHTML =
+      '<div class="agent-connections">' +
+      providers
+        .map((name) => {
+          const active = state.current === name,
+            ready = state.configured.includes(name);
+          return `<div class="agent-provider"><button type="button" data-select="${name}" aria-pressed="${active}" aria-label="使用 ${name}"><span class="agent-radio">${active ? glyph('check') : ''}</span><span>${name}</span></button>
+        <button type="button" data-edit="${name}" aria-label="配置 ${name}">${ready ? glyph('settings') : '配置'}</button></div>`;
+        })
+        .join('') +
+      '</div>';
+  }
+  function form(name) {
+    editing = name;
+    const connected = state.configured.includes(name);
+    container.innerHTML = `<form class="agent-connection" autocomplete="off"><header><button type="button" data-return aria-label="返回服务列表">${icon('back')}</button><strong>${esc(name)}</strong></header>
+      <label>API Key<input type="password" autocomplete="new-password" placeholder="${connected ? '已配置' : '输入密钥'}" ${connected ? '' : 'required'}></label>
+      <label>模型<input name="model" value="${esc(state.models[name])}" autocomplete="off" maxlength="200" required></label>
+      <p role="alert" hidden></p><button class="agent-save" type="submit">保存</button></form>`;
+    container.querySelector('form').onsubmit = (e) => {
+      e.preventDefault();
+      try {
+        updateModel(state, name, e.currentTarget.elements.model.value);
+      } catch (error) {
+        const hint = container.querySelector('[role=alert]');
+        hint.hidden = false;
+        hint.textContent = error.message;
+        return;
+      }
+      if (!state.configured.includes(name)) state.configured.push(name);
+      if (selecting && !once) state.current = name;
+      saveDemo(state);
+      onSave(name);
+      if (!once) list();
+    };
+  }
+  container.onclick = (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.hasAttribute('data-return')) {
+      if (once) onCancel();
+      else list();
+      return;
+    }
+    if (b.dataset.edit) {
+      selecting = false;
+      form(b.dataset.edit);
+      return;
+    }
+    if (b.dataset.select) {
+      if (!state.configured.includes(b.dataset.select)) {
+        selecting = true;
+        form(b.dataset.select);
+        return;
+      }
+      state.current = b.dataset.select;
+      saveDemo(state);
+      onSave(state.current);
+      list();
+    }
   };
+  if (editing) form(editing);
+  else list();
 }
