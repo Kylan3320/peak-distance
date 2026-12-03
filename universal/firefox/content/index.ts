@@ -1,5 +1,6 @@
-import { command, pageSelection, preferences, type SelectionRef } from './context';
-import { action, css, el, paintBookmark } from './ui';
+import { pageSelection, preferences, type SelectionRef } from './context';
+import { action, css, el } from './ui';
+import { bookmarkButton } from './bookmark';
 import { LearningCard } from './card';
 import { Watch } from './watch';
 import { FirefoxMarks } from './marks';
@@ -99,39 +100,10 @@ function selectionChanged() {
   if (candidate.word) pill.append(action('search', '查词', () => activate(r => card.inspect(r.word!))));
   const label = candidate.word ? '收藏这个词和原句' : '收藏选区';
   const material = candidate.word || candidate.excerpt;
-  let paintVersion = 0, saving = false;
-  const mark = action('save', label, async () => {
-    navigation();
-    if (selected !== candidate || mark.disabled) return;
-    showingReceipt = true;
-    saving = true;
-    paintVersion++;
-    mark.disabled = true;
-    paintBookmark(mark, 'saving', '正在收藏');
-    const result = await command(candidate.word ? 'saveWord' : 'saveSentence', material);
-    saving = false;
-    if (selected !== candidate || !mark.isConnected) return;
-    const saved = result.status === 'saved', pending = result.status === 'pending';
-    mark.disabled = saved || pending;
-    paintBookmark(mark, saved ? 'saved' : pending ? 'pending' : 'error',
-      saved ? '已收藏' : pending ? '待同步' : '重试收藏：' + (result.message || '保存失败'), true);
-  }, 'mark');
-  paintBookmark(mark, 'empty', label);
-  refreshPill = async () => {
-    if (saving) return;
-    const revision = ++paintVersion;
-    const response = await command('state', material);
-    if (revision !== paintVersion || selected !== candidate || !mark.isConnected) return;
-    if (response.status === 'pending') {
-      mark.disabled = true;
-      paintBookmark(mark, 'pending', '待同步');
-    } else if (response.status === 'ok' && response.data) {
-      const saved = !!(candidate.word ? response.data.context : response.data.sentence);
-      mark.disabled = saved;
-      paintBookmark(mark, saved ? 'saved' : 'empty', saved ? '已收藏' : label);
-    }
-  };
-  pill.append(action('translate', '翻译选区', () => activate(r => card.inspect(r.excerpt, true))), mark,
+  const bookmark = bookmarkButton(candidate.word ? 'saveWord' : 'saveSentence', material, label, '已收藏',
+    () => selected === candidate, () => { navigation(); showingReceipt = selected === candidate; });
+  refreshPill = bookmark.refresh;
+  pill.append(action('translate', '翻译选区', () => activate(r => card.inspect(r.excerpt, true))), bookmark.button,
     action('chat', '结合选区提问', () => activate(r => card.ask(r.focus))));
   pill.hidden = false;
   position();
@@ -196,12 +168,19 @@ function applyTheme() {
 }
 applyTheme();
 browser.storage?.onChanged?.addListener((changes,area)=>{
-  if(area==='local' && ['captionSize','autoPause','bilingualEnabled','translationMode','defaultComprehensionLang','appearanceTheme'].some(key=>key in changes))
+  if (area !== 'local') return;
+  // A queue operation can finish after a tab has reloaded or Firefox assigned it a new ID.
+  const completed = Object.entries(changes).filter(([key,change]) => key.startsWith('outbox:') && change.oldValue);
+  if (!document.hidden && completed.length) {
+    card.refresh();
+    refreshPill?.();
+    if (completed.some(([,change]) => !change.newValue && (change.oldValue as {command: {kind: string}}).command.kind === 'saveWord')) void marks.refresh();
+  }
+  if(['captionSize','autoPause','bilingualEnabled','translationMode','defaultComprehensionLang','appearanceTheme'].some(key=>key in changes))
     watch?.refreshPreferences(false);
 });
 function resumed() { navigation(); card.refresh(); refreshPill?.(); applyTheme(); watch?.refreshPreferences(); void marks.refresh(); }
 window.addEventListener('pageshow', resumed);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) resumed(); });
-browser.runtime.onMessage.addListener(message => { if (message?.type === 'pd-library-change') { card.refresh(); refreshPill?.(); void marks.refresh(); } });
 // X and article applications often replace history without popstate.
 setInterval(() => { if (card.open || !pill.hidden) navigation(); }, 600);

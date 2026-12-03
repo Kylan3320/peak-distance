@@ -151,6 +151,7 @@ respond = (url, options) => {
   return new Response('data: ' + JSON.stringify({choices: [{delta: {content: '在这里指距离 [p2]。'}, finish_reason: 'stop'}]}) + '\n\ndata: [DONE]\n\n');
 };
 const turn = await request('ask', ask);
+assert.equal(turn.data.provider, 'custom');
 assert.equal(turn.data.answer, '在这里指距离 [p2]。');
 assert.ok(turn.data.conversationId); assert.ok(turn.data.messageId);
 const next = await request('ask', {...ask, conversationId: turn.data.conversationId});

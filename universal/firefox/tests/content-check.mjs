@@ -11,11 +11,24 @@ async function bundle(name) {
   const result = await build({ entryPoints:[fileURLToPath(new URL(name,base))], bundle:true, write:false, outfile:'content.js', format:'iife', target:'firefox142',external:['/brand/*'] });
   return result.outputFiles.find(f => f.path.endsWith('.js')).text;
 }
-const [isolated, main, film, settings, optionsHtml, pairing] = await Promise.all([bundle('index.ts'), bundle('youtube-main.ts'),
-  readFile(new URL('../../demos/media/saturn.mp4', import.meta.url)), bundle('../options-entry.ts'),
-  readFile(new URL('../options.html',import.meta.url),'utf8'),readFile(new URL('../options.js',import.meta.url),'utf8')]);
+const suites = {article:checkArticle, video:checkVideo, settings:checkSettings};
+const selected = process.argv.length > 2 ? [...new Set(process.argv.slice(2))] : Object.keys(suites);
+if (selected.some(name => !Object.hasOwn(suites,name))) throw Error('Expected article, video or settings');
+const isolated = selected.some(name => name !== 'settings') ? await bundle('index.ts') : '';
+const main = selected.includes('video') ? await bundle('youtube-main.ts') : '';
 const browser = await chromium.launch({channel:'chrome'});
 try {
+  for (const name of selected) {
+    const fixture = await fixturePage();
+    try {
+      await suites[name](fixture);
+      assert.deepEqual(fixture.errors, []);
+      console.log('PASS Firefox ' + name);
+    } finally { await fixture.page.close(); }
+  }
+} finally { await browser.close(); }
+
+async function fixturePage() {
   const page = await browser.newPage({viewport:{width:390,height:844}, hasTouch:true});
   page.setDefaultTimeout(5000);
   const errors = [];
@@ -29,9 +42,13 @@ try {
     window.prefs = {translation:true, autoPause:false, captionSize:15, targetLang:'zh-Hans', theme:'minimal',
       markingEnabled:true,translationMode:'regular',selectionTranslationMode:'regular'};
     window.browser = {storage:{onChanged:{addListener:fn=>{window.prefChanged=fn;}}},runtime:{
-      onMessage:{addListener:fn => { window.libraryChange = fn; }},
       sendMessage:async m => {
         calls.push(structuredClone(m));
+        if (m.kind === 'videoPreferences') {
+          const key = 'video-mode:' + m.item.videoId;
+          if (m.item.mode) sessionStorage.setItem(key, m.item.mode);
+          return {status:'ok',data:{...prefs,translationMode:sessionStorage.getItem(key) || prefs.translationMode}};
+        }
         if (m.kind === 'preferences' || m.kind === 'setPreferences') {
           if (m.kind === 'setPreferences') Object.assign(prefs,m.item);
           return {status:'ok',data:{...prefs}};
@@ -40,6 +57,7 @@ try {
           return {status:'error',message:'未连接学习库'};
         if (m.kind === 'vocabIndex') return {status:'ok',data:{enabled:true,items:[],theme:prefs.theme}};
         const key = JSON.stringify([m.item.word,m.item.text,m.item.url]);
+        if (m.kind === 'state' && window.rejected) return {status:'error',queue:'failed',message:'该条收藏被拒绝'};
         if (m.kind === 'state') return {status:'ok',data:{context:bookmarks.includes(key), word:bookmarks.some(k=>m.item.word && JSON.parse(k)[0]===m.item.word),
           status:bookmarks.includes(key) ? window.learningStatus : null}};
         if (m.kind === 'lookup') {
@@ -58,7 +76,10 @@ try {
         }
         if (m.kind === 'ask') return window.missingKey ? {status:'error',message:'请先在 Firefox 扩展设置中配置 AI 服务'} :
           {status:'ok',data:{answer:m.item.history.length ? '带上文的追问回答' : '带原文的回答',conversationId:'chat1',messageId:'turn1'}};
-        if (m.kind.startsWith('save')) { if (window.offline || window.unpaired) return {status:'pending'}; bookmarks.push(key); return {status:'saved'}; }
+        if (m.kind.startsWith('save')) { if (window.offline || window.unpaired) return {status:'pending'};
+          if (m.kind === 'savePoint' && window.deletedChat) return {status:'saved',data:{point:false}};
+          bookmarks.push(key);
+          return {status:'saved',data:{context:!!m.item.word,word:!!m.item.word,sentence:m.kind==='saveSentence',point:m.kind==='savePoint'}}; }
         throw Error(m.kind);
       }
     }};
@@ -83,6 +104,10 @@ try {
   async function call(kind) {
     return page.evaluate(k => calls.filter(c => c.kind === k).at(-1)?.item, kind);
   }
+  return {page, btn, call, select, show, errors};
+}
+
+async function checkArticle({page, btn, call, select, show}) {
   await show('https://article.example/read','<html lang="fr"><title>À Paris</title><p>Hier soir. Le monde avance. Encore une fois.</p></html>');
   await page.evaluate(()=>{window.unpaired=true;});
   await select('p','ond');
@@ -97,9 +122,9 @@ try {
   assert.equal((await call('saveWord')).lookupId,lookupId);
   await btn('已收藏词条').waitFor();
   assert.equal(await btn('已收藏词条').getAttribute('data-bookmark'),'saved');
-  await page.evaluate(()=>{window.learningStatus='known'; window.libraryChange({type:'pd-library-change'});});
+  await page.evaluate(()=>{window.learningStatus='known'; window.prefChanged({'outbox:source':{oldValue:{command:{kind:'saveWord'}}}},'local');});
   await btn('已掌握词条').waitFor();
-  await page.evaluate(()=>{window.bookmarks=[]; window.libraryChange({type:'pd-library-change'});});
+  await page.evaluate(()=>{window.bookmarks=[]; window.prefChanged({'outbox:source':{oldValue:{command:{kind:'saveWord'}}}},'local');});
   await page.waitForFunction(()=>document.querySelector('peak-distance-learning').shadowRoot.querySelector('.sheet .mark').getAttribute('aria-pressed')==='false');
   await btn('结合原文提问').tap();
   await page.evaluate(()=>{window.offline=true; window.missingKey=true;});
@@ -112,7 +137,13 @@ try {
   await btn('发送问题').tap();
   await page.getByText('带原文的回答').waitFor();
   assert.equal((await call('ask')).text,'Le monde avance.');
+  await page.evaluate(()=>{window.deletedChat=true; window.offline=false;});
   await btn('保存这条回答为知识点').tap();
+  const removedPoint = page.getByRole('button',{name:/学习库中没有这条收藏/});
+  await removedPoint.waitFor();
+  assert.equal(await removedPoint.getAttribute('aria-pressed'),'false');
+  await page.evaluate(()=>{window.deletedChat=false;});
+  await removedPoint.tap();
   assert.equal((await call('savePoint')).messageId,'turn1');
   await page.getByRole('textbox',{name:'问题'}).fill('这个词还能怎么用？');
   await btn('发送问题').tap();
@@ -153,11 +184,15 @@ try {
   assert.equal(await pill.textContent(),'');
   assert.deepEqual(await pill.boundingBox(),originalToolbar);
   await page.evaluate(()=>{
-    const m=calls.filter(m=>m.kind==='saveWord').at(-1).item;
-    bookmarks.push(JSON.stringify([m.word,m.text,m.url]));
     window.offline=false;
-    window.libraryChange({type:'pd-library-change'});
+    window.rejected=true;
+    window.prefChanged({'outbox:source':{oldValue:{command:{kind:'saveWord'}},newValue:{failure:'该条收藏被拒绝'}}},'local');
   });
+  const retry = pill.getByRole('button',{name:'重试收藏：该条收藏被拒绝'});
+  await retry.waitFor();
+  assert.ok(await retry.isEnabled());
+  await page.evaluate(()=>{window.rejected=false;});
+  await retry.tap();
   const confirmed = pill.getByRole('button',{name:'已收藏',exact:true});
   await confirmed.waitFor();
   assert.equal(await confirmed.getAttribute('aria-pressed'),'true');
@@ -206,6 +241,10 @@ try {
     assert.equal((await call('saveWord')).url,'https://x.com/' + (id===10 ? 'first' : 'second') + '/status/' + id);
     await btn('关闭').tap();
   }
+}
+
+async function checkVideo({page, btn, call, show}) {
+  const film = await readFile(new URL('../../demos/media/saturn.mp4',import.meta.url));
   const id = 'A1234567890';
   await page.route('**/clip.mp4', r => {
     const match = /bytes=(\d+)-(\d*)/.exec(r.request().headers().range || '');
@@ -404,7 +443,18 @@ try {
   await btn('打开学习字幕').tap();
   await caption.getByText('请登录后观看',{exact:true}).waitFor();
 
-  // Open the same settings page and packaged entry points that Firefox presents.
+  await page.reload();
+  await page.evaluate(()=>{prefs.translationMode='ai';});
+  await page.addScriptTag({content:main});
+  await page.addScriptTag({content:isolated});
+  await btn('打开学习字幕').tap();
+  await caption.getByText('第一句。',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>calls.some(c=>c.kind==='lookup' && c.item.translationMode==='ai')),false);
+}
+
+async function checkSettings({page, btn}) {
+  const [settings, optionsHtml, pairing] = await Promise.all([bundle('../options-entry.ts'),
+    readFile(new URL('../options.html',import.meta.url),'utf8'), readFile(new URL('../options.js',import.meta.url),'utf8')]);
   const settingsStyles = await readFile(new URL('../options.css',import.meta.url),'utf8');
   const brandIcon = await readFile(new URL('../../../public/brand/peak-icon.png',import.meta.url));
   const sharedStyles = (await build({entryPoints:[fileURLToPath(new URL('../options-entry.ts',import.meta.url))],outfile:'options-entry.js',
@@ -543,6 +593,4 @@ try {
   await btn('立即同步').click();
   await btn('移除此条').click();
   assert.equal(await page.locator('#outbox').isHidden(),true);
-  assert.deepEqual(errors,[]);
-  console.log('Firefox content fixtures passed: disconnected learning, mode switching, timed subtitle batches, platform 429 cooldown, chat history, playback, and local AI settings.');
-} finally { await browser.close(); }
+}

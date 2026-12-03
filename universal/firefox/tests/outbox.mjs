@@ -1,12 +1,24 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
+import { build } from 'esbuild';
+import { fileURLToPath } from 'node:url';
+
+const repo = fileURLToPath(new URL('../../../', import.meta.url));
+const identity = (await build({entryPoints:[fileURLToPath(new URL('../bookmarkIdentity.ts',import.meta.url))],
+  bundle:true, write:false, alias:{'@':repo}, format:'iife', globalName:'production'})).outputFiles[0].text;
+const {bookmarkKey} = vm.runInNewContext(identity + '\nproduction;', {URL,URLSearchParams,TextEncoder,TextDecoder,console});
 
 const source = await readFile(new URL('../background.js', import.meta.url), 'utf8');
 const wireCode = await readFile(new URL('../wire.js', import.meta.url), 'utf8');
 const globals = { crypto, AbortController, TextEncoder, TextDecoder, atob, btoa };
 const wire = vm.runInNewContext(wireCode + '\nlearningWire;', globals);
-const storage = new Map();
+const storage = new Map(), session = new Map();
+const sessionArea = {
+  async get(k) { return { [k]:session.get(k) }; },
+  async set(changes) { Object.entries(changes).forEach(([k,v])=>session.set(k,v)); },
+  async remove(k) { session.delete(k); },
+};
 const applied = new Set();
 const origin = 'moz-extension://fixture';
 const key = 'p'.repeat(43);
@@ -20,8 +32,8 @@ function start() {
     runtime: { id: 'test', getURL: file => origin + '/' + file, onMessage: event('message'),
       onStartup: event('startup'), onInstalled: event('installed') },
     action: { onClicked: event('action') }, alarms: { create() {}, onAlarm: event('alarm') },
-    tabs: { async sendMessage() {} },
-    storage: { local: {
+    tabs: { onUpdated:event('updated'), onRemoved:event('removed') },
+    storage: { session:sessionArea, local: {
       async getKeys() { return [...storage.keys()]; },
       async get(k) { return Array.isArray(k) ? Object.fromEntries(k.map(key => [key, storage.get(key)])) : { [k]: storage.get(k) }; },
       async set(record) { for (const [k, v] of Object.entries(record)) storage.set(k, structuredClone(v)); },
@@ -51,28 +63,29 @@ function start() {
       return wire.seal(pairedKey, reply, 'peak-distance:reply:v1:' + envelope.iv);
     } };
   }
-  const firefoxLearning = { async learningRequest(kind, item) {
-    if (kind === 'preferences') return {status: 'ok', data: {targetLang: 'zh-Hans', markingEnabled: true, theme: 'minimal'}};
+  const firefoxLearning = { bookmarkKey, async learningRequest(kind, item) {
+    if (kind === 'preferences') return {status: 'ok', data: {targetLang: 'zh-Hans', markingEnabled: true, theme: 'minimal', translationMode:'ai'}};
     liveCalls.push(kind);
     if (kind === 'lookup') {
       if (lookupDelay) await lookupDelay;
       return item.word ? {status: 'ok', data: {definition: '实际的'}} :
         {status: 'ok', data: {translation: '一个真实的句子', translationService: 'google-gtx', targetLang: 'zh-Hans'}};
     }
-    if (kind === 'ask') return {status: 'ok', data: {answer: '语境回答', messageId: 'm', conversationId: 'c'}};
+    if (kind === 'ask') return {status: 'ok', data: {answer: '语境回答', provider:'gemini', messageId: 'm', conversationId: 'c'}};
     throw Error('unexpected live command');
   } };
-  vm.runInNewContext(wireCode + '\n' + source, { browser, firefoxLearning, fetch, setTimeout, clearTimeout, ...globals });
+  vm.runInNewContext(wireCode + '\n' + source, { browser, firefoxLearning, fetch, setTimeout, clearTimeout, URL, navigator:{locks:{request:async (_key,fn)=>fn()}}, ...globals });
   const sender = { id: 'test', url: 'https://x.com/sample/status/77', frameId: 0, tab: { id: 4 } };
   return {
     options: (type, token) => events.message({ type, token }, { id: 'test', url: origin + '/options.html' }),
-    page: (message) => events.message(message, sender),
+    page: (message, overrides) => events.message(message, {...sender,...overrides}),
+    updated:events.updated, removed:events.removed,
     startup: () => events.startup(),
   };
 }
 
 let app = start();
-const word = { type: 'pd-command', kind: 'saveWord', item: { text: 'An actual sentence', word: 'actual' } };
+const word = { type: 'pd-command', kind: 'saveWord', item: { title:'Source', url:'https://example.org/one', lang:'en', text: 'An actual sentence', word: 'actual' } };
 assert.equal((await app.page({ type: 'pair', token: key })).status, 'error');
 assert.equal((await app.page({ ...word, kind: 'lookup' })).data.definition, '实际的');
 assert.equal(remote.length, 0);
@@ -99,6 +112,24 @@ rejectPoint = true;
 const retried = await app.options('sync');
 assert.equal(retried.data.pending, 0);
 assert.equal(retried.data.failed.length, 1);
+const rejectedId = retried.data.failed[0].id;
+const refused = await app.page({...word,kind:'state',item:{...word.item,word:undefined}});
+assert.equal(refused.queue,'failed');
+rejectPoint = false;
+await app.page({...word,kind:'savePoint'});
+assert.equal(remote.at(-1).id,rejectedId);
+assert.equal((await app.options('info')).data.failed.length,0);
+available = false;
+const selection = {title:'Article', url:'https://example.org/read', lang:'en', text:'Different directions.'};
+const direction = (kind,targetLang,other={}) => app.page({type:'pd-command',kind,item:{...selection,targetLang,...other}});
+assert.equal((await direction('saveSentence','fr')).status,'pending');
+assert.equal((await direction('state','fr')).status,'pending');
+assert.notEqual((await direction('state','de')).status,'pending');
+assert.equal((await direction('saveSentence','de')).status,'pending');
+assert.equal((await app.options('info')).data.pending,2);
+assert.notEqual((await direction('state','fr',{languageEvidence:'heuristic'})).status,'pending');
+available = true;
+await app.options('sync');
 await app.options('disconnect');
 assert.equal((await app.page(word)).status, 'pending');
 const answer = await app.page({ ...word, kind: 'ask', item: { ...word.item, question: '这是什么意思？',
@@ -108,6 +139,7 @@ const point = { ...word, kind: 'savePoint', item: { ...word.item, ...answer.data
 assert.equal((await app.page(point)).status, 'pending');
 const archive = [...storage.values()].find(value => value.command?.kind === 'archiveTurn');
 assert.equal(archive.command.item.answer, answer.data.answer);
+assert.equal(archive.command.item.provider, 'gemini');
 assert.equal(archive.command.item.history, undefined);
 rejectPoint = false;
 await app.options('pair', key);
@@ -136,4 +168,13 @@ await app.options('sync');
 assert.equal(remote.at(-1).kind, 'enrichSelection');
 assert.equal(remote.at(-1).item.translationService, 'google-gtx');
 assert.ok(remote.every(cmd => !['lookup', 'ask', 'preferences', 'setPreferences'].includes(cmd.kind)));
+const senderFor = (id,tab=4) => ({url:'https://m.youtube.com/watch?v='+id,tab:{id:tab}});
+const video = (app,id,mode,tab) => app.page({type:'pd-command',kind:'videoPreferences',item:{videoId:id,mode}},senderFor(id,tab));
+await video(app,'first','regular');
+app = start();
+assert.equal((await video(app,'first')).data.translationMode,'regular');
+assert.equal((await video(app,'first',undefined,5)).data.translationMode,'ai');
+await app.updated(4,{url:senderFor('second').url});
+assert.equal((await video(app,'second')).data.translationMode,'ai');
+assert.equal((await video(app,'first')).data.translationMode,'ai');
 console.log('Firefox outbox passed: independent lookup and AI, durable ordered archives, late definitions, pairing, lost receipts and revoke.');

@@ -4,7 +4,7 @@ const pairingKey = 'receiver-token';
 const prefix = 'outbox:';
 const writes = new Set(['saveWord', 'saveSentence', 'savePoint']);
 const reads = new Set(['state', 'vocabIndex']);
-const live = new Set(['lookup', 'ask', 'preferences', 'setPreferences']);
+const live = new Set(['lookup', 'ask', 'preferences', 'setPreferences', 'videoPreferences']);
 const inFlight = new Map();
 const lookingUp = new Map();
 const error = (message) => ({ status: 'error', message });
@@ -44,17 +44,18 @@ async function outbox() {
     .sort((a, b) => a.createdAt - b.createdAt);
 }
 
-async function queue(command, tabId, after) {
+async function queue(command, after) {
   if (new TextEncoder().encode(JSON.stringify(command)).length > 256 * 1024)
     throw Error('学习材料过长');
-  const row = { command, createdAt: Date.now(), tabId, after };
+  const row = { command, createdAt: Date.now(), after };
   await browser.storage.local.set({ [prefix + command.id]: row });
   return row;
 }
 
-function sameSource(saved, current) {
-  const fields = ['url', 'videoId', 'trackId', 'startMs', 'from', 'to', 'text', 'word', 'messageId'];
-  return fields.every(key => saved[key] === current[key]);
+async function queuedBookmark(kind, item) {
+  const key = firefoxLearning.bookmarkKey(kind, item);
+  return (await outbox()).find(row => writes.has(row.command.kind) &&
+    firefoxLearning.bookmarkKey(row.command.kind, row.command.item) === key);
 }
 
 function deliver(row) {
@@ -62,25 +63,49 @@ function deliver(row) {
   if (inFlight.has(command.id)) return inFlight.get(command.id);
   const delivery = (async () => {
     const credential = await token();
-    if (!credential) return pending('已暂存，请在扩展设置中配对');
     // A saved answer or late definition must follow the record it belongs to.
-    const dependency = row.after && (await browser.storage.local.get(prefix + row.after))[prefix + row.after];
+    const dependency = credential && row.after && (await browser.storage.local.get(prefix + row.after))[prefix + row.after];
     const prerequisite = dependency && await deliver(dependency);
-    const reply = prerequisite && prerequisite.status !== 'saved' ? prerequisite : await post(command, credential);
+    const reply = !credential ? pending('已暂存，请在扩展设置中配对') :
+      prerequisite && prerequisite.status !== 'saved' ? prerequisite : await post(command, credential);
     if (reply.status === 'saved') {
       await browser.storage.local.remove(prefix + command.id);
-      if (row.tabId !== undefined && writes.has(command.kind))
-        void browser.tabs.sendMessage(row.tabId, { type: 'pd-library-change' }).catch(() => {});
       return reply;
     }
     if (reply.status === 'error') {
       await browser.storage.local.set({ [prefix + command.id]: { ...row, failure: reply.message } });
-      return reply;
+      return { ...reply, queue:'failed' };
+    }
+    if (row.failure) {
+      const { failure, ...retrying } = row;
+      await browser.storage.local.set({ [prefix + command.id]: retrying });
     }
     return pending(reply.message || '等待学习库确认');
   })().finally(() => inFlight.delete(command.id));
   inFlight.set(command.id, delivery);
   return delivery;
+}
+
+const videoKey = tabId => 'video-mode:' + tabId;
+function watchVideo(url) {
+  const location = new URL(url);
+  return location.protocol === 'https:' && /^(www\.|m\.)?youtube\.com$/.test(location.hostname) &&
+    location.pathname === '/watch' ? location.searchParams.get('v') : null;
+}
+
+async function videoPreferences(tabId, item) {
+  const key = videoKey(tabId);
+  return navigator.locks.request(key, async () => {
+    const prefs = await firefoxLearning.learningRequest('preferences', {});
+    if (item.mode !== undefined) {
+      if (!['regular','ai'].includes(item.mode)) return error('无法识别字幕译源');
+      await browser.storage.session.set({ [key]: { videoId:item.videoId, mode:item.mode } });
+      return { ...prefs, data:{ ...prefs.data, translationMode:item.mode } };
+    }
+    const saved = (await browser.storage.session.get(key))[key];
+    if (saved?.videoId === item.videoId) prefs.data.translationMode = saved.mode;
+    return prefs;
+  });
 }
 
 async function runLive(command, tabId) {
@@ -100,7 +125,7 @@ async function runLive(command, tabId) {
           const parent = await saved;
           const enriched = { ...parent.command.item, ...values };
           const row = await queue({ id: crypto.randomUUID(), kind: item.word ? 'enrichWord' : 'enrichSelection',
-            item: enriched }, undefined, parent.command.id);
+            item: enriched }, parent.command.id);
           void deliver(row);
         }));
         if (recorded.some(outcome => outcome.status === 'rejected'))
@@ -116,10 +141,10 @@ async function runLive(command, tabId) {
     'trackLang', 'startMs', 'endMs', 'from', 'to', 'cueCount']) {
     if (item[field] !== undefined) source[field] = item[field];
   }
-  const { answer, messageId, conversationId } = reply.data;
+  const { answer, messageId, conversationId, provider } = reply.data;
   try {
     const row = await queue({ id: crypto.randomUUID(), kind: 'archiveTurn',
-      item: { ...source, question: item.question.trim(), answer, messageId, conversationId, createdAt: Date.now() } }, tabId);
+      item: { ...source, question: item.question.trim(), answer, messageId, conversationId, provider, createdAt: Date.now() } });
     void deliver(row);
   } catch {
     return { ...reply, message: '回答尚未存入待同步记录，请先复制保留' };
@@ -129,7 +154,8 @@ async function runLive(command, tabId) {
 
 let draining;
 function drain(retryFailures = false) {
-  if (!draining) draining = (async () => {
+  if (draining) return retryFailures ? draining.then(() => drain(true)) : draining;
+  draining = (async () => {
     for (const row of await outbox()) {
       if (row.failure && !retryFailures) continue;
       if ((await deliver(row)).status === 'pending') break;
@@ -156,7 +182,8 @@ async function handle(message, sender) {
       await drain(true);
     } else if (message.type === 'discard') {
       const key = prefix + message.id;
-      if ((await browser.storage.local.get(key))[key]?.failure) await browser.storage.local.remove(key);
+      const row = (await browser.storage.local.get(key))[key];
+      if (row?.failure) await browser.storage.local.remove(key);
     } else if (message.type !== 'info') return error('未知操作');
     const rows = await outbox();
     const failed = rows.filter(row => row.failure).map(row => ({
@@ -173,18 +200,24 @@ async function handle(message, sender) {
   const command = { id: crypto.randomUUID(), kind: message.kind, item: { ...message.item } };
   if (new TextEncoder().encode(JSON.stringify(command)).length > 256 * 1024)
     return error('所选内容过长，请缩短选区');
+  if (command.kind === 'videoPreferences') {
+    if (!command.item.videoId || watchVideo(sender.url) !== command.item.videoId) return error('视频已更换，请重新打开字幕');
+    return videoPreferences(sender.tab.id, command.item);
+  }
   if (live.has(command.kind)) return runLive(command, sender.tab.id);
   const lookupId = command.item.lookupId;
   delete command.item.lookupId;
   const prefsPromise = firefoxLearning.learningRequest('preferences', {});
   const prepareWrite = async () => {
     if (!command.item.targetLang) command.item.targetLang = (await prefsPromise).data.targetLang;
+    const existing = await queuedBookmark(command.kind, command.item);
+    if (existing) return existing;
     let dependency;
     if (command.kind === 'savePoint' && command.item.messageId) {
       dependency = (await outbox()).find(row => row.command.kind === 'archiveTurn' &&
         row.command.item.messageId === command.item.messageId && row.command.item.conversationId === command.item.conversationId);
     }
-    return queue(command, sender.tab.id, dependency?.command.id);
+    return queue(command, dependency?.command.id);
   };
   if (writes.has(command.kind)) {
     const saved = prepareWrite();
@@ -200,16 +233,17 @@ async function handle(message, sender) {
   if (command.kind !== 'vocabIndex' && !command.item.targetLang) command.item.targetLang = prefs.targetLang;
   const credential = await token();
   if (command.kind === 'state') {
-    const row = (await outbox()).find(row => writes.has(row.command.kind) && sameSource(row.command.item, command.item));
-    if (row?.failure) return error(row.failure);
+    const kind = command.item.messageId ? 'savePoint' : command.item.word ? 'saveWord' : 'saveSentence';
+    const row = await queuedBookmark(kind, command.item);
+    if (row?.failure) return { ...error(row.failure), queue:'failed' };
     if (row) {
       void drain();
       return pending();
     }
   }
-  if (!credential) return error('请先在扩展设置中配对学习库');
+  if (!credential) return { ...error('请先在扩展设置中配对学习库'), queue:'absent' };
   const result = await post(command, credential);
-  if (result.status === 'pending') return error(result.message || '请在 APK 开启接收后重试');
+  if (result.status === 'pending') return { ...error(result.message || '请在 APK 开启接收后重试'), queue:'absent' };
   if (result.status === 'ok' && command.kind === 'vocabIndex') {
     void drain();
     return { ...result, data: { items: result.data?.items ?? [], enabled: true, theme: prefs.theme } };
@@ -217,6 +251,15 @@ async function handle(message, sender) {
   return result;
 }
 
+browser.tabs.onUpdated.addListener((tabId, change) => {
+  if (!change.url) return;
+  const key = videoKey(tabId);
+  return navigator.locks.request(key, async () => {
+    const saved = (await browser.storage.session.get(key))[key];
+    if (saved && saved.videoId !== watchVideo(change.url)) await browser.storage.session.remove(key);
+  });
+});
+browser.tabs.onRemoved.addListener(tabId => browser.storage.session.remove(videoKey(tabId)));
 browser.runtime.onMessage.addListener((message, sender) =>
   handle(message, sender).catch(() => error('无法读写扩展的本地存储，请重试')));
 browser.action.onClicked.addListener(() => browser.runtime.openOptionsPage());

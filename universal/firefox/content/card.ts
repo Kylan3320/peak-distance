@@ -1,5 +1,6 @@
 import { isDictionaryAudioUrl } from '../../../shared/dictionaryAudio';
 import { shortPartOfSpeech } from '../../../shared/vocab';
+import { bookmarkActions, bookmarkButton } from './bookmark';
 import { action, el, paintBookmark } from './ui';
 import { command, preferences, type Item, type Reply, type ReplyData, type TranslationMode } from './context';
 
@@ -69,58 +70,36 @@ export class LearningCard {
     this.app.append(this.sheet);
   }
   private bookmark(item: Item, word: boolean, note: HTMLElement, toolbar: HTMLElement) {
-    let revision = 0, busy = false, queued = false, saved = false, exists = false, known = false;
-    let failure = '';
-    const paint = (feedback = false) => {
-      const stored = word ? exists : saved;
-      const stage = busy ? 'saving' : queued ? 'pending' : failure ? 'error' : 'empty';
-      const label = busy ? '正在收藏' : queued ? '待同步' : failure ? '重试收藏：' + failure : (word ? '收藏这个词和原句' : '收藏选区');
-      paintBookmark(glyph, stored ? 'saved' : stage, stored ? (word ? (known ? '已掌握词条' : '已收藏词条') : '已收藏选区') : label, feedback);
-      glyph.disabled = !stored && (busy || queued);
-      append.hidden = !word || !exists || saved;
-      if (!append.hidden) {
-        paintBookmark(append, stage, stage === 'empty' ? '保存这条原句' : label, false, 'quotation');
-        append.disabled = busy || queued;
-      }
-    };
-    const save = async () => {
-      if (busy || queued || saved) return;
-      busy = true;
-      revision++;
-      paint();
-      const reply = await command(word ? 'saveWord' : 'saveSentence', item);
-      busy = false;
-      if (this.owner !== item) return;
-      saved = reply.status === 'saved';
-      queued = reply.status === 'pending';
-      failure = saved || queued ? '' : (reply.message || '保存失败');
-      if (saved) exists = true;
-      paint(true);
-    };
+    let exists = false;
     const glyph = action('save', word ? '收藏这个词和原句' : '收藏选区', () => {
       if (word && exists) {
         const details = this.sheet.querySelector('details');
         if (details) details.open = true;
-      } else void save();
+      } else void binding.save();
     }, 'mark');
-    const append = action('save', '保存这条原句', () => void save(), 'mark');
+    const append = action('save', '保存这条原句', () => void binding.save(), 'mark');
     toolbar.append(append);
-    paint();
-    this.refreshState = async () => {
-      if (busy) return;
-      const sequence = ++revision;
-      const reply = await command('state', item);
-      if (this.owner !== item || sequence !== revision || busy) return;
-      if (reply.status === 'pending') { queued = true; paint(); return; }
-      if (reply.status !== 'ok' || !reply.data) return;
-      const data = reply.data;
-      saved = !!(word ? data.context : data.sentence);
-      exists = !!data.word || saved;
-      known = data.status === 'known'; queued = false; failure = '';
-      paint();
-      note.textContent = data.note || '';
-      note.hidden = !data.note;
+    const label = word ? '收藏这个词和原句' : '收藏选区';
+    const paint: Parameters<typeof bookmarkActions>[3] = (stage, data, failure, feedback) => {
+      exists = !!data?.word;
+      const stored = word ? exists : stage === 'saved';
+      const busy = stage === 'saving' || stage === 'pending';
+      const name = stage === 'saving' ? '正在收藏' : stage === 'pending' ? '待同步' :
+        failure ? '重试收藏：' + failure : label;
+      paintBookmark(glyph, stored ? 'saved' : stage, stored ?
+        (word ? data?.status === 'known' ? '已掌握词条' : '已收藏词条' : '已收藏选区') : name, feedback);
+      glyph.disabled = !stored && busy;
+      append.hidden = !word || !exists || stage === 'saved';
+      if (!append.hidden) {
+        paintBookmark(append, stage, stage === 'empty' ? '保存这条原句' : name, feedback, 'quotation');
+        append.disabled = busy;
+      }
+      note.textContent = data?.note || '';
+      note.hidden = !note.textContent;
     };
+    const binding = bookmarkActions(word ? 'saveWord' : 'saveSentence', item, () => this.owner === item, paint);
+    paint('empty', undefined, '', false);
+    this.refreshState = binding.refresh;
     this.refresh();
     return glyph;
   }
@@ -286,33 +265,9 @@ export class LearningCard {
         log.append(el('p', 'question', turn.question), el('p', 'answer', turn.answer));
         if (!turn.id || !turn.chat) continue;
         const point = {...turn.item, conversationId:turn.chat, messageId:turn.id};
-        let revision = 0, saving = false;
-        const bookmark = action('save', '保存这条回答为知识点', async () => {
-          revision++;
-          saving = true;
-          bookmark.disabled = true;
-          paintBookmark(bookmark,'saving','正在收藏');
-          const response = await command('savePoint', point);
-          saving = false;
-          if (!bookmark.isConnected) return;
-          const saved = response.status === 'saved', pending = response.status === 'pending';
-          bookmark.disabled = saved || pending;
-          paintBookmark(bookmark, saved ? 'saved' : pending ? 'pending' : 'error',
-            saved ? '知识点已收藏' : pending ? '知识点待同步' : '重试保存知识点：' + (response.message || '保存失败'), true);
-        }, 'mark');
-        paintBookmark(bookmark,'empty','保存这条回答为知识点');
-        refreshBookmarks.push(async () => {
-          if (saving) return;
-          const version = ++revision;
-          const state = await command('state',point);
-          if (version !== revision || !bookmark.isConnected) return;
-          if (state.status !== 'pending' && state.status !== 'ok') return;
-          const pending = state.status === 'pending', saved = !!state.data?.point;
-          bookmark.disabled = saved || pending;
-          paintBookmark(bookmark, saved ? 'saved' : pending ? 'pending' : 'empty',
-            saved ? '知识点已收藏' : pending ? '知识点待同步' : '保存这条回答为知识点');
-        });
-        log.append(bookmark);
+        const bookmark = bookmarkButton('savePoint', point, '保存这条回答为知识点', '知识点已收藏', () => log.isConnected);
+        refreshBookmarks.push(bookmark.refresh);
+        log.append(bookmark.button);
       }
       this.refreshState = () => refreshBookmarks.forEach(refresh => refresh());
       this.refresh();

@@ -10,6 +10,7 @@ import { buildChatMessages, CHAT_MATERIAL_BUDGET_CHARS, CHAT_QUESTION_MAX_CHARS,
 import { isLanguageTag, normalizeLangTag } from '../../shared/languages';
 import type { SubtitleTranslationReply } from '../../shared/messages';
 import { DEFAULT_SETTINGS, validSetting, type Settings } from '../../shared/settings';
+export { bookmarkKey } from './bookmarkIdentity';
 import { generalMeaning } from '../../shared/vocab';
 import type { Item as PageItem } from './content/context';
 import { selectionMaterial, selectionSourceMode } from '../selectionMaterial';
@@ -164,7 +165,7 @@ async function ask(item: Item) {
   const signal = AbortSignal.timeout(180_000);
   const answer = await chatCompletionStream(config, messages, {signal});
   if (!answer.ok) return failed(signal.aborted ? {error: 'timeout'} : answer);
-  return ok({answer: answer.text, conversationId: item.conversationId || crypto.randomUUID(), messageId: crypto.randomUUID()});
+  return ok({answer: answer.text, provider: config.provider, conversationId: item.conversationId || crypto.randomUUID(), messageId: crypto.randomUUID()});
 }
 
 /** Called by the extension background after sender and message-size validation. */

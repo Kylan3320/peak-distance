@@ -26,7 +26,7 @@ function svgNode(markup: string) {
   return document.importNode(new DOMParser().parseFromString(source, 'image/svg+xml').documentElement, true);
 }
 
-type BookmarkState = 'empty' | 'saving' | 'pending' | 'saved' | 'error';
+export type BookmarkState = 'empty' | 'saving' | 'pending' | 'saved' | 'error';
 const pendingIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9V5a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16l5-3.4"/><circle cx="16.5" cy="15.5" r="4.7"/><path d="M16.5 13v2.8l1.9 1"/></svg>';
 export function paintBookmark(button: HTMLButtonElement, state: BookmarkState, label: string, feedback = false,
     idleGlyph: 'bookmark' | 'quotation' = 'bookmark') {

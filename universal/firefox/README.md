@@ -14,11 +14,11 @@
 2. 在 Firefox 的「扩展 → Peak Distance → 设置 → 服务与同步 → 手机学习库」点「配对」，粘贴配对码并连接。
 3. 在网页或视频收藏一项，到 APK 查看记录及出处。书签带时钟表示待同步，入库后变为实心。
 
-以后可从 APK 点「去 Firefox 学习」启动接收。离线收藏恢复连通后会补送，也可在 Firefox 的「手机学习库」点「立即同步」。暂停接收、撤销和重连见[配对规则](../specs/learning-flows.md#apk-的首次配对与日常接收)。
+以后可从 APK 点「去 Firefox 学习」启动接收。离线收藏恢复连通后会补送，也可在 Firefox 的「手机学习库」点「立即同步」。单条被拒绝时，页面书签提示失败原因，点重试会补送原操作。暂停接收、撤销和重连见[配对规则](../specs/learning-flows.md#apk-的首次配对与日常接收)。
 
 ## 查译与 AI
 
-常规查词和翻译可直接使用。需要 AI 时，在「服务与同步 → AI 服务」为 Firefox 单独配置服务商、模型和 Key，并按需选择默认译源或选区翻译模式。启用 AI 功能会向所选服务商发送该次请求所需的材料、问题和对话上下文。[Firefox 扩展数据权限](https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/)
+常规查词和翻译可直接使用。在字幕列表选择的译源对当前标签页的这支视频生效，刷新后保留，换视频后使用默认译源。需要 AI 时，在「服务与同步 → AI 服务」为 Firefox 单独配置服务商、模型和 Key，并按需选择默认译源或选区翻译模式。启用 AI 功能会向所选服务商发送该次请求所需的材料、问题和对话上下文。[Firefox 扩展数据权限](https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/)
 
 ## 构建与签名
 
@@ -32,7 +32,9 @@
 | --- | --- |
 | 词典、翻译和 AI 请求 | `node universal/firefox/tests/learning-check.mjs` |
 | 待同步队列、归档与重试 | `node universal/firefox/tests/outbox.mjs` |
-| 字幕、页面交互和扩展设置 | `node universal/firefox/tests/content-check.mjs` |
+| 文章和 X 的选区与收藏 | `node universal/firefox/tests/content-check.mjs article` |
+| 视频字幕、译源和播放 | `node universal/firefox/tests/content-check.mjs video` |
+| 扩展设置表单、服务商和配对 | `node universal/firefox/tests/content-check.mjs settings` |
 | 页面词汇标记 | `node universal/firefox/tests/marks-check.mjs` |
 
 真实播放器、签名包安装和跨端闭环见[安卓首版准出验收](https://github.com/Kylan3320/peak-distance/issues/20)。

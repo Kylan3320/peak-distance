@@ -59,19 +59,27 @@ export interface ReplyData {
   retryAt?: number;
 }
 export interface Reply {
+  queue?: 'failed' | 'absent';
   status: 'ok' | 'pending' | 'saved' | 'error';
   message?: string;
   data?: ReplyData;
 }
 export type Command = 'saveWord' | 'saveSentence' | 'savePoint' | 'state' | 'ask' | 'lookup';
-export async function preferences(patch?: Partial<Preferences>): Promise<{status:string; data?:Preferences; message?:string}> {
+async function requestPreferences(kind: string, item: object): Promise<{status:string; data?:Preferences; message?:string}> {
   try {
-    return await browser.runtime.sendMessage({type:'pd-command',kind:patch ? 'setPreferences' : 'preferences',item:patch ?? {}})
+    return await browser.runtime.sendMessage({type:'pd-command', kind, item})
       ?? {status:'error',message:'扩展后台未响应，请刷新页面重试'};
   } catch {
     return {status:'error',message:'无法读取 Firefox 扩展设置，请重新打开页面'};
   }
 }
+export function preferences(patch?: Partial<Preferences>) {
+  return requestPreferences(patch ? 'setPreferences' : 'preferences', patch ?? {});
+}
+export function videoPreferences(videoId: string, mode?: TranslationMode) {
+  return requestPreferences('videoPreferences', {videoId, mode});
+}
+
 export async function command(kind: Command, item: Item): Promise<Reply> {
   try {
     if (item.videoId && item.trackId && !document.dispatchEvent(new Event('peak-distance-track-check', {cancelable:true})))

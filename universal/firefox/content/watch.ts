@@ -7,7 +7,7 @@ import { joinSubtitleLines, type DisplayUnit } from '../../../shared/subtitleLin
 import type { SubtitleTranslationRecord, SubtitleVariant } from '../../../shared/messages';
 import { subtitleIssue, subtitleIssueLabel } from '../../../shared/subtitleRecovery';
 import { clock } from '../../android/web/icons';
-import { command, preferences, type Item, type Preferences, type Reply, type TranslationMode } from './context';
+import { command, preferences, videoPreferences, type Item, type Preferences, type Reply, type TranslationMode } from './context';
 import { LearningCard } from './card';
 import { layout, predict } from './subtitles';
 import { action, css, el, pressed } from './ui';
@@ -30,7 +30,6 @@ export class Watch {
   private frozen = new Map<number, readonly DisplayUnit[]>();
   private translations = new Map<number, SubtitleTranslationRecord>();
   private mode: TranslationMode = 'regular';
-  private videoMode?: TranslationMode;
   private translationJob = '';
   private translationError = '';
   private failures = new Map<number,string>();
@@ -120,10 +119,7 @@ export class Watch {
         this.showModes(false);
         this.modeTrigger.focus({preventScroll:true});
         if(mode===this.mode)return;
-        this.videoMode=this.mode=mode;
-        this.syncMode();
-        this.card.close(false);
-        this.acquire();
+        this.refreshPreferences(false, mode);
       };
       this.modes.append(button);
     }
@@ -252,7 +248,6 @@ export class Watch {
       const previous = this.id;
       this.stop();
       this.id = id;
-      this.videoMode = undefined;
       if (previous) this.card.reset();
       const visit = this.returning === id ? this.visits.get(id) : undefined;
       this.returning = '';
@@ -436,10 +431,10 @@ export class Watch {
     this.surface();
     this.refreshPreferences();
   }
-  refreshPreferences(retryTranslation = true) {
+  refreshPreferences(retryTranslation = true, mode?: TranslationMode) {
     if (!this.active) return;
     const id = this.id, revision = ++this.settingsRead;
-    void preferences().then(({data,message}) => {
+    void videoPreferences(id, mode).then(({data,message}) => {
       if (!this.active || id !== this.id || revision !== this.settingsRead) return;
       if (!data) { this.status.textContent = message || '无法读取 Firefox 字幕设置'; return; }
       this.applyPreferences(data,retryTranslation);
@@ -450,7 +445,7 @@ export class Watch {
     this.inlineApp.classList.toggle('classic',data.theme==='classic');
     this.applySize(data.captionSize);
     this.autoPause = data.autoPause;
-    const mode = this.videoMode ?? data.translationMode;
+    const mode = data.translationMode;
     const changed = data.targetLang !== this.target || data.translation !== this.bilingual || mode !== this.mode;
     this.target = data.targetLang;
     this.bilingual = data.translation;
