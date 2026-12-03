@@ -3,6 +3,7 @@
   const $ = selector => document.querySelector(selector);
   const $$ = selector => [...document.querySelectorAll(selector)];
   const paths = {
+    list:'M8 6h13M8 12h13M8 18h13M3 6h.1M3 12h.1M3 18h.1',
     link:'m9 15 6-6m-4-2 2-2a4.25 4.25 0 0 1 6 6l-2 2m-4 4-2 2a4.25 4.25 0 0 1-6-6l2-2',
     unlink:'M7 8H6a4 4 0 0 0 0 8h3m5-8h4a4 4 0 0 1 2.5 7.1M8 12h4m-9-9 18 18',
     bookmark:'M6 3h12v18l-6-4-6 4z',close:'m6 6 12 12M18 6 6 18',
@@ -37,6 +38,18 @@
   });
   const film = $('#film'), stage = $('#player'), seek = $('#seek');
   const lesson = window.cinemaCatalog.find('aurora');
+  const relatedVideos = $('#relatedVideos'), transcript = $('#transcript');
+  for (const video of window.cinemaCatalog.featured) {
+    const link=document.createElement('a');
+    link.href='https://www.youtube.com/watch?v='+video.youtubeId;
+    const cover=document.createElement('img');
+    cover.alt='';
+    cover.onerror=()=>{cover.hidden=true;};
+    cover.src=video.poster;
+    const title=document.createElement('strong'), channel=document.createElement('small');
+    title.textContent=video.title; channel.textContent=video.channel;
+    link.append(cover,title,channel); relatedVideos.append(link);
+  }
   const aiLines = ['树梢上空，垂着一道绿色的光幕。','北极光起于高层大气。','高速粒子与氧原子相撞。','氧原子失去能量时便发出光。'];
   const reduced = matchMedia('(prefers-reduced-motion:reduce)');
   const smooth = () => reduced.matches ? 'instant' : 'smooth';
@@ -193,6 +206,25 @@
     $('[data-do=source]').setAttribute('aria-expanded',String(open));
     if (open) $('#sourceChoices [aria-pressed=true]').focus({preventScroll:true});
   }
+  let browseScroll=0;
+  function showTranscript(open) {
+    const trigger=$('[data-do=openTranscript]');
+    if (open) browseScroll=relatedVideos.scrollTop;
+    sourceTray(false);
+    relatedVideos.hidden=open;
+    transcript.hidden=!open;
+    trigger.hidden=open;
+    trigger.setAttribute('aria-expanded',String(open));
+    if (open) {
+      const list=$('.cues');
+      list.scrollTop+=cues[current].getBoundingClientRect().top-list.getBoundingClientRect().top;
+      locateVisibility();
+      $('[data-do=closeTranscript]').focus({preventScroll:true});
+    } else {
+      relatedVideos.scrollTop=browseScroll;
+      trigger.focus({preventScroll:true});
+    }
+  }
   function fullUI(value) {
     full=value; stage.classList.toggle('immersive',full);
     const b=$('[data-do=full]'); b.replaceChildren(icon(full?'collapse':'expand'));
@@ -317,6 +349,8 @@
     if (b.dataset.default) {defaultSource=b.dataset.default;redrawCues();return;}
     if (b.dataset.selection) {selectionSource=b.dataset.selection;redrawCues();return;}
     switch(b.dataset.do) {
+      case 'openTranscript': showTranscript(true);break;
+      case 'closeTranscript': showTranscript(false);break;
       case 'settings': location.hash='settings';route();break;
       case 'watch': location.hash='watch';$('[data-do=settings]').focus();break;
       case 'play': film.paused?startPlayback():film.pause();break;
@@ -354,6 +388,7 @@
   });
   document.addEventListener('keydown',e=>{
     if (e.key!=='Escape') return;
+    if (!sourceOpen && transcript.contains(document.activeElement)) {showTranscript(false);return;}
     if (!$('#confirm').inert) {pairControls();$('[data-do=disconnect]').focus({preventScroll:true});return;}
     if (!$('#models').inert) {panel('models',false);$('[data-panel=models]').focus({preventScroll:true});return;}
     if (!$('.sizeTray').hidden) sizeTray(false);

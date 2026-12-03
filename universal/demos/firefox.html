@@ -32,11 +32,17 @@
       </div>
       <input type="range" class="seek" id="seek" min="0" max="14.79" step=".01" value="0" aria-label="播放进度">
     </div>
-    <div class="meta"><h1 lang="en">A Curtain of Light</h1><div class="channel"><img alt="" src="../../public/brand/peak-icon.png">Peak Distance</div></div>
+    <div class="meta">
+      <h1 lang="en">A Curtain of Light</h1>
+      <div class="channel"><img alt="" src="../../public/brand/peak-icon.png">Peak Distance</div>
+      <button class="openTranscript" data-do="openTranscript" aria-label="展开字幕列表" aria-controls="transcript" aria-expanded="false"><span data-icon="list"></span>字幕</button>
+    </div>
+    <section id="relatedVideos" aria-label="相关视频"></section>
+    <section id="transcript" aria-label="字幕列表" hidden>
     <div class="transcriptHead"><h2>字幕</h2><div class="sourceControl">
       <button class="quiet" data-do="source" aria-expanded="false" aria-controls="sourceChoices"><span data-icon="translate"></span><span id="sourceName">常规</span><span data-icon="down"></span></button>
       <div id="sourceChoices" class="seg" hidden><button data-src="常规">常规</button><button data-src="AI">AI</button></div>
-    </div></div>
+    </div><button class="icon" data-do="closeTranscript" data-icon="down" aria-label="收起字幕列表" title="收起字幕列表"></button></div>
     <div class="cues" aria-label="字幕原文与译文" tabindex="0"></div>
     <footer class="cueNav">
       <button data-do="follow" class="icon follow" data-icon="locate" aria-label="回到当前句" hidden></button>
@@ -44,6 +50,7 @@
       <button data-do="replay" class="icon replay" data-icon="replay" aria-label="重听当前句"></button>
       <button data-do="next" class="icon" data-icon="next" aria-label="下一句"></button>
     </footer>
+    </section>
   </section>
   <section class="phone setup" aria-labelledby="settingsTitle">
     <header class="top brand"><button class="icon mobileBack" data-do="watch" data-icon="back" aria-label="返回视频"></button><img alt="" src="../../public/brand/peak-icon.png"><span>Peak Distance</span></header>
