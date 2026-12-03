@@ -76,6 +76,7 @@ p{margin:8px 0;overflow-wrap:anywhere}.muted,small,.subline,summary{color:var(--
 .mark[data-bookmark] svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .mark[data-bookmark]:disabled{opacity:1;cursor:default}
 .mark[data-bookmark=saved],.mark[data-bookmark=pending]{background:transparent;color:var(--accent)}
+.tools select{font:inherit;font-size:14px;min-height:44px;max-width:100%;padding:4px 8px;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:9px}
 @media(prefers-reduced-motion:no-preference){
   .mark:active svg,.mark[data-bookmark=saving] svg{transform:scale(.86)}
   .mark[data-bookmark=pending] svg{animation:pd-pending-in 150ms ease-out}

@@ -1,7 +1,7 @@
 import { isDictionaryAudioUrl } from '../../../shared/dictionaryAudio';
 import { shortPartOfSpeech } from '../../../shared/vocab';
 import { action, el, paintBookmark } from './ui';
-import { command, type Item, type ReplyData } from './context';
+import { command, preferences, type Item, type Reply, type ReplyData, type TranslationMode } from './context';
 
 export class LearningCard {
   readonly sheet = el('section', 'sheet');
@@ -16,7 +16,7 @@ export class LearningCard {
   private broadcast = '';
   private redrawChat?: () => void;
   constructor(private app: HTMLElement, private onOpen: () => void, private onClose: (resume: boolean) => void,
-      private onTranslation: (item: Item) => void) {
+      private translateSubtitle: (item: Item) => Promise<Reply>) {
     this.sheet.hidden = true;
     this.sheet.setAttribute('role', 'dialog');
     app.append(this.sheet);
@@ -107,7 +107,6 @@ export class LearningCard {
       if (reply.status === 'pending') { queued = true; paint(); return; }
       if (reply.status !== 'ok' || !reply.data) return;
       const data = reply.data;
-      this.app.classList.toggle('classic', data.theme === 'classic');
       saved = !!(word ? data.context : data.sentence);
       exists = !!data.word || saved;
       known = data.status === 'known'; queued = false; failure = '';
@@ -125,12 +124,17 @@ export class LearningCard {
     const notice = el('p', 'notice');
     notice.setAttribute('role', 'status');
     const meaning = el('p', 'meaning', item.definition || item.translation || '');
-    const meta = el('small', 'muted');
+    const meta = el('small', 'muted', item.word ? '' : item.translationSource);
     const details = el('details'), senses = el('div');
     const personalNote = el('p', 'muted');
     personalNote.hidden = true;
     details.append(el('summary', '', '原句与详情'), el('blockquote', '', item.text), senses, personalNote);
     const toolbar = el('div', 'tools');
+    const selection = !item.word && !item.trackId;
+    const mode = el('select');
+    mode.setAttribute('aria-label', '选区翻译模式');
+    mode.add(new Option('常规翻译','regular'));
+    mode.add(new Option('AI 翻译','ai'));
     let hit: ReplyData | undefined;
     const pronunciation = action('volume', '播放词语发音', () => {
       if (!isDictionaryAudioUrl(hit?.audioUrl)) return;
@@ -141,11 +145,20 @@ export class LearningCard {
     pronunciation.hidden = true;
     if (item.word) header.insertBefore(pronunciation, close);
     header.insertBefore(this.bookmark(item, !!item.word, personalNote, toolbar), close);
+    let round = 0;
     const lookup = async () => {
+      const sequence = ++round;
+      if (selection || item.word) item.lookupId = crypto.getRandomValues(new Uint32Array(4)).join('-');
       retry.disabled = true;
+      delete item.translationService;
+      delete item.detectedLang;
+      if (!item.word) { delete item.translation; delete item.translationSource; }
+      meta.textContent = '';
+      notice.textContent = '';
       meaning.textContent = item.word ? '正在查词…' : '正在翻译…';
-      const reply = await command('lookup', item);
-      if (this.owner !== item || !meaning.isConnected) return;
+      const reply = !item.word && item.trackId ? await this.translateSubtitle(item) :
+        await command('lookup', {...item, purpose:'selection', translationMode:selection ? mode.value as TranslationMode : 'regular'});
+      if (this.owner !== item || sequence !== round || !meaning.isConnected) return;
       hit = reply.data;
       pronunciation.hidden = !isDictionaryAudioUrl(hit?.audioUrl);
       retry.disabled = false;
@@ -156,9 +169,14 @@ export class LearningCard {
         return;
       }
       meaning.textContent = value;
+      if (reply.message) notice.textContent = reply.message;
       meta.textContent = [hit?.phonetic, hit?.source].filter(Boolean).join(' · ');
       if (item.word) { item.definition = value; item.result = hit?.result; }
-      else { item.translation = value; item.translationSource = hit?.source; this.onTranslation(item); }
+      else {
+        item.translation = value; item.translationSource = hit?.source; item.translationService = hit?.translationService;
+        item.detectedLang = hit?.detectedLang;
+        if (hit?.targetLang) item.targetLang = hit.targetLang;
+      }
       const result = hit?.result;
       if (result?.kind === 'dictionary') {
         senses.replaceChildren(...result.entry.senses.map(s => {
@@ -172,11 +190,34 @@ export class LearningCard {
       retry.hidden = true;
     };
     const retry = action(item.word ? 'search' : 'translate', item.word ? '重新查词' : '翻译选区', lookup);
+    if (selection) {
+      toolbar.append(mode);
+      mode.disabled = true;
+      mode.onchange = async event => {
+        if (!event.isTrusted) return;
+        const value = mode.value as TranslationMode;
+        mode.disabled = true;
+        void lookup();
+        const reply = await preferences({selectionTranslationMode:value});
+        if (this.owner !== item || !mode.isConnected) return;
+        mode.disabled = false;
+        if (!reply.data) notice.textContent = [notice.textContent, reply.message || '本次翻译模式已切换，默认设置未能保存'].filter(Boolean).join('\n');
+      };
+    }
     toolbar.append(retry, action('chat', '结合原文提问', () => this.ask(item)));
     if (!item.word) this.sheet.append(el('blockquote', '', item.text));
     this.sheet.append(meaning, meta, toolbar, notice);
     if (item.word) this.sheet.append(details);
-    if (item.word || (translate && !item.translation)) void lookup();
+    if (selection) {
+      retry.disabled = true;
+      void preferences().then(reply => {
+        if (this.owner !== item || !mode.isConnected) return;
+        mode.disabled = retry.disabled = false;
+        if (!reply.data) { notice.textContent = reply.message || '未能读取选区翻译模式'; return; }
+        mode.value = reply.data.selectionTranslationMode;
+        if (translate && !item.translation) void lookup();
+      });
+    } else if (item.word || (translate && !item.translation)) void lookup();
     close.focus({preventScroll:true});
   }
   ask(item: Item) {
@@ -200,15 +241,18 @@ export class LearningCard {
       submit.disabled = true;
       this.broadcast = '正在等待回答…';
       note.textContent = this.broadcast;
-      const r = await command('ask', { ...item, question, conversationId: this.conversationId });
+      const history = this.messages.slice(-6).flatMap(turn => [
+        {role:'user' as const,content:turn.question}, {role:'assistant' as const,content:turn.answer}
+      ]);
+      const r = await command('ask', { ...item, question, conversationId: this.conversationId, history });
       if (session !== this.session) return;
       this.pendingAsk = false;
       if (r.data?.conversationId) this.conversationId = r.data.conversationId;
       if (r.data?.answer) {
         this.messages.push({question, answer:r.data.answer, id:r.data.messageId, item:{...item}, chat:this.conversationId});
         if (this.draft.trim() === question) this.draft = '';
-        this.broadcast = '';
-      } else this.broadcast = r.message || (r.data?.draft ? '问题草稿已保存在手机，配置 AI 后可发送' : '未收到回答，请重试');
+        this.broadcast = r.message || '';
+      } else this.broadcast = r.message || '未收到回答，问题已保留，可再次发送';
       this.redrawChat?.();
     });
     this.redrawChat = () => {

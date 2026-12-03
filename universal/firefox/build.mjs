@@ -19,15 +19,21 @@ const files = ['manifest.json', 'wire.js', 'background.js', 'options.html', 'opt
 await Promise.all(files.map(f => cp(join(here, f), join(stage, f))));
 for (const [source, dest] of [
   ['shared/tokens.css', 'tokens.css'], ['public/brand/peak-icon.png', 'icon.png'],
+  ['public/brand/paper-tile.png', 'brand/paper-tile.png'],
   ['public/subtitle-segmentation', 'subtitle-segmentation'], ['public/THIRD_PARTY_NOTICES.txt','THIRD_PARTY_NOTICES.txt'],
   ['universal/firefox/content/predictor.html','predictor.html'],
 ]) await cp(join(repo, source), join(stage, dest), { recursive: true });
 await build({
   absWorkingDir: repo, entryPoints: {
     content: join(here, 'content/index.ts'), 'youtube-main': join(here, 'content/youtube-main.ts'),
-    predictor: join(here, 'content/predictor.ts'),
+    predictor: join(here, 'content/predictor.ts'), 'options-entry': join(here, 'options-entry.ts'),
   },
   outdir: stage, bundle: true, format: 'iife', target: 'firefox142', alias: { '@': repo },
+  charset: 'utf8', legalComments: 'inline', external: ['/brand/*'],
+});
+await build({
+  absWorkingDir: repo, entryPoints: [join(here, 'learning.ts')], outfile: join(stage, 'learning.js'),
+  globalName: 'firefoxLearning', bundle: true, format: 'iife', target: 'firefox142', alias: { '@': repo },
   charset: 'utf8', legalComments: 'inline',
 });
 const manifest = JSON.parse(await readFile(join(stage, 'manifest.json'), 'utf8'));

@@ -90,7 +90,7 @@ final class FirefoxCommandServer implements Closeable {
     private void serve(Socket client) {
         ScheduledFuture<?> limit = null;
         try (Socket socket = client) {
-            // Bound both trickle reads and stalled writes. A model reply can take up to 90s.
+            // Bound both trickle reads and stalled library operations.
             limit = deadlines.schedule(() -> closeSocket(socket), 8, TimeUnit.SECONDS);
             BufferedInputStream input = new BufferedInputStream(socket.getInputStream());
             Answer answer;
@@ -99,7 +99,7 @@ final class FirefoxCommandServer implements Closeable {
                 request = open(readBody(input));
                 JSONObject command = parseCommand(request.plain);
                 limit.cancel(false);
-                limit = deadlines.schedule(() -> closeSocket(socket), 125, TimeUnit.SECONDS);
+                limit = deadlines.schedule(() -> closeSocket(socket), 10, TimeUnit.SECONDS);
                 answer = handler.run(this, command);
             } catch (BadRequest rejected) {
                 answer = Answer.message(rejected.code, "error", rejected.getMessage());

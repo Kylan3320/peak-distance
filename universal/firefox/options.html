@@ -1,12 +1,30 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>手机学习库 · Peak Distance</title>
-<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="options.css">
-<script src="options.js" defer></script></head>
+<title>Firefox 学习设置 · Peak Distance</title>
+<link rel="stylesheet" href="options-entry.css"><link rel="stylesheet" href="options.css">
+<script src="options-entry.js" defer></script><script src="options.js" defer></script></head>
 <body><main>
-<h1>手机学习库</h1>
+<h1>Firefox 学习设置</h1>
+<div id="learning-ai"></div>
+<section class="settings-section" aria-labelledby="learning-heading">
+  <h2 id="learning-heading">翻译与观看</h2>
+  <fieldset id="preferences" disabled>
+    <label class="settings-field"><span>理解语言</span><select name="targetLang"></select></label>
+    <label class="settings-field"><span>选区翻译</span><select name="selectionTranslationMode"><option value="regular">常规翻译</option><option value="ai">AI 翻译</option></select></label>
+    <label class="settings-field"><span>默认字幕翻译</span><select name="translationMode"><option value="regular">常规翻译</option><option value="ai">AI 翻译</option></select></label>
+    <label class="settings-field"><span>显示双语字幕</span><input name="translation" type="checkbox"></label>
+    <label class="settings-field"><span>默认逐句暂停</span><input name="autoPause" type="checkbox"></label>
+    <label class="settings-field"><span>标记已收藏词汇</span><input name="markingEnabled" type="checkbox"></label>
+    <label class="settings-field"><span>界面主题</span><select name="theme"><option value="minimal">简约</option><option value="classic">经典</option></select></label>
+  </fieldset>
+  <p id="preference-result" class="settings-status" role="status"></p>
+  <label class="settings-field"><span>无词典结果时自动使用 AI 查词</span><input id="aiLookupFallback" type="checkbox" disabled></label>
+  <p id="lookup-result" class="settings-status" role="status"></p>
+</section>
+<section id="library" class="settings-section" aria-labelledby="library-heading">
+<h2 id="library-heading">手机学习库</h2>
 <section id="disconnected" hidden>
-  <p>打开 Peak Distance 的 Firefox 配对页面，复制配对码。</p>
+  <p>要同步收藏和对话，请在手机上的 Peak Distance 打开「设置 → Firefox 扩展」，复制配对码。</p>
   <div class="pairing"><label for="token">配对码</label>
     <input id="token" type="password" autocomplete="off" spellcheck="false" required>
     <button id="pair" type="button">连接学习库</button>
@@ -18,4 +36,5 @@
 </section>
 <section id="outbox" hidden><p id="count"></p><ul id="failures"></ul><button class="secondary" id="sync" type="button">立即同步</button></section>
 <p id="result" role="status" aria-live="polite"></p>
+</section>
 </main></body></html>

@@ -244,7 +244,7 @@ public final class FirefoxReceiver extends Service {
                     }
                 });
         try {
-            return result.get(115, TimeUnit.SECONDS);
+            return result.get(8, TimeUnit.SECONDS);
         } catch (ExecutionException | TimeoutException timeout) {
             return unavailable();
         } finally {

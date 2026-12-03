@@ -1,10 +1,8 @@
 param([string]$Adb, [string]$Device, [string]$WebExt)
 $ErrorActionPreference = 'Stop'
 $extensionDir = Join-Path $PSScriptRoot '../../.output/firefox-android/extension'
-if (!(Test-Path -LiteralPath (Join-Path $extensionDir 'manifest.json'))) {
-    & node (Join-Path $PSScriptRoot 'build.mjs')
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-}
+& node (Join-Path $PSScriptRoot 'build.mjs')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if (!$Adb) {
     $command = Get-Command adb -ErrorAction SilentlyContinue
     if ($command) { $Adb = $command.Source }

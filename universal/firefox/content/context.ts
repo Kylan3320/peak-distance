@@ -1,16 +1,35 @@
 import { classifyRangeIn, inlineRunContainer } from '../../../shared/selection';
 import { detectTextLanguage } from '../../../shared/tokenize';
-import { isLanguageTag, normalizeLangTag } from '../../../shared/languages';
+import { inheritedLanguage } from '../../../shared/languages';
 import type { LibraryItem } from '../../android/web/library';
 import type { LearningResult } from '../../../shared/vocab';
+import type { SubtitleTranslationFailure, SubtitleTranslationItem, SubtitleTranslationRecord, SubtitleVariant } from '../../../shared/messages';
+import type { SelectionTranslationService } from '../../../shared/translationService';
+
+export type TranslationMode = 'regular' | 'ai';
+export interface Preferences {
+  theme: 'minimal' | 'classic';
+  markingEnabled: boolean;
+  autoPause: boolean;
+  translation: boolean;
+  targetLang: string;
+  translationMode: TranslationMode;
+  selectionTranslationMode: TranslationMode;
+}
 
 export type Item = LibraryItem & {
-  uniqueLegacyCue?: boolean;
-  lang?: string;
-  targetLang?: string;
   question?: string;
-  conversationId?: string;
-  messageId?: string;
+  lookupId?: string;
+  translationMode?: TranslationMode;
+  translationService?: SelectionTranslationService;
+  languageEvidence?: 'element' | 'heuristic' | 'track';
+  detectedLang?: string;
+  cueCount?: number;
+  purpose?: 'selection' | 'subtitle';
+  history?: {role:'user' | 'assistant'; content:string}[];
+  revision?: string;
+  variant?: SubtitleVariant;
+  items?: SubtitleTranslationItem[];
 };
 export interface ReplyData {
   word?: boolean;
@@ -19,19 +38,24 @@ export interface ReplyData {
   point?: boolean;
   status?: string;
   note?: string;
-  theme?: string;
-  autoPause?: boolean;
-  translation?: string | boolean;
+  translation?: string;
   targetLang?: string;
   definition?: string;
   result?: LearningResult;
   source?: string;
+  translationService?: SelectionTranslationService;
+  detectedLang?: string;
   phonetic?: string;
   audioUrl?: string;
   conversationId?: string;
   messageId?: string;
   answer?: string;
-  draft?: boolean;
+  translations?: SubtitleTranslationRecord[];
+  failure?: SubtitleTranslationFailure;
+  failures?: Record<number,SubtitleTranslationFailure>;
+  error?: string;
+  httpStatus?: number;
+  retryAt?: number;
 }
 export interface Reply {
   status: 'ok' | 'pending' | 'saved' | 'error';
@@ -39,6 +63,14 @@ export interface Reply {
   data?: ReplyData;
 }
 export type Command = 'saveWord' | 'saveSentence' | 'savePoint' | 'state' | 'ask' | 'lookup';
+export async function preferences(patch?: Partial<Preferences>): Promise<{status:string; data?:Preferences; message?:string}> {
+  try {
+    return await browser.runtime.sendMessage({type:'pd-command',kind:patch ? 'setPreferences' : 'preferences',item:patch ?? {}})
+      ?? {status:'error',message:'扩展后台未响应，请刷新页面重试'};
+  } catch {
+    return {status:'error',message:'无法读取 Firefox 扩展设置，请重新打开页面'};
+  }
+}
 export async function command(kind: Command, item: Item): Promise<Reply> {
   try {
     if (item.videoId && item.trackId && !document.dispatchEvent(new Event('peak-distance-track-check', {cancelable:true})))
@@ -57,10 +89,10 @@ export interface SelectionRef {
 }
 const clean = (s: string) => s.replace(/\s+/gu, ' ').trim();
 const privateText = 'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]';
-export function pageSelection(range: Range): SelectionRef | undefined {
+export function pageSelection(range: Range, selectedText: string): SelectionRef | undefined {
   const start = inlineRunContainer(range.startContainer);
   const end = inlineRunContainer(range.endContainer);
-  const raw = clean(range.toString());
+  const raw = selectedText.trim();
   if (!raw || !start || !end || start.closest(privateText) || end.closest(privateText)
       || range.startContainer.getRootNode() !== document || range.endContainer.getRootNode() !== document) return;
   const first = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement!;
@@ -82,12 +114,12 @@ export function pageSelection(range: Range): SelectionRef | undefined {
     url = 'https://x.com' + link.pathname.replace(/\/$/, '');
     title = clean(post.querySelector('[data-testid="User-Name"]')?.textContent || '') || title;
   }
-  const markup = first.closest('[lang]')?.getAttribute('lang');
-  const lang = isLanguageTag(markup) ? normalizeLangTag(markup) : detectTextLanguage(raw) || 'und';
+  const markup = inheritedLanguage(first);
+  const lang = markup || detectTextLanguage(raw) || 'und';
   const info = classifyRangeIn(start, range, lang, { crossesBlock: start !== end });
   if (!info) return;
-  const excerpt: Item = { title, url, text: raw, lang };
+  const excerpt: Item = { title, url, text:raw, lang, languageEvidence:markup ? 'element' : 'heuristic' };
   if (!info.hasWord || info.kind === 'sentence') return { excerpt, focus: excerpt };
-  const word: Item = { ...excerpt, word: info.expression || raw, text: clean(info.sentence || raw) };
-  return { word, excerpt, focus: { ...word, word: raw } };
+  const word: Item = { ...excerpt, word:info.expression || clean(raw), text:clean(info.sentence || raw) };
+  return { word, excerpt, focus: { ...word, word:clean(raw) } };
 }

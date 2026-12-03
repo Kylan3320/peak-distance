@@ -264,7 +264,7 @@ try {
   for (const oldIds of [null, ['user-defined-sentence'], ['first-custom', 'second-custom']]) {
     const page = await legacySentences(oldIds);
     const result = await page.evaluate(async (item) => {
-      const handle = createFirefoxHandler(lib, {}, () => ({ theme:'simple', translation:true, autoPause:false }));
+      const handle = createFirefoxHandler(lib);
       const snapshot = { ...item, from:0, to:item.text.length, uniqueLegacyCue:true };
       const send = (id,kind,item) => handle({id,kind,item});
       const savedIds = () => lib.forVideo(item.videoId).filter(i => !i.word).map(i => i.id);
@@ -504,8 +504,97 @@ try {
   );
   assert.match(outcome[0], /空学习库/);
   assert.deepEqual(outcome.slice(1), [true, 0]);
+
+  const archive = await start();
+  const turn = {...first, conversationId:'ff-1', messageId:'late', question:'Late?', answer:'Second answer [p2]', createdAt:400};
+  const history = await archive.evaluate(async item => {
+    const handle = createFirefoxHandler(lib);
+    const send = (id,kind,item) => handle({id,kind,item});
+    await send('late','archiveTurn',item);
+    const stale = lib.listChats()[0];
+    const earlier = {...item,messageId:'early',question:'First?',answer:'First answer [p1]',createdAt:300,
+      word:undefined,text:'Another cue',startMs:1000,endMs:2600};
+    const duplicates = await Promise.all(['early1','early2'].map(id => send(id,'archiveTurn',earlier)));
+    let staleError = '';
+    try { await lib.saveChat(stale); } catch (e) { staleError = e.message; }
+    await send('late-point','savePoint',item);
+    await lib.exportLibrary();
+    const copy = mobile.readLibraryFiles(window.files);
+    const chat = copy.chats.get(item.conversationId);
+    const active = chat.snapshots.find(s => s.version === chat.activeSnapshotVersion);
+    const questions = chat.messages.filter(m => m.role === 'user');
+    const point = [...copy.knowledge.values()][0];
+    return {
+      title:chat.title,answers:chat.messages.filter(m => m.role === 'assistant').map(m => [m.id,m.text,m.at]),
+      references:questions.map(q => chat.snapshots.find(s => s.version === q.snapshotVersion).blocks.map(b => [b.id,b.text,b.startMs])),
+      quotes:point.quotes.map(q => [q.id,q.text,q.startMs]),active:active.blocks[0].text,
+      duplicateStatus:duplicates.map(r => r.status),staleError,
+    };
+  },turn);
+  assert.deepEqual(history.answers,[['early','First answer [p1]',300],['late','Second answer [p2]',400]]);
+  assert.equal(history.title,'First?');
+  assert.equal(history.active,first.word);
+  assert.deepEqual(history.references,[[['p1','Another cue',1000]],[['p1',first.word,3500],['p2',first.text,3500]]]);
+  assert.deepEqual(history.quotes,history.references[1]);
+  assert.deepEqual(history.duplicateStatus,['saved','saved']);
+  assert.match(history.staleError,/对话已更新/);
+  const deletedFiles = await archive.evaluate(async item => {
+    await lib.removePoint('answer-ff-1-late');
+    const handle = createFirefoxHandler(lib);
+    const save = await handle({id:'late-point',kind:'savePoint',item});
+    if (save.status !== 'saved' || save.data.point) throw Error('Deleted point reappeared');
+    const newSave = await handle({id:'deliberate-new-save',kind:'savePoint',item});
+    if (!newSave.data.point) throw Error('Could not save point again');
+    await lib.removePoint('answer-ff-1-late');
+    await lib.removeChat(item.conversationId);
+    await lib.exportLibrary();
+    return window.files;
+  },turn);
+  const afterRestore = await start(deletedFiles);
+  for (const page of [archive,afterRestore]) {
+    const replay = await page.evaluate(async item => {
+      const handle = createFirefoxHandler(lib);
+      const replies = await Promise.all(['late','resent','followup'].map(id => handle({
+        id,kind:'archiveTurn',item:{...item,messageId:id === 'followup' ? 'new-followup' : item.messageId},
+      })));
+      const point = await handle({id:'other-save',kind:'savePoint',item});
+      return [lib.listChats().length,replies.map(r => r.status),point.status,point.data.point];
+    },turn);
+    assert.deepEqual(replay,[0,['saved','saved','saved'],'saved',false]);
+  }
+  const detected = await afterRestore.evaluate(async () => {
+    const handle = createFirefoxHandler(lib);
+    const item = {title:'混合语言',url:'https://example.org/mixed',text:'Weather changes.',lang:'zh-Hans',targetLang:'zh-Hans',languageEvidence:'element'};
+    const send = (id,data,kind = 'saveSentence') => handle({id,kind,item:data});
+    await send('original-only',item);
+    const original = lib.selectionPoint(item,item.targetLang);
+    const result = {...item,detectedLang:'en',translation:'天气会变。',translationService:'ai:openai'};
+    const mismatches = await Promise.all([
+      {text:'Different.'},{url:'https://example.org/another'},{targetLang:'fr'},
+    ].map((different,i) => send('other-' + i,{...result,...different},'enrichSelection')));
+    await send('with-translation',result,'enrichSelection');
+    const updated = lib.selectionPoint(item,item.targetLang);
+    const legacy = {...item,languageEvidence:undefined};
+    await send('old-client',legacy);
+    await lib.exportLibrary();
+    const copy = mobile.readLibraryFiles(window.files);
+    await lib.removePoint(updated.id);
+    const replays = await Promise.all(['with-translation','after-deletion'].map(id => send(id,result,'enrichSelection')));
+    const post = {...item,url:'https://x.com/u/status/12345'};
+    await send('post',post);
+    await send('post-fill',{...post,translation:'帖子译文',translationService:'google-gtx'},'enrichSelection');
+    return {
+      idMatches:original.id === updated.id, count:copy.knowledge.size, mode:updated.origin.sourceMode,
+      service:updated.origin.service,language:updated.language,translation:updated.origin.translation,
+      legacy:lib.selectionPoint(legacy,item.targetLang).origin.sourceMode,
+      skipped:[...mismatches,...replays].every(r => r.status === 'saved' && !r.data.sentence),
+      post:lib.selectionPoint(post,post.targetLang).origin.translation,
+    };
+  });
+  assert.deepEqual(detected,{idMatches:true,count:2,mode:'auto',service:'ai:openai',language:'en',
+    translation:'天气会变。',legacy:'zh-Hans',skipped:true,post:'帖子译文'});
   console.log(
-    'Android library: IDB restart, scoped search, timed sources, desktop scan, notes, material links, empty-only restore and concurrent save passed.',
+    'Android library: IDB upgrade, desktop exchange, ordered archive, duplicate receipts, immutable citations and deletion replay after restore passed.',
   );
 } finally {
   await browser?.close();

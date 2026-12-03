@@ -1,15 +1,10 @@
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--pd-paper); color: var(--pd-ink); font: 15px/1.6 var(--pd-font-ui); }
 main { margin: auto; max-width: 440px; padding: 28px 20px; }
-h1 { font-size: 20px; line-height: 1.4; margin: 0 0 20px; }
-p { color: var(--pd-muted); margin: 0 0 16px; }
+#preferences { border:0; margin:0; padding:0; }
+#preferences .settings-field { min-height:44px; }
+#library p { color: var(--pd-muted); margin: 0 0 16px; }
 .pairing { display: grid; gap: 8px; }
-label { font-size: 13px; }
-input, button { min-height: 44px; border-radius: 9px; font: inherit; }
-input { padding: 6px 12px; color: var(--pd-ink); border: 1px solid var(--pd-control-line); background: var(--pd-surface); }
-button { border: 0; background: var(--pd-blue); color: white; padding: 6px 16px; }
-.secondary { color: var(--pd-ink); background: var(--pd-hover); }
-button:disabled { opacity: .6; }
-input:focus-visible, button:focus-visible { outline: 2px solid var(--pd-blue); outline-offset: 2px; }
-#result { margin-top: 12px; }
+.pairing label { font-size: 13px; }
+#library input, #library button { min-height: 44px; }
+#pair { background: var(--pd-blue); color: white; }
+#library #result { margin-top: 12px; }
 #outbox { padding-top: 16px; margin-top: 20px; border-top: 1px solid var(--pd-line); }

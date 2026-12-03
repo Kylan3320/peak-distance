@@ -1,4 +1,4 @@
-import { DEFAULT_COMPREHENSION_LANG, entryKeyOf, normalizeLangTag } from '@/shared/languages';
+import { DEFAULT_COMPREHENSION_LANG, entryKeyOf, isLanguageTag, normalizeLangTag } from '@/shared/languages';
 import { validSetting } from '@/shared/settings';
 import {
   generalMeaning,
@@ -23,8 +23,12 @@ import {
   type VaultVocabRecord,
 } from '@/shared/vault';
 import type { MaterialSnapshotRecord } from '@/shared/chat';
+import type { SelectionSnapshot } from '@/shared/panel';
 import type { KnowledgeRecord } from '@/shared/knowledge';
 import { knowledgeFromTranslation, selectionSource, translationBody, translationIdentity } from '@/shared/knowledge';
+import { isSelectionTranslationService, type SelectionTranslationService } from '@/shared/translationService';
+import { answerPoint, archiveTurn, type ArchivedTurn } from './chat-record';
+import { selectionSourceMode } from '../../selectionMaterial';
 import {
   COLLECTION_FILES,
   emptyCollection,
@@ -72,18 +76,20 @@ export interface LibraryItem {
   uniqueLegacyCue?: boolean;
   translation?: string;
   translationSource?: string;
+  translationService?: SelectionTranslationService;
   word?: string;
   definition?: string;
   result?: LearningResult;
   url?: string;
   lang?: string;
+  languageEvidence?: SelectionSnapshot['languageEvidence'];
+  detectedLang?: string;
   targetLang?: string;
   conversationId?: string;
   messageId?: string;
 }
 
 export type MobileChat = VaultChatRecord & { localDraft?: { question: string; item: LibraryItem } };
-type CommandReceipt = { conversationId?: string; messageId?: string; draft?: boolean };
 
 interface LibraryContext {
   call(method: string, payload: object): Promise<any>;
@@ -564,7 +570,7 @@ function sentenceNote(markdown?: string) {
 }
 
 /** Store chat rows separately: streaming a single response never rewrites the vocabulary or other conversations. */
-function privateLibrary(changed: (kind: 'book' | 'chat' | 'all') => void) {
+function privateLibrary(changed: (kind: 'book' | 'chat' | 'all', archivedChatId?: string) => void) {
   let state = freshLibrary();
   const database = new Promise<IDBDatabase>((resolve, reject) => {
     const open = indexedDB.open('peak-distance-mobile-library', 2);
@@ -596,20 +602,16 @@ function privateLibrary(changed: (kind: 'book' | 'chat' | 'all') => void) {
         tx.onabort = () => reject(tx.error);
       }),
   );
-  async function commandReceipt(id: string): Promise<CommandReceipt | undefined> {
-    const db = await database;
-    return new Promise((resolve, reject) => {
-      const read = db.transaction('firefoxReceipts').objectStore('firefoxReceipts').get(id);
-      read.onsuccess = () => resolve(read.result);
-      read.onerror = () => reject(read.error);
-    });
-  }
-  async function editBooks(change: (lib: Library) => void, commandId?: string) {
+  async function editBooks(change: (lib: Library, chat?: MobileChat) => void, commandId?: string, chatId?: string) {
     await ready;
     const db = await database;
     return new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(commandId ? ['books', 'firefoxReceipts'] : 'books', 'readwrite'),
+      const stores = ['books'];
+      if (commandId) stores.push('firefoxReceipts');
+      if (chatId) stores.push('chats');
+      const tx = db.transaction(stores, 'readwrite'),
         store = tx.objectStore('books'),
+        chat = chatId ? tx.objectStore('chats').get(chatId) : undefined,
         receipt = commandId ? tx.objectStore('firefoxReceipts').get(commandId) : undefined,
         read = store.get('current');
       let updated: Library;
@@ -617,7 +619,7 @@ function privateLibrary(changed: (kind: 'book' | 'chat' | 'all') => void) {
         try {
           updated = read.result;
           if (receipt?.result) return;
-          change(updated);
+          change(updated, chat?.result);
           store.put(updated, 'current');
           if (commandId) tx.objectStore('firefoxReceipts').add({}, commandId);
         } catch (e) {
@@ -634,39 +636,51 @@ function privateLibrary(changed: (kind: 'book' | 'chat' | 'all') => void) {
       tx.onabort = () => reject(tx.error);
     });
   }
-  async function editChat(record: MobileChat | null, id: string, command?: { id: string; receipt: CommandReceipt }) {
+  async function editChat(id: string, update: (previous?: MobileChat) => MobileChat | null | undefined, commandId?: string) {
     await ready;
     const db = await database;
     return new Promise<void>((resolve, reject) => {
-      const stores = record ? ['chats'] : ['books', 'chats'];
-      if (command) stores.push('firefoxReceipts');
+      const stores = ['books', 'chats'];
+      if (commandId) stores.push('firefoxReceipts');
       const tx = db.transaction(stores, 'readwrite');
-      if (command) tx.objectStore('firefoxReceipts').add(command.receipt, command.id);
       const chats = tx.objectStore('chats');
-      if (record) chats.put(record);
-      else {
-        chats.delete(id);
-        const books = tx.objectStore('books'),
-          read = books.get('current');
-        read.onsuccess = () => {
+      const books = tx.objectStore('books'), read = books.get('current');
+      const receipts = commandId ? tx.objectStore('firefoxReceipts') : undefined;
+      const receipt = commandId && receipts ? receipts.get(commandId) : undefined;
+      const previous = chats.get(id);
+      let record: MobileChat | null | undefined;
+      previous.onsuccess = () => {
+        try {
           const lib: Library = read.result;
-          lib.deletedChats.add(id);
-          lib.chatNotes.delete(id);
-          for (const key of lib.paths.keys())
-            if (key === id || key.startsWith(id + '::v')) lib.paths.delete(key);
-          books.put(lib, 'current');
-        };
-      }
+          if (receipt?.result) return;
+          if (!lib.deletedChats.has(id)) {
+            record = update(previous.result);
+            if (record) chats.put(record);
+            else if (record === null) {
+              chats.delete(id);
+              lib.deletedChats.add(id);
+              lib.chatNotes.delete(id);
+              for (const key of lib.paths.keys())
+                if (key === id || key.startsWith(id + '::v')) lib.paths.delete(key);
+              books.put(lib, 'current');
+            }
+          }
+          if (commandId) receipts!.add({}, commandId);
+        } catch (error) {
+          tx.abort();
+          reject(error);
+        }
+      };
       tx.oncomplete = () => {
         if (record) state.chats.set(id, record);
-        else {
+        else if (record === null) {
           state.chats.delete(id);
           state.chatNotes.delete(id);
           state.deletedChats.add(id);
           for (const key of state.paths.keys())
             if (key === id || key.startsWith(id + '::v')) state.paths.delete(key);
         }
-        changed('chat');
+        if (record !== undefined) changed('chat', commandId ? id : undefined);
         resolve();
       };
       tx.onabort = () => reject(tx.error);
@@ -724,13 +738,13 @@ function privateLibrary(changed: (kind: 'book' | 'chat' | 'all') => void) {
       tx.onabort = () => reject(tx.error);
     });
   }
-  return { ready, current: () => state, editBooks, editChat, commandReceipt, finishAnswer, restore };
+  return { ready, current: () => state, editBooks, editChat, finishAnswer, restore };
 }
 
 export function mountLibrary(host: HTMLElement, context: LibraryContext) {
-  const db = privateLibrary((kind) => {
+  const db = privateLibrary((kind, archivedChatId) => {
     if (kind !== 'chat' && shown) draw();
-    host.dispatchEvent(new CustomEvent('librarychange', { bubbles: true, detail: { kind } }));
+    host.dispatchEvent(new CustomEvent('librarychange', { bubbles: true, detail: { kind, archivedChatId } }));
   });
   const current = db.current;
   let shown = false;
@@ -827,35 +841,40 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
       lib.deletedKnowledge.add(id);
     });
   function selectionPoint(item: LibraryItem, target: string, lib = current()) {
-    const identity = translationIdentity(selection(item), item.trackLang || item.lang || 'auto', target);
+    const identity = translationIdentity(selection(item), selectionSourceMode(item, target), target);
     return [...lib.knowledge.values()].find((p) => p.origin.type === 'translation' && p.origin.identity === identity);
   }
-  function saveSelection(item: LibraryItem, target: string, commandId: string) {
+  function saveSelection(item: LibraryItem, target: string, commandId: string, mode: 'save' | 'enrich' = 'save') {
     return db.editBooks((lib) => {
+      const service = item.translationService ?? 'google-gtx';
+      if (!isSelectionTranslationService(service)) throw Error('无法识别译文来源');
       const existing = selectionPoint(item, target, lib);
       if (existing) {
         const origin = existing.origin;
         if (item.translation && origin.type === 'translation' && !origin.translation &&
           !origin.bodyEdited && existing.body === translationBody(origin)) {
           origin.translation = item.translation;
+          origin.service = service;
+          if (origin.sourceMode === 'auto' && isLanguageTag(item.detectedLang))
+            existing.language = normalizeLangTag(item.detectedLang);
           existing.body = translationBody(origin);
           existing.updatedAt = Date.now();
         }
         return;
       }
+      if (mode === 'enrich') return;
       const now = Date.now();
-      const point = knowledgeFromTranslation(selection(item), item.trackLang || item.lang || 'auto', target, item.translation);
+      const point = knowledgeFromTranslation(selection(item), selectionSourceMode(item, target), target,
+        item.translation, item.detectedLang, service);
       const id = crypto.randomUUID();
       lib.knowledge.set(id, { ...point, id, createdAt: now, updatedAt: now });
     }, commandId);
   }
-  function savePoint(r: KnowledgeRecord, commandId?: string) {
-    return db.editBooks((lib) => {
-      if (lib.knowledge.has(r.id)) return;
-      parseKnowledge(serializeKnowledge(r));
-      lib.knowledge.set(r.id, r);
-      lib.deletedKnowledge.delete(r.id);
-    }, commandId);
+  function putPoint(lib: Library, r: KnowledgeRecord) {
+    if (lib.knowledge.has(r.id)) return;
+    parseKnowledge(serializeKnowledge(r));
+    lib.knowledge.set(r.id, r);
+    lib.deletedKnowledge.delete(r.id);
   }
 
   host.classList.add('mobile-notebook');
@@ -1364,14 +1383,13 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
     wordRecord(item: LibraryItem) {
       return item.word ? current().vocab.get(entryKeyOf(item.trackLang || item.lang || 'und', item.word)) : undefined;
     },
-    commandReceipt: db.commandReceipt,
     vocabIndex(): Omit<VocabIndexItem, 'key'>[] {
       return [...current().vocab.values()].map(({ expression, language, status, forms }) =>
         ({ expression, language, status, forms: [...forms] }));
     },
     finishAnswer: db.finishAnswer,
     identity: () => current().identity.vaultId,
-    fillWord: (item: LibraryItem, expectedLibraryId: string) =>
+    fillWord: (item: LibraryItem, expectedLibraryId: string, commandId?: string) =>
       db.editBooks((lib) => {
         if (lib.identity.vaultId !== expectedLibraryId || !item.word) return;
         const entry = lib.vocab.get(entryKeyOf(item.trackLang || item.lang || 'und', item.word));
@@ -1380,7 +1398,7 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
         if (!entry || !saved) return;
         if (!saved.result && item.result) saved.result = item.result;
         if (!saved.definition) saved.definition = item.definition ?? generalMeaning(item.result);
-      }),
+      }, commandId),
     openWord(item: LibraryItem) {
       if (!item.word || !hasWord(item)) return;
       sourceTop = undefined;
@@ -1410,7 +1428,12 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
         (match) => match.saved?.id ?? null,
       );
     },
-    savePoint,
+    savePoint: (r: KnowledgeRecord) => db.editBooks(lib => putPoint(lib, r)),
+    saveAnswerPoint: (chatId: string, messageId: string, commandId: string) =>
+      db.editBooks((lib, chat) => {
+        if (lib.deletedChats.has(chatId)) return;
+        putPoint(lib, answerPoint(chat, messageId));
+      }, commandId, chatId),
     hasPoint: (id: string) => current().knowledge.has(id),
     removePoint,
     pointsForVideo: (videoId: string) =>
@@ -1433,9 +1456,14 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
     listChats: () =>
       structuredClone([...current().chats.values()].sort((a, b) => b.updatedAt - a.updatedAt)),
     chatNotes: (id: string) => noteText(current().chatNotes.get(id)),
-    saveChat: (r: MobileChat, command?: { id: string; receipt: CommandReceipt }) =>
-      db.editChat(structuredClone(r), r.id, command),
-    removeChat: (id: string) => db.editChat(null, id),
+    saveChat: (r: MobileChat) => db.editChat(r.id, previous => {
+      const included = new Set(r.messages.map(m => m.id));
+      if (previous?.messages.some(m => !included.has(m.id))) throw Error('对话已更新，请重新发送');
+      return structuredClone(r);
+    }),
+    archiveTurn: (item: ArchivedTurn, commandId: string) =>
+      db.editChat(item.conversationId, previous => archiveTurn(previous, item), commandId),
+    removeChat: (id: string) => db.editChat(id, () => null),
     preference: () => structuredClone(current().preference),
     setPreference: (pref: VaultPreferenceRecord) =>
       db.editBooks((lib) => {

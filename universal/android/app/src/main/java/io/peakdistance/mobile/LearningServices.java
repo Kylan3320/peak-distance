@@ -51,8 +51,6 @@ final class LearningServices {
                 return ask(args);
             case "learning.cancel":
                 return cancel(args.getString("id"));
-            case "learning.reference":
-                return reference(args.getString("url"));
             default:
                 throw new IllegalArgumentException("未知学习服务");
         }
@@ -271,34 +269,6 @@ final class LearningServices {
         for (HttpsURLConnection c : requests.values()) c.disconnect();
         requests.clear();
         earlyStops.clear();
-    }
-
-    /** Read-only endpoints used by the desktop dictionary and regular translation routes. */
-    private JSONObject reference(String raw) throws Exception {
-        URI uri = new URI(raw);
-        String host = uri.getHost();
-        String path = uri.getPath();
-        if (!"https".equals(uri.getScheme())
-                || uri.getUserInfo() != null
-                || uri.getPort() != -1
-                || !("dict.youdao.com".equals(host) && "/jsonapi".equals(path)
-                        || "dictionary.cambridge.org".equals(host)
-                                && path.startsWith("/dictionary/english-chinese-simplified/")
-                        || "translate.googleapis.com".equals(host)
-                                && "/translate_a/single".equals(path)))
-            throw new IllegalArgumentException("未知查询来源");
-        HttpsURLConnection c = connection(uri.toURL(), 12000);
-        try {
-            int status = c.getResponseCode();
-            return new JSONObject()
-                    .put("status", status)
-                    .put("retryAfter", c.getHeaderField("Retry-After"))
-                    .put("body", status >= 200 && status < 300 ? readBody(c, 3 * 1024 * 1024) : "");
-        } catch (IOException e) {
-            throw new IOException("无法连接查询服务，请检查网络后重试");
-        } finally {
-            c.disconnect();
-        }
     }
 
     private static String readBody(HttpsURLConnection c, int limit) throws IOException {

@@ -1,6 +1,6 @@
 # Peak Distance · 安卓 Firefox
 
-Firefox 负责实际网页、X 和 YouTube 播放。手机上的 [Peak Distance APK](../android/README.md) 持有生词本、笔记、对话和 AI 服务设置。支持 Android Firefox 正式版 142 及以上。
+在安卓 Firefox 中看 YouTube、读文章或 X 时，扩展直接查词、翻译和回答问题。支持 Android Firefox 正式版 142 及以上。只有要同步到手机主学习库时才需要配对 [Peak Distance APK](../android/README.md)。
 
 ## 两种安装方式
 
@@ -9,13 +9,18 @@ Firefox 负责实际网页、X 和 YouTube 播放。手机上的 [Peak Distance 
 **使用本机开发包。** Windows 安装 Node.js、Android SDK Platform Tools，并在仓库根目录安装项目依赖。手机打开 Android 开发者选项中的 USB 调试，在 Firefox「设置 → 高级」打开「通过 USB 远程调试」。连接数据线并确认手机上的电脑授权。在项目根目录运行以下命令。
 
 ```powershell
-node universal/firefox/build.mjs
 .\universal\firefox\install-dev.ps1
 ```
 
 ADB 未加入 PATH 时，用 `-Adb '完整的 adb.exe 路径'`。连接多台设备时用 `-Device` 选择手机。命令通过 Mozilla 的 web-ext 在安卓 Firefox 启动调试会话，可能重新启动浏览器，先保存正在编辑的内容。临时安装随 Firefox 重启失效。调试时请在重启前将待同步收藏送入 APK；已入库的记录保存在 APK 中。[Firefox Android 扩展调试](https://extensionworkshop.com/documentation/develop/developing-extensions-for-firefox-for-android/)
 
-## 首次配对
+## 查词、翻译和 AI
+
+安装后直接打开 Firefox 中的文章或视频。点字幕单词或长按网页选词可查词，常规翻译开箱即用。选区和字幕各有独立的翻译模式。
+
+要使用 AI，在 Firefox「扩展 → Peak Distance → 设置」打开「AI 服务」，选择服务商、填写密钥并保存，再在「翻译与观看」选择要用 AI 的场景。「无词典结果时自动使用 AI 查词」默认关闭。启用 AI 时，扩展将请求发往所选服务商，使用保存的密钥认证。引用问答会发送所选材料、问题及所需的最近对话。只在 APK 填过的密钥需在扩展中另填一次。[Firefox 安装时的数据权限说明](https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/)
+
+## 把收藏和对话同步到手机学习库
 
 1. 安装同签名的新版 APK。在「设置 → Firefox 扩展 → 连接与配对」点「复制配对码」，允许学习期间的接收通知。
 2. 在 Firefox 的扩展管理器打开「Peak Distance → 设置」，粘贴配对码，点「连接学习库」。码只在这台手机的两端使用。
@@ -25,9 +30,13 @@ ADB 未加入 PATH 时，用 `-Adb '完整的 adb.exe 路径'`。连接多台设
 
 ## 构建与检查
 
-构建另需 Python 3。输出在仓库的 `.output/firefox-android/`，包含可供 web-ext 加载的 `extension/` 和后缀为 `-unsigned.xpi` 的自用开发包。生成签名件需另经 Mozilla 自行分发签名流程。扩展后台定向检查运行 `node universal/firefox/tests/outbox.mjs`，页面流程检查运行 `node universal/firefox/tests/content-check.mjs`。[交付验收](../specs/android-v1-handoff.md)
+单独构建运行 `node universal/firefox/build.mjs`，需 Python 3。输出在仓库的 `.output/firefox-android/`，包含可供 web-ext 加载的 `extension/` 和后缀为 `-unsigned.xpi` 的开发包。生成签名件需另经 Mozilla 自行分发签名流程。在仓库根目录分别运行 `node universal/firefox/tests/learning-check.mjs`（查询、翻译和 AI 请求）、`node universal/firefox/tests/outbox.mjs`（归档与重试）及 `node universal/firefox/tests/content-check.mjs`（页面流程）。[交付验收](../specs/android-v1-handoff.md)
 
-### 安卓 Firefox 候选版验证
+### 本次安卓验收
+
+Android 14 模拟器上的 Firefox 161.0.1 在未安装 APK、未配对时，从真实词典取得了 `before` 的释义，从常规翻译服务取得了整句中文。单独用受控模型响应验证了 AI 选区翻译和引用问答：Firefox 显示结果，已完成的问答在扩展内待同步。安装同签名 APK 并在 Firefox 设置中配对后，队列清空，APK 的「知识点」可见已收藏的回答与来源。该次验证使用临时安装的扩展；真实付费服务和用户账号中的该视频未参与本次复测。
+
+### 历史候选版验证
 
 2026-12-03，在 Android 14 模拟器、Firefox 161.0.1 上临时安装扩展并与签名 APK 配对。实际文章收藏保留了原句。从 X 公开帖 `jack/status/20` 收藏后，APK 来源可回到相同帖子及原文。停止接收、再从该帖子收藏，书签显示小时钟；恢复接收后自动变为实心，工具栏尺寸保持不变。本次产物 SHA-256 前八位为 XPI `0ebec8ee`、APK `585a5f7b`。
 

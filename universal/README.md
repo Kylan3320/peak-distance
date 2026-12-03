@@ -1,6 +1,6 @@
 # Peak Distance 通用化工作区
 
-安卓首版由 Firefox 扩展和 Peak Distance APK 配合。YouTube、普通网页和 X 的取词与学习留在 Firefox；APK 保存学习库、对话和服务凭据，按桌面 Obsidian 格式导出。实施与交付状态见[安卓首版交接](specs/android-v1-handoff.md)和[安卓工程](android/README.md)。
+安卓 Firefox 扩展独立负责 YouTube、普通网页和 X 的查词、常规翻译、AI 翻译及引用问答。Peak Distance APK 是手机主学习库，接收收藏和完成的对话，按桌面 Obsidian 格式导出。[安卓首版交接](specs/android-v1-handoff.md) · [安卓工程](android/README.md)
 
 | 你想了解什么 | 从这里开始 |
 | --- | --- |

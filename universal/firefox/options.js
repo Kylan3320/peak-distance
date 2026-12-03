@@ -3,7 +3,7 @@ let busy = false;
 async function update(type, value) {
   if (busy) return;
   busy = true;
-  const buttons = document.querySelectorAll('button');
+  const buttons = find('library').querySelectorAll('button');
   for (const button of buttons) button.disabled = true;
   try {
     const reply = await browser.runtime.sendMessage(type === 'discard' ? { type, id: value } : { type, token: value });
@@ -15,7 +15,7 @@ async function update(type, value) {
     find('connected').hidden = !paired;
     find('disconnected').hidden = paired;
     find('outbox').hidden = !pending && !failed.length;
-    find('count').textContent = [pending && pending + ' 条收藏待同步', failed.length && failed.length + ' 条未能保存'].filter(Boolean).join(' · ');
+    find('count').textContent = [pending && pending + ' 条记录待同步', failed.length && failed.length + ' 条未能保存'].filter(Boolean).join(' · ');
     find('failures').replaceChildren(...failed.map(row => {
       const li = document.createElement('li'), remove = document.createElement('button');
       li.append(row.text + ' · ' + row.message + ' ');

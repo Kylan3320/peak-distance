@@ -48,10 +48,7 @@ function read<T>(key: string, fallback: T): T {
     return fallback;
   }
 }
-const prefs = {
-  markingEnabled: true,
-  ...read('appearance-playback', { theme: 'simple', autoPause: false, translation: true }),
-};
+const appearance = read('appearance-playback', { theme: 'simple' });
 let page: 'book' | 'chat' = 'book';
 const settings = $<HTMLDialogElement>('#settings'),
   serviceRow = $('[data-film=service]').closest('details')!,
@@ -99,13 +96,10 @@ async function openFirefox() {
   }
   await call('firefox.start');
 }
-function syncPrefs() {
-  document.documentElement.dataset.pdTheme = prefs.theme;
-  $('[data-act=translation]').setAttribute('aria-checked', String(prefs.translation));
-  $('[data-act=auto]').setAttribute('aria-checked', String(prefs.autoPause));
-  $('[data-act=marking]').setAttribute('aria-checked', String(prefs.markingEnabled));
+function syncAppearance() {
+  document.documentElement.dataset.pdTheme = appearance.theme;
   for (const b of settings.querySelectorAll<HTMLElement>('[data-appearance]'))
-    b.setAttribute('aria-pressed', String(b.dataset.appearance === prefs.theme));
+    b.setAttribute('aria-pressed', String(b.dataset.appearance === appearance.theme));
 }
 function refreshLanguage() {
   const select = $<HTMLSelectElement>('#target-language');
@@ -193,13 +187,10 @@ settings.addEventListener('click', async (e) => {
     }
     return;
   }
-  if (b.dataset.appearance) prefs.theme = b.dataset.appearance;
-  else if (b.dataset.act === 'translation') prefs.translation = !prefs.translation;
-  else if (b.dataset.act === 'auto') prefs.autoPause = !prefs.autoPause;
-  else if (b.dataset.act === 'marking') prefs.markingEnabled = !prefs.markingEnabled;
-  else return;
-  localStorage.setItem('appearance-playback', JSON.stringify(prefs));
-  syncPrefs();
+  if (!b.dataset.appearance) return;
+  appearance.theme = b.dataset.appearance;
+  localStorage.setItem('appearance-playback', JSON.stringify(appearance));
+  syncAppearance();
 });
 serviceRow.addEventListener('toggle', () => {
   if (serviceRow.open) {
@@ -255,13 +246,13 @@ window.PD = {
   },
 };
 async function init() {
-  syncPrefs();
+  syncAppearance();
   library = mountLibrary($('#book-page'), {
     call, notify, openSource, ask: (item) => chat.ask(item), openSettings,
     openFirefox: () => { void openFirefox().catch(report); },
   });
   chat = mountChat($('#chat-page'), { call, notify, library, openSource, openSettings });
-  handleCommand = createFirefoxHandler(library, chat, () => prefs);
+  handleCommand = createFirefoxHandler(library);
   await Promise.all([library.ready, chat.ready]);
   setPage('book');
   document.addEventListener('visibilitychange', () => {

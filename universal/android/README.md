@@ -1,6 +1,6 @@
 # Peak Distance 安卓
 
-本目录维护手机主学习库 APK。Firefox 负责视频、网页和 X 的学习，APK 负责接收、回看、服务配置和 Obsidian 格式导出恢复。[双端交付与验收](../specs/android-v1-handoff.md) · [数据归属](../ARCHITECTURE.md)
+本目录维护手机主学习库 APK，负责接收收藏与已完成的问答、复习、回源、Obsidian 格式导出与恢复。Firefox 里的查词、常规和 AI 翻译、引用提问由扩展直接处理。APK 里已有的服务配置仅用于在 APK 内主动发起的对话。[双端交付与验收](../specs/android-v1-handoff.md) · [数据归属](../ARCHITECTURE.md)
 
 安装扩展及首次配对见[安卓 Firefox 安装指南](../firefox/README.md)。在设置中复制配对码后，接收服务仅在本机运行，每次最长两小时，可从通知或设置停止。重新进入「去 Firefox 学习」可再次启动。
 

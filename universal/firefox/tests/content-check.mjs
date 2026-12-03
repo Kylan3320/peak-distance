@@ -8,11 +8,12 @@ import { build } from 'esbuild';
 
 const base = new URL('../content/', import.meta.url);
 async function bundle(name) {
-  const result = await build({ entryPoints:[fileURLToPath(new URL(name,base))], bundle:true, write:false, outfile:'content.js', format:'iife', target:'firefox142' });
+  const result = await build({ entryPoints:[fileURLToPath(new URL(name,base))], bundle:true, write:false, outfile:'content.js', format:'iife', target:'firefox142',external:['/brand/*'] });
   return result.outputFiles.find(f => f.path.endsWith('.js')).text;
 }
-const [isolated, main, film] = await Promise.all([bundle('index.ts'), bundle('youtube-main.ts'),
-  readFile(new URL('../../demos/media/saturn.mp4', import.meta.url))]);
+const [isolated, main, film, settings, optionsHtml, pairing] = await Promise.all([bundle('index.ts'), bundle('youtube-main.ts'),
+  readFile(new URL('../../demos/media/saturn.mp4', import.meta.url)), bundle('../options-entry.ts'),
+  readFile(new URL('../options.html',import.meta.url),'utf8'),readFile(new URL('../options.js',import.meta.url),'utf8')]);
 const browser = await chromium.launch({channel:'chrome'});
 try {
   const page = await browser.newPage({viewport:{width:390,height:844}, hasTouch:true});
@@ -25,23 +26,39 @@ try {
     Element.prototype.attachShadow = function(init) { return attach.call(this, {...init, mode:'open'}); };
     window.calls = [];
     window.bookmarks = [];
+    window.prefs = {translation:true, autoPause:false, targetLang:'zh-Hans', theme:'minimal',
+      markingEnabled:true,translationMode:'regular',selectionTranslationMode:'regular'};
     window.browser = {runtime:{
       onMessage:{addListener:fn => { window.libraryChange = fn; }},
       sendMessage:async m => {
         calls.push(structuredClone(m));
-        if (m.kind === 'vocabIndex') return {status:'ok',data:{enabled:true,items:[],theme:'simple'}};
+        if (m.kind === 'preferences' || m.kind === 'setPreferences') {
+          if (m.kind === 'setPreferences') Object.assign(prefs,m.item);
+          return {status:'ok',data:{...prefs}};
+        }
+        if (['vocabIndex','state'].includes(m.kind) && (window.offline || window.unpaired))
+          return {status:'error',message:'未连接学习库'};
+        if (m.kind === 'vocabIndex') return {status:'ok',data:{enabled:true,items:[],theme:prefs.theme}};
         const key = JSON.stringify([m.item.word,m.item.text,m.item.url]);
         if (m.kind === 'state') return {status:'ok',data:{context:bookmarks.includes(key), word:bookmarks.some(k=>m.item.word && JSON.parse(k)[0]===m.item.word),
-          status:bookmarks.includes(key) ? window.learningStatus : null,
-          theme:'minimal', translation:true, targetLang:'zh-Hans'}};
+          status:bookmarks.includes(key) ? window.learningStatus : null}};
         if (m.kind === 'lookup') {
+          if (window.holdLookup) await new Promise(resolve=>{window.completeLookup=resolve;});
           if (m.item.trackLang==='fr' && !m.item.word && window.failTranslate) return {status:'error',message:'常规翻译暂不可用'};
-          const translation = {'Oui.':'是。','Dans la':'在','maison.':'屋里。','Dans la maison.':'在屋里。'}[m.item.text] || '测试译文';
+          const translated = text => ({'Oui.':'是。','Dans la':'在','maison.':'屋里。','Dans la maison.':'在屋里。'}[text] || '测试译文');
+          const ai = m.item.translationMode === 'ai';
+          if (m.item.purpose === 'subtitle' && ai && window.missingKey) return {status:'error',message:'请先在 Firefox 扩展设置中配置 AI 服务',data:{error:'no-key'}};
+          if (m.item.purpose === 'subtitle') return {status:'ok',data:{translations:m.item.items.map(row =>
+            ({id:row.id,lines:row.parts.map(p => ai ? '智'+p.start : translated(p.text)),lineSources:row.parts.map(() => ai ? 'ai' : 'google-gtx'),
+              ...(m.item.variant === 'B' && {full:translated(row.text),fullSource:ai ? 'ai' : 'google-gtx'})}))}};
           return m.item.word ? {status:'ok',data:{definition:'测试释义',source:'测试词典',
-            ...(m.item.word === 'First' && {audioUrl:'https://dictionary.cambridge.org/media/example.mp3'})}} : {status:'ok',data:{translation,source:'测试翻译'}};
+            ...(m.item.word === 'First' && {audioUrl:'https://dictionary.cambridge.org/media/example.mp3'})}} :
+            {status:'ok',message:window.backfillNotice,data:{translation:ai ? 'AI 测试译文' : translated(m.item.text),source:ai ? 'DeepSeek' : 'Google 翻译',
+              translationService:ai ? 'ai:deepseek' : 'google-gtx',targetLang:prefs.targetLang}};
         }
-        if (m.kind === 'ask') return {status:'ok',data:{answer:'带原文的回答',conversationId:'chat1',messageId:'turn1'}};
-        if (m.kind.startsWith('save')) { if (window.offline) return {status:'pending'}; bookmarks.push(key); return {status:'saved'}; }
+        if (m.kind === 'ask') return window.missingKey ? {status:'error',message:'请先在 Firefox 扩展设置中配置 AI 服务'} :
+          {status:'ok',data:{answer:m.item.history.length ? '带上文的追问回答' : '带原文的回答',conversationId:'chat1',messageId:'turn1'}};
+        if (m.kind.startsWith('save')) { if (window.offline || window.unpaired) return {status:'pending'}; bookmarks.push(key); return {status:'saved'}; }
         throw Error(m.kind);
       }
     }};
@@ -67,12 +84,17 @@ try {
     return page.evaluate(k => calls.filter(c => c.kind === k).at(-1)?.item, kind);
   }
   await show('https://article.example/read','<html lang="fr"><title>À Paris</title><p>Hier soir. Le monde avance. Encore une fois.</p></html>');
+  await page.evaluate(()=>{window.unpaired=true;});
   await select('p','ond');
   await btn('查词').tap();
   await page.getByText('测试释义').waitFor();
-  assert.deepEqual(await call('lookup'), {title:'À Paris',url:'https://article.example/read',text:'Le monde avance.',lang:'fr',word:'monde'});
+  const {lookupId,...wordRequest} = await call('lookup');
+  assert.ok(typeof lookupId === 'string' && lookupId.length > 0);
+  assert.deepEqual(wordRequest, {title:'À Paris',url:'https://article.example/read',text:'Le monde avance.',lang:'fr',languageEvidence:'element',word:'monde',purpose:'selection',translationMode:'regular'});
   assert.equal(await btn('播放词语发音').count(), 0);
+  await page.evaluate(()=>{window.unpaired=false;});
   await btn('收藏这个词和原句').tap();
+  assert.equal((await call('saveWord')).lookupId,lookupId);
   await btn('已收藏词条').waitFor();
   assert.equal(await btn('已收藏词条').getAttribute('data-bookmark'),'saved');
   await page.evaluate(()=>{window.learningStatus='known'; window.libraryChange({type:'pd-library-change'});});
@@ -80,20 +102,39 @@ try {
   await page.evaluate(()=>{window.bookmarks=[]; window.libraryChange({type:'pd-library-change'});});
   await page.waitForFunction(()=>document.querySelector('peak-distance-learning').shadowRoot.querySelector('.sheet .mark').getAttribute('aria-pressed')==='false');
   await btn('结合原文提问').tap();
+  await page.evaluate(()=>{window.offline=true; window.missingKey=true;});
   await page.getByRole('textbox',{name:'问题'}).fill('解释这句话');
   assert.equal(await call('ask'), undefined);
+  await btn('发送问题').tap();
+  await page.getByText('请先在 Firefox 扩展设置中配置 AI 服务').waitFor();
+  assert.equal(await page.getByRole('textbox',{name:'问题'}).inputValue(),'解释这句话');
+  await page.evaluate(()=>{window.missingKey=false;});
   await btn('发送问题').tap();
   await page.getByText('带原文的回答').waitFor();
   assert.equal((await call('ask')).text,'Le monde avance.');
   await btn('保存这条回答为知识点').tap();
   assert.equal((await call('savePoint')).messageId,'turn1');
+  await page.getByRole('textbox',{name:'问题'}).fill('这个词还能怎么用？');
+  await btn('发送问题').tap();
+  await page.getByText('带上文的追问回答').waitFor();
+  assert.deepEqual((await call('ask')).history,[{role:'user',content:'解释这句话'},{role:'assistant',content:'带原文的回答'}]);
   await btn('关闭').tap();
   await select('p','Encore une fois.');
   await btn('翻译选区').tap();
   await page.getByText('测试译文').waitFor();
   assert.equal((await call('lookup')).text,'Encore une fois.');
+  assert.equal((await call('lookup')).translationMode,'regular');
+  const regularId = (await call('lookup')).lookupId;
+  await page.getByLabel('选区翻译模式').focus();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.getByText('AI 测试译文').waitFor();
+  assert.equal((await call('lookup')).translationMode,'ai');
+  assert.notEqual((await call('lookup')).lookupId,regularId);
   await btn('收藏选区').tap();
-  assert.equal((await call('saveSentence')).translation,'测试译文');
+  assert.equal((await call('saveSentence')).translation,'AI 测试译文');
+  assert.equal((await call('saveSentence')).translationService,'ai:deepseek');
+  assert.equal((await call('saveSentence')).targetLang,'zh-Hans');
   await btn('关闭').tap();
   await select('p','soir');
   const gap = await page.evaluate(()=>{
@@ -126,6 +167,26 @@ try {
   assert.equal(await confirmed.locator('svg').evaluate(s=>getComputedStyle(s).animationName),'none');
   await page.emulateMedia({reducedMotion:'no-preference'});
 
+  await show('https://article.example/foreign','<html lang="zh"><p>This is an English quotation.</p></html>');
+  await page.evaluate(()=>{window.holdLookup=true; window.backfillNotice='译文尚未补存，请先复制保留';});
+  await select('p','This is an English quotation.');
+  await btn('翻译选区').tap();
+  await page.waitForFunction(()=>!!window.completeLookup);
+  await btn('收藏选区').tap();
+  assert.equal((await call('saveSentence')).lookupId,(await call('lookup')).lookupId);
+  assert.equal((await call('saveSentence')).translation,undefined);
+  await page.evaluate(()=>window.completeLookup());
+  await page.getByText('测试译文').waitFor();
+  await page.getByText('译文尚未补存，请先复制保留').waitFor();
+  assert.equal((await call('lookup')).languageEvidence,'element');
+  assert.equal((await call('lookup')).lang,'zh');
+  await show('https://article.example/poem','<pre>Le jour se lève.\nLa ville dort encore.</pre>');
+  await select('pre','Le jour se lève.\nLa ville dort encore.');
+  await btn('翻译选区').tap();
+  await page.getByText('测试译文').waitFor();
+  assert.equal((await call('lookup')).languageEvidence,'heuristic');
+  assert.equal((await call('lookup')).text,'Le jour se lève.\nLa ville dort encore.');
+
   const article = (id,user,body) => {
     const link = id === 10 ? '<a href="/' + user + '/status/' + id + '"><time>Today</time></a>' :
       '<a href="https://m.x.com/' + user + '/status/' + id + '?launch_app_store=true">See this post</a>';
@@ -153,9 +214,12 @@ try {
     return r.fulfill({status:206,contentType:'video/mp4',headers:{'Accept-Ranges':'bytes',
       'Content-Range':`bytes ${start}-${end}/${film.length}`},body:film.subarray(start,end+1)});
   });
+  let limitedRequests = 0, platformRequests = 0;
   await page.route('**/api/timedtext?**', r => {
     const url = new URL(r.request().url()), translated = url.searchParams.has('tlang'), french = url.searchParams.get('lang')==='fr';
-    if ((french && translated) || (url.searchParams.has('nudge') && !url.searchParams.has('native'))) return r.fulfill({body:''});
+    if (translated) platformRequests++;
+    if (french && translated) { limitedRequests++; return r.fulfill({status:429,headers:{'retry-after':'120'}}); }
+    if (url.searchParams.has('nudge') && !url.searchParams.has('native')) return r.fulfill({body:''});
     const events = (french ? ['Oui. Oui.','Dans la','maison.'] : translated ? ['第一句。','第二句。','第三句。'] : ['First sentence.','Second sentence.','Third sentence.']).map((text,i) => ({
       tStartMs:i*2000,dDurationMs:2000,segs:[{utf8:text}]
     }));
@@ -165,8 +229,23 @@ try {
     '<meta name="viewport" content="width=device-width"><title>Fixture - YouTube</title><style>body{margin:0}video{width:100%;height:220px;background:black}</style>' +
     '<div id="movie_player"><video muted playsinline src="/clip.mp4"></video><div class="ytp-caption-window-container"></div><button class="ytp-subtitles-button" aria-pressed="false">CC</button></div><script>window.ytInitialPlayerResponse={videoDetails:{videoId:"'+id+'",title:"Fixture"},' +
     'playabilityStatus:{status:"OK"},captions:{playerCaptionsTracklistRenderer:{captionTracks:[{languageCode:"en",baseUrl:"https://m.youtube.com/api/timedtext?v='+id+'&lang=en"}]}}};</script>',true);
+  await page.evaluate(()=>{window.unpaired=true;});
   await btn('打开学习字幕').tap();
   const caption = page.getByLabel('当前字幕'), list = page.getByLabel('字幕列表',{exact:true});
+  async function setVideoMode(key) {
+    await page.getByLabel('字幕翻译模式').focus();
+    await page.keyboard.press(key);
+    await page.keyboard.press('Enter');
+  }
+  await caption.getByText('第一句。',{exact:true}).waitFor();
+  const platformBeforeAi = platformRequests;
+  await page.evaluate(()=>{window.missingKey=true;});
+  await setVideoMode('End');
+  await caption.getByText('请先在 Firefox 扩展设置中配置 AI 服务').waitFor();
+  assert.equal(platformRequests,platformBeforeAi);
+  assert.equal(await caption.getByText('第一句。',{exact:true}).count(),0);
+  await page.evaluate(()=>{window.missingKey=false;});
+  await setVideoMode('Home');
   await caption.getByText('第一句。',{exact:true}).waitFor();
   await page.evaluate(() => document.querySelector('video').play());
   await caption.getByRole('button',{name:'First',exact:true}).tap();
@@ -199,6 +278,7 @@ try {
   const segment = await call('ask');
   assert.equal(segment.text,'First sentence. Second sentence. Third sentence.');
   assert.equal(segment.startMs,0);assert.equal(segment.endMs,6000);
+  assert.equal(segment.cueCount,3);
   await btn('关闭').tap();
   await btn('切换学习全屏').tap();
   await page.waitForFunction(()=>document.fullscreenElement?.contains(document.querySelector('peak-distance-learning')));
@@ -250,6 +330,7 @@ try {
     document.dispatchEvent(new Event('peak-distance-track-check',{cancelable:true}));
   });
   await caption.getByRole('button',{name:'Oui',exact:true}).first().waitFor();
+  await page.getByText(/YouTube 译文请求受限（429）/).waitFor();
   assert.equal(await page.getByRole('dialog').count(),0);
   assert.equal(await page.evaluate(()=>calls.filter(m=>m.kind==='saveWord').length),before);
   await caption.getByRole('button',{name:'Oui',exact:true}).first().tap();
@@ -264,7 +345,7 @@ try {
   await spanning.getByRole('button',{name:'获取这句的译文'}).tap();
   await page.getByText('在屋里。',{exact:true}).first().waitFor();
   await btn('关闭').tap();
-  await page.waitForFunction(()=>calls.some(c=>c.kind==='lookup' && c.item.trackLang==='fr' && c.item.text==='maison.' && c.item.targetLang==='zh-Hans'));
+  await page.waitForFunction(()=>calls.some(c=>c.kind==='lookup' && c.item.trackLang==='fr' && c.item.items?.some(r=>r.parts.some(p=>p.text==='maison.')) && c.item.targetLang==='zh-Hans'));
   await caption.getByText('是。是。',{exact:true}).waitFor();
   await page.locator('video').evaluate(v=>{v.currentTime=2.1;});
   await caption.getByText('在',{exact:true}).waitFor().catch(async error => {
@@ -274,6 +355,22 @@ try {
   });
   await page.locator('video').evaluate(v=>{v.currentTime=4.1;});
   await caption.getByText('屋里。',{exact:true}).waitFor();
+  await page.evaluate(()=>{window.unpaired=false; window.offline=true;});
+  await setVideoMode('End');
+  await caption.getByText('智4000',{exact:true}).waitFor();
+  const aiBatch = await page.evaluate(()=>calls.find(c=>c.kind==='lookup' && c.item.purpose==='subtitle' && c.item.trackLang==='fr' && c.item.translationMode==='ai').item);
+  assert.equal(aiBatch.trackLang,'fr');
+  assert.equal(aiBatch.targetLang,'zh-Hans');
+  assert.equal(aiBatch.videoId,id);
+  assert.match(aiBatch.revision,/^[a-f0-9]{64}$/);
+  assert.equal(aiBatch.items[0].text,'Dans la maison.');
+  assert.deepEqual(aiBatch.items[0].parts.map(p=>[p.text,p.start,p.dur]),[['Dans la',2000,2000],['maison.',4000,2000]]);
+  assert.equal(aiBatch.items[0].parts.some(p=>p.platformText),false);
+  assert.equal(await page.evaluate(()=>prefs.translationMode),'regular');
+  assert.equal(limitedRequests,1);
+  await setVideoMode('Home');
+  await caption.getByText('屋里。',{exact:true}).waitFor();
+  assert.equal(limitedRequests,1);
   await btn('关闭学习字幕').tap();
   assert.equal(await page.locator('.ytp-subtitles-button').getAttribute('aria-pressed'),'true');
   assert.equal(await page.locator('.ytp-caption-window-container').evaluate(n=>n.style.visibility),'');
@@ -282,6 +379,61 @@ try {
   });
   await btn('打开学习字幕').tap();
   await page.getByText('请登录后观看',{exact:true}).waitFor();
+
+  // Open the same settings page and packaged entry points that Firefox presents.
+  await page.route('https://settings.example/**', route => {
+    const path = new URL(route.request().url()).pathname;
+    const scripts = {'/options-entry.js':settings,'/options.js':pairing};
+    if (path.endsWith('.js')) return route.fulfill({contentType:'application/javascript',body:scripts[path]});
+    if (path.endsWith('.css')) return route.fulfill({contentType:'text/css',body:''});
+    return route.fulfill({contentType:'text/html;charset=utf-8',body:optionsHtml});
+  });
+  await page.addInitScript(()=> {
+    if (location.hostname !== 'settings.example') return;
+    window.config = JSON.parse(sessionStorage.getItem('fixture-config') || '{}');
+    const listeners = [];
+    browser.storage = {local:{
+      get:async()=>structuredClone(config),
+      set:async changes=>{Object.assign(config,structuredClone(changes)); sessionStorage.setItem('fixture-config',JSON.stringify(config)); listeners.forEach(fn=>fn(changes,'local'));},
+      remove:async key=>{delete config[key];}
+    },onChanged:{addListener:fn=>listeners.push(fn)}};
+    browser.permissions = {request:async()=>true};
+    const runtime = browser.runtime.sendMessage;
+    browser.runtime.sendMessage = message => message.type === 'info' ?
+      Promise.resolve({status:'ok',data:{paired:false,pending:0,failed:[]}}) : runtime(message);
+  });
+  await page.goto('https://settings.example/options.html');
+  await page.getByLabel('服务商',{exact:true}).selectOption('openai');
+  await page.getByLabel('访问密钥',{exact:true}).fill('fixture-only');
+  await page.getByText('模型与接口',{exact:true}).click();
+  const model = page.locator('#ai-advanced').getByLabel('使用模型',{exact:true});
+  await model.fill('invalid model');
+  await btn('保存').click();
+  await page.getByText('请检查服务商提供的模型 ID。').waitFor();
+  await model.fill('gpt-6.1-sol');
+  await btn('保存').click();
+  await page.getByRole('slider',{name:'推理强度'}).focus();
+  await page.keyboard.press('End');
+  await btn('Fast').click();
+  await page.waitForFunction(()=>config.aiServices?.profiles.openai?.serviceTier==='fast');
+  const profile = await page.evaluate(()=>config.aiServices.profiles.openai);
+  assert.equal(profile.reasoningEffort,'max');
+  assert.equal(profile.apiKey,'fixture-only');
+  assert.equal(profile.model,'gpt-6.1-sol');
+  await page.getByRole('combobox',{name:/默认字幕翻译/}).selectOption('ai');
+  await page.getByLabel('理解语言').selectOption('fr');
+  await page.getByLabel('默认逐句暂停').check();
+  await page.waitForFunction(()=>prefs.translationMode==='ai' && prefs.targetLang==='fr' && prefs.autoPause);
+  assert.equal(await page.evaluate(()=>JSON.stringify(calls).includes('fixture-only')),false);
+  const fallback = page.getByRole('checkbox',{name:'无词典结果时自动使用 AI 查词'});
+  assert.equal(await fallback.isChecked(),false);
+  await fallback.check();
+  await page.waitForFunction(()=>config.aiLookupFallback===true);
+  assert.equal(await page.evaluate(()=>calls.some(m=>m.kind==='setPreferences' && 'aiLookupFallback' in m.item)),false);
+  await page.reload();
+  await page.waitForFunction(()=>document.querySelector('#aiLookupFallback').checked);
+  await fallback.uncheck();
+  await page.waitForFunction(()=>config.aiLookupFallback===false);
   assert.deepEqual(errors,[]);
-  console.log('Firefox content fixtures passed: article, X timeline, source snapshots, ask/save, bilingual captions, pause ownership, replay, selection, fullscreen.');
+  console.log('Firefox content fixtures passed: disconnected learning, mode switching, timed subtitle batches, platform 429 cooldown, chat history, playback, and local AI settings.');
 } finally { await browser.close(); }

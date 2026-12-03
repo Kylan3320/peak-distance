@@ -16,19 +16,19 @@
 ## 共用界面、宿主服务与存储
 
 - **界面。** [桌面词卡](../shared/lookupPopup.ts)、[字幕工作区](../shared/youtubeWorkspace.ts)、[主题变量](../shared/tokens.css)和[交互图标](../shared/readingIcons.ts)提供基线。安卓 Firefox 在页面上展示学习控件；APK 的 WebView 只加载随包的学习库、对话、设置。Windows 可用系统 WebView2 承载词卡窗口。[Android 本地界面](https://developer.android.com/develop/ui/views/layout/webapps/load-local-content) · [Tauri 的系统 WebView](https://tauri.app/reference/webview-versions/)
-- **宿主服务。** 现有词卡通过扩展 URL 加载发音页，通过扩展消息接收更新。桌面侧栏和 offscreen 翻译也依赖浏览器。安卓和 Windows 需要提供资源地址、消息传递及查询保存入口，安卓可用的常规翻译渠道仍待验证。[宿主配置](../wxt.config.ts) · [查询路由](../lib/lookupService.ts) · [翻译规格](../docs/specs/translation-learning.md)
-- **数据归属。** 安卓 App 的私有存储持有学习库；内部数据库或文件的选型仍可调整。服务凭据和调用授权由受信任的宿主管理，YouTube 网页只交换字幕、播放状态与播放动作。
+- **查词与翻译。** 安卓 Firefox 扩展后台复用桌面的词典、常规翻译、AI 客户端与字幕批译。内容脚本提交原文和用户选择的模式，后台直接访问对应服务。Firefox 无 Chrome offscreen 翻译能力时走共用的常规网络渠道。[Firefox 查询入口](firefox/learning.ts) · [桌面查询路由](../lib/lookupService.ts) · [翻译规则](../docs/specs/translation-learning.md)
+- **数据归属。** APK 的私有空间持有唯一主学习库。Firefox 的学习偏好、服务商配置、密钥和调用授权由扩展保存。APK 内主动发起的独立对话可继续使用 APK 自己已有的配置。两端密钥各自保存，库导出、配对和普通网页均不能读取另一端的密钥。
 - **整库导出与恢复。** 宿主按桌面学习库格式写出完整文件夹，并可从该文件夹恢复到 App 内的空库。[集合文档](../lib/vault/collectionFormat.ts)、[对话与材料格式](../lib/vault/chatFormat.ts)和[目录读写](../lib/vault/fs.ts)是复用入口。内部存储可独立演进，格式兼容性以[安卓学习库验收场景](specs/learning-flows.md#安卓-app-的学习库与导出)为准。
 
 ## 安卓 Firefox 与学习库
 
-Firefox 持有 YouTube 登录态、页面 DOM、播放器时钟和网页选区。移动扩展复用桌面的词卡、断句、字幕翻译、词汇状态和来源模型，适配触摸、全屏、移动站和 X 的页面切换。普通网页只处理用户主动操作的可见内容。APK 持有唯一主库、服务配置和密钥，提供收藏、对话、复习、回源以及原有整库导出恢复；升级保留现有数据。分享视频或从库内回看均交给 Firefox。旧版内嵌浏览与播放仅是历史实现，后续交付不以它为入口。
+Firefox 持有 YouTube 登录态、页面 DOM、播放器时钟和网页选区。用户在视频、文章和 X 中的实时查词、常规翻译、AI 翻译、引用提问均在扩展内完成，即使 APK 从未安装或已被系统冻结，也能取得可用服务的结果。普通网页只处理用户主动操作的可见内容。APK 负责已保存记录的查看、编辑、复习、回源、整库导出与恢复。分享视频或从库内回看均交给 Firefox。
 
-用户在 APK 发起学习时启动限时本机接收服务并进入 Firefox，系统通知可结束接收。扩展后台与 APK 首次手动配对，此后只通过手机回环地址交换明确的学习操作；不得监听局域网、复制网站 Cookie、交出 AI 密钥或让网页直接调用接收端。Firefox 普通安卓扩展的原生消息支持情况见 [Mozilla 跟踪](https://bugzilla.mozilla.org/show_bug.cgi?id=1632903)。
+从 APK 发起学习时可启动限时接收，系统通知可结束接收。手动配对仅授权扩展通过手机回环地址访问主库，包括读取收藏状态和词汇索引、保存词句和知识点、补全已收藏词的释义，以及归档已经完成的问答。实时查询、翻译和生成回答不经过本机端口。接收端不监听局域网，不交换网站 Cookie 或服务商密钥。[Mozilla 安卓原生消息支持情况](https://bugzilla.mozilla.org/show_bug.cgi?id=1632903)
 
 扩展先持久化收藏意图，使用稳定的操作标识重试。同一操作只应用一次，同词新语境单独保留。APK 确认真正提交到主库后，扩展才把书签切换为已收藏状态；接收不可用或尚未提交时保持待同步状态。恢复连接后自动补送。单条内容遭主库拒绝时单列，可重试，其余条目继续送达。
 
-本机端口在学习结束后会释放。扩展与 APK 使用配对密钥加密请求并认证回执，回执绑定当次请求。APK 主学习界面被系统销毁后结束接收并移除通知，下次从 APK 启动即可恢复。APK 的删除、学习状态、已有收藏在重访或刷新时重新读取。问答由用户显式发送，携带所选上下文，经 APK 使用当前授权配置；离线不会自动补发付费提问。协议实现见[扩展传输](firefox/wire.js)和[安卓接收端](android/app/src/main/java/io/peakdistance/mobile/FirefoxCommandServer.java)。两端的用户场景和验收以[学习规格](specs/learning-flows.md)及[交接](specs/android-v1-handoff.md)为准。
+本机端口在学习结束后释放。配对密钥加密请求并认证当次回执。APK 中的删除和学习状态在 Firefox 重访或刷新时重新读取。扩展就地显示回答，保存原文、问题和回答到待同步队列；同步重试只传已有内容，不再请求模型。[扩展传输](firefox/wire.js) · [安卓接收端](android/app/src/main/java/io/peakdistance/mobile/FirefoxCommandServer.java) · [学习场景](specs/learning-flows.md)
 
 ## 浏览器外的阅读窗口
 

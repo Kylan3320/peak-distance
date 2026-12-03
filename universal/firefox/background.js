@@ -3,8 +3,10 @@ const endpoint = 'http://127.0.0.1:48127/v1/commands';
 const pairingKey = 'receiver-token';
 const prefix = 'outbox:';
 const writes = new Set(['saveWord', 'saveSentence', 'savePoint']);
-const reads = new Set(['state', 'ask', 'lookup', 'vocabIndex']);
+const reads = new Set(['state', 'vocabIndex']);
+const live = new Set(['lookup', 'ask', 'preferences', 'setPreferences']);
 const inFlight = new Map();
+const lookingUp = new Map();
 const error = (message) => ({ status: 'error', message });
 const pending = (message = '待同步') => ({ status: 'pending', message });
 
@@ -14,7 +16,7 @@ async function token() {
 
 async function post(command, credential) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), command.kind === 'ask' ? 105000 : command.kind === 'lookup' ? 22000 : 9000);
+  const timer = setTimeout(() => controller.abort(), 9000);
   try {
     const key = await learningWire.key(credential);
     const envelope = await learningWire.seal(key, command, 'peak-distance:request:v1');
@@ -37,9 +39,17 @@ async function post(command, credential) {
 }
 
 async function outbox() {
-  const keys = await browser.storage.local.get(null);
-  return Object.entries(keys).filter(([key]) => key.startsWith(prefix)).map(([, value]) => value)
+  const keys = (await browser.storage.local.getKeys()).filter(key => key.startsWith(prefix));
+  return Object.values(await browser.storage.local.get(keys))
     .sort((a, b) => a.createdAt - b.createdAt);
+}
+
+async function queue(command, tabId, after) {
+  if (new TextEncoder().encode(JSON.stringify(command)).length > 256 * 1024)
+    throw Error('学习材料过长');
+  const row = { command, createdAt: Date.now(), tabId, after };
+  await browser.storage.local.set({ [prefix + command.id]: row });
+  return row;
 }
 
 function sameSource(saved, current) {
@@ -53,10 +63,13 @@ function deliver(row) {
   const delivery = (async () => {
     const credential = await token();
     if (!credential) return pending('已暂存，请在扩展设置中配对');
-    const reply = await post(command, credential);
+    // A saved answer or late definition must follow the record it belongs to.
+    const dependency = row.after && (await browser.storage.local.get(prefix + row.after))[prefix + row.after];
+    const prerequisite = dependency && await deliver(dependency);
+    const reply = prerequisite && prerequisite.status !== 'saved' ? prerequisite : await post(command, credential);
     if (reply.status === 'saved') {
       await browser.storage.local.remove(prefix + command.id);
-      if (row.tabId !== undefined)
+      if (row.tabId !== undefined && writes.has(command.kind))
         void browser.tabs.sendMessage(row.tabId, { type: 'pd-library-change' }).catch(() => {});
       return reply;
     }
@@ -68,6 +81,50 @@ function deliver(row) {
   })().finally(() => inFlight.delete(command.id));
   inFlight.set(command.id, delivery);
   return delivery;
+}
+
+async function runLive(command, tabId) {
+  const { kind, item } = command;
+  if (kind === 'lookup' && item.lookupId && (item.word || item.purpose === 'selection')) {
+    const key = tabId + ':' + item.lookupId;
+    const saves = [];
+    lookingUp.set(key, saves);
+    try {
+      const reply = await firefoxLearning.learningRequest(kind, item);
+      const hit = reply.data;
+      if (hit?.definition || typeof hit?.translation === 'string') {
+        const values = item.word ? { definition: hit.definition, result: hit.result } :
+          { translation: hit.translation, translationSource: hit.source, translationService: hit.translationService,
+            detectedLang: hit.detectedLang, targetLang: hit.targetLang };
+        const recorded = await Promise.allSettled(saves.map(async saved => {
+          const parent = await saved;
+          const enriched = { ...parent.command.item, ...values };
+          const row = await queue({ id: crypto.randomUUID(), kind: item.word ? 'enrichWord' : 'enrichSelection',
+            item: enriched }, undefined, parent.command.id);
+          void deliver(row);
+        }));
+        if (recorded.some(outcome => outcome.status === 'rejected'))
+          return { ...reply, message: '查译已完成，本次收藏未能暂存完整释义' };
+      }
+      return reply;
+    } finally { lookingUp.delete(key); }
+  }
+  const reply = await firefoxLearning.learningRequest(kind, item);
+  if (kind !== 'ask' || !reply.data?.answer) return reply;
+  const source = {};
+  for (const field of ['title', 'text', 'url', 'word', 'definition', 'lang', 'targetLang', 'videoId', 'trackId', 'trackKind',
+    'trackLang', 'startMs', 'endMs', 'from', 'to', 'cueCount']) {
+    if (item[field] !== undefined) source[field] = item[field];
+  }
+  const { answer, messageId, conversationId } = reply.data;
+  try {
+    const row = await queue({ id: crypto.randomUUID(), kind: 'archiveTurn',
+      item: { ...source, question: item.question.trim(), answer, messageId, conversationId, createdAt: Date.now() } }, tabId);
+    void deliver(row);
+  } catch {
+    return { ...reply, message: '回答尚未存入待同步记录，请先复制保留' };
+  }
+  return reply;
 }
 
 let draining;
@@ -84,6 +141,8 @@ function drain(retryFailures = false) {
 async function handle(message, sender) {
   if (sender.id !== browser.runtime.id || !message) return error('无效来源');
   if (sender.url === browser.runtime.getURL('options.html')) {
+    if (message.type === 'pd-command' && ['preferences', 'setPreferences'].includes(message.kind))
+      return firefoxLearning.learningRequest(message.kind, message.item ?? {});
     if (message.type === 'pair') {
       const value = String(message.token || '').trim();
       if (!/^[A-Za-z0-9_-]{43}$/.test(value)) return error('请粘贴 APK 中的完整配对码');
@@ -107,22 +166,41 @@ async function handle(message, sender) {
     return { status: 'ok', data: { paired: Boolean(await token()), pending: rows.length - failed.length, failed } };
   }
   if (message.type !== 'pd-command' || !sender.tab || sender.frameId !== 0 ||
-      !/^https?:\/\//.test(sender.url || '') || (!writes.has(message.kind) && !reads.has(message.kind))) {
+      !/^https?:\/\//.test(sender.url || '') || (!writes.has(message.kind) && !reads.has(message.kind) && !live.has(message.kind))) {
     return error('无效的学习操作');
   }
   if (!message.item || typeof message.item !== 'object' || Array.isArray(message.item)) return error('缺少学习内容');
-  const command = { id: crypto.randomUUID(), kind: message.kind, item: message.item };
+  const command = { id: crypto.randomUUID(), kind: message.kind, item: { ...message.item } };
   if (new TextEncoder().encode(JSON.stringify(command)).length > 256 * 1024)
     return error('所选内容过长，请缩短选区');
+  if (live.has(command.kind)) return runLive(command, sender.tab.id);
+  const lookupId = command.item.lookupId;
+  delete command.item.lookupId;
+  const prefsPromise = firefoxLearning.learningRequest('preferences', {});
+  const prepareWrite = async () => {
+    if (!command.item.targetLang) command.item.targetLang = (await prefsPromise).data.targetLang;
+    let dependency;
+    if (command.kind === 'savePoint' && command.item.messageId) {
+      dependency = (await outbox()).find(row => row.command.kind === 'archiveTurn' &&
+        row.command.item.messageId === command.item.messageId && row.command.item.conversationId === command.item.conversationId);
+    }
+    return queue(command, sender.tab.id, dependency?.command.id);
+  };
   if (writes.has(command.kind)) {
-    const row = { command, createdAt: Date.now(), tabId: sender.tab.id };
-    // Each user action has a separate key so concurrent tabs cannot overwrite one another.
-    await browser.storage.local.set({ [prefix + command.id]: row });
-    return deliver(row);
+    const saved = prepareWrite();
+    if ((command.kind === 'saveWord' && !command.item.definition) ||
+        (command.kind === 'saveSentence' && !command.item.videoId && !command.item.translation)) {
+      lookingUp.get(sender.tab.id + ':' + lookupId)?.push(saved);
+    }
+    return deliver(await saved);
   }
+  const prefs = (await prefsPromise).data;
+  if (command.kind === 'vocabIndex' && !prefs.markingEnabled)
+    return { status: 'ok', data: { items: [], enabled: false, theme: prefs.theme } };
+  if (command.kind !== 'vocabIndex' && !command.item.targetLang) command.item.targetLang = prefs.targetLang;
   const credential = await token();
   if (command.kind === 'state') {
-    const row = (await outbox()).find(row => sameSource(row.command.item, command.item));
+    const row = (await outbox()).find(row => writes.has(row.command.kind) && sameSource(row.command.item, command.item));
     if (row?.failure) return error(row.failure);
     if (row) {
       void drain();
@@ -132,7 +210,10 @@ async function handle(message, sender) {
   if (!credential) return error('请先在扩展设置中配对学习库');
   const result = await post(command, credential);
   if (result.status === 'pending') return error(result.message || '请在 APK 开启接收后重试');
-  if (result.status === 'ok' && command.kind === 'vocabIndex') void drain();
+  if (result.status === 'ok' && command.kind === 'vocabIndex') {
+    void drain();
+    return { ...result, data: { items: result.data?.items ?? [], enabled: true, theme: prefs.theme } };
+  }
   return result;
 }
 

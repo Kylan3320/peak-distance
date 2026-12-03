@@ -3,9 +3,11 @@ import { segmentWords } from '../../../shared/tokenize';
 import { isLanguageTag } from '../../../shared/languages';
 import { videoContextUrl } from '../../../shared/vocab';
 import type { SourceFragment, SubtitleViews } from '../../../shared/protocol';
-import type { DisplayUnit } from '../../../shared/subtitleLines';
+import { joinSubtitleLines, type DisplayUnit } from '../../../shared/subtitleLines';
+import type { SubtitleTranslationRecord, SubtitleVariant } from '../../../shared/messages';
+import { subtitleIssue, subtitleIssueLabel } from '../../../shared/subtitleRecovery';
 import { clock } from '../../android/web/icons';
-import { command, type Item } from './context';
+import { command, preferences, type Item, type Preferences, type Reply, type TranslationMode } from './context';
 import { LearningCard } from './card';
 import { layout, predict } from './subtitles';
 import { action, el, pressed } from './ui';
@@ -26,11 +28,15 @@ export class Watch {
   private study?: ReturnType<typeof layout>;
   private aligned: SourceFragment[] = [];
   private frozen = new Map<number, readonly DisplayUnit[]>();
-  private translations = new Map<string, {text: string; source?: string}>();
-  private allowRegular = false;
-  private regularJob = '';
-  private regularError = '';
-  private manualCue = -1;
+  private translations = new Map<number, SubtitleTranslationRecord>();
+  private mode: TranslationMode = 'regular';
+  private videoMode?: TranslationMode;
+  private translationJob = '';
+  private translationError = '';
+  private failures = new Map<number,string>();
+  private retryTimer = 0;
+  private revision = '';
+  private platformNotice = '';
   private target = 'zh-Hans';
   private bilingual = true;
   private autoPause = false;
@@ -41,7 +47,6 @@ export class Watch {
   private restore?: {ms: number; paused: boolean; displayMs?: number};
   private stopped?: {ms: number; displayMs: number};
   private settingsRead = 0;
-  private preferenceLang = '';
   private sourceLabel = '';
   private platformPending = false;
   private localPending = false;
@@ -68,6 +73,7 @@ export class Watch {
   private rows = el('div', 'rows');
   private status = el('p', 'notice');
   private range = el('div', 'range');
+  private modeSelect = el('select');
   private step = action('step', '逐句暂停', () => {
     this.autoOverride = true;
     this.autoPause = !this.autoPause;
@@ -96,12 +102,23 @@ export class Watch {
     this.surface();
     if (this.expanded) { this.drawRows(true); this.center(); }
   }, 'launcher');
-  private retry = action('replay', '重新读取字幕', () => this.acquire());
+  private retry = action('replay', '重新读取字幕', () => {
+    if (this.request) this.acquire(); else this.refreshPreferences();
+  });
   constructor(private app: HTMLElement, private card: LearningCard, private marks: import('./marks').FirefoxMarks) {
     this.launcher.hidden = this.caption.hidden = this.pane.hidden = this.expand.hidden = true;
     this.caption.setAttribute('aria-label', '当前字幕');
     this.pane.setAttribute('aria-label', '字幕列表');
     const tools = el('div', 'tools');
+    this.modeSelect.setAttribute('aria-label','字幕翻译模式');
+    this.modeSelect.add(new Option('本视频 · 常规翻译','regular'));
+    this.modeSelect.add(new Option('本视频 · AI 翻译','ai'));
+    this.modeSelect.onchange = event => {
+      if (!event.isTrusted || !this.active) return;
+      this.videoMode = this.mode = this.modeSelect.value as TranslationMode;
+      this.card.close(false);
+      this.acquire();
+    };
     tools.append(action('prev', '上一句', () => this.jump(Math.max(0, this.index - 1))),
       action('replay', '重播当前句', () => this.jump(this.index, true)),
       action('next', '下一句', () => this.jump(Math.min((this.study?.rows.length ?? 1) - 1, this.index + 1))),
@@ -112,7 +129,7 @@ export class Watch {
           const frame = player() || video()?.parentElement;
           void frame?.requestFullscreen().catch(() => { this.status.textContent = '播放器无法进入全屏'; });
         }
-      }), this.retry);
+      }), this.retry, this.modeSelect);
     this.status.setAttribute('role', 'status');
     this.rows.addEventListener('wheel', () => { this.follow = false; pressed(this.locate, false); }, {passive:true});
     this.rows.addEventListener('touchmove', () => { this.follow = false; pressed(this.locate, false); }, {passive:true});
@@ -178,21 +195,13 @@ export class Watch {
         owned.media.paused && Math.abs(owned.t - owned.media.currentTime) < .18)
       mediaPromise(owned.media, () => { this.status.textContent = '请轻点播放器继续'; });
   }
-  translated(item: Item) {
-    if (!item.translation || !this.source || item.videoId !== this.id || item.trackId !== this.source.id) return;
-    this.translations.set(item.text, {text:item.translation, source:item.translationSource});
-    this.regularError = '';
-    this.allowRegular = true;
-    this.manualCue = this.study?.rows.findIndex(row => row.from === item.from && row.to === item.to) ?? -1;
-    this.refreshTranslations();
-    this.fillNearby();
-  }
   private sync() {
     const id = watchId();
     if (this.id !== id) {
       const previous = this.id;
       this.stop();
       this.id = id;
+      this.videoMode = undefined;
       this.autoOverride = this.autoByVideo.has(id);
       this.autoPause = this.autoByVideo.get(id) ?? false;
       if (previous) this.card.reset();
@@ -203,7 +212,7 @@ export class Watch {
         this.active = true;
         this.expanded = visit.expanded;
         this.surface();
-        this.acquire();
+        this.refreshPreferences();
       }
     }
     this.position();
@@ -252,7 +261,6 @@ export class Watch {
     this.resume = undefined;
     this.restore = undefined;
     this.stopped = undefined;
-    this.preferenceLang = '';
     this.preferredTrack = '';
     this.settingsRead++;
     this.armed = this.replayEnd = this.pinned = -1;
@@ -267,8 +275,10 @@ export class Watch {
     this.source = undefined;
     this.frozen.clear();
     this.translations.clear();
-    this.manualCue = -1;
-    this.regularJob = this.regularError = '';
+    this.failures.clear();
+    clearTimeout(this.retryTimer);
+    this.retryTimer = 0;
+    this.translationJob = this.translationError = this.platformNotice = this.revision = '';
     this.aligned = [];
     this.sourceLabel = '';
     this.platformPending = this.localPending = false;
@@ -283,30 +293,40 @@ export class Watch {
     if (this.active) { this.visits.delete(this.id); this.card.close(); this.stop(); return; }
     this.active = this.expanded = true;
     this.surface();
-    this.acquire();
     this.refreshPreferences();
   }
   refreshPreferences() {
     if (!this.active) return;
     const id = this.id, revision = ++this.settingsRead;
-    const item = this.item(Math.max(0,this.index)) ?? {title:document.title, text:'', url:location.href};
-    void command('state', item).then(({data,status}) => {
+    void preferences().then(({data,message}) => {
       if (!this.active || id !== this.id || revision !== this.settingsRead) return;
-      if (!data || status === 'error') { this.allowRegular = false; return; }
-      this.app.classList.toggle('classic', data.theme === 'classic');
-      this.allowRegular = true;
-      this.regularError = '';
-      if (!this.autoOverride) this.autoPause = data.autoPause === true;
-      pressed(this.step, this.autoPause);
-      const target = data.targetLang || 'zh-Hans', bilingual = data.translation !== false;
-      if (target !== this.target || bilingual !== this.bilingual) {
-        this.target = target; this.bilingual = bilingual; this.acquire();
-      } else this.fillNearby();
+      if (!data) { this.status.textContent = message || '无法读取 Firefox 字幕设置'; return; }
+      this.applyPreferences(data);
     });
+  }
+  private applyPreferences(data: Preferences) {
+    this.app.classList.toggle('classic', data.theme === 'classic');
+    if (!this.autoOverride) this.autoPause = data.autoPause;
+    pressed(this.step, this.autoPause);
+    const mode = this.videoMode ?? data.translationMode;
+    const changed = data.targetLang !== this.target || data.translation !== this.bilingual || mode !== this.mode;
+    this.target = data.targetLang;
+    this.bilingual = data.translation;
+    this.mode = this.modeSelect.value = mode;
+    if (!this.request || changed) {
+      if (changed) this.card.close(false);
+      this.acquire();
+    } else {
+      if (!this.retryTimer && this.translationError) {
+        this.translationError = '';
+        this.failures.clear();
+      }
+      this.fillNearby();
+    }
   }
   private dispatch(stop = false) {
     document.dispatchEvent(new CustomEvent('peak-distance-caption-request', {detail:JSON.stringify({
-      id:this.id, request:this.request, track:this.preferredTrack, target:this.bilingual ? this.target : '', stop,
+      id:this.id, request:this.request, track:this.preferredTrack, target:this.bilingual && this.mode === 'regular' ? this.target : '', stop,
     })}));
   }
   private acquire() {
@@ -327,22 +347,22 @@ export class Watch {
       this.aligned = d.aligned;
       this.platformPending = false;
       this.sourceLabel = String(d.label);
+      if (Number.isFinite(d.retryAt) && d.retryAt > Date.now()) {
+        this.platformNotice = 'YouTube 译文请求受限（429），已切换到常规翻译。平台重试时间 ' + new Date(d.retryAt).toLocaleTimeString();
+      }
       this.rebuild();
     }
-    if (d.type !== 'blocks' || !Array.isArray(d.blocks) || !d.blocks.length || !isLanguageTag(d.lang) ||
+    if (d.type !== 'blocks' || !Array.isArray(d.blocks) || !d.blocks.length || !isLanguageTag(d.lang) || typeof d.revision !== 'string' ||
         typeof d.trackId !== 'string' || !['manual','asr'].includes(d.kind)) return;
     this.clearTrack();
-    this.platformPending = this.bilingual && this.target.toLowerCase() !== d.lang;
+    this.revision = d.revision;
+    this.platformPending = this.mode === 'regular' && this.bilingual && this.target.toLowerCase() !== d.lang;
     this.localPending = true;
     const signal = this.controller!.signal;
     const source = this.source = {id:d.trackId, lang:d.lang, kind:d.kind, title:d.title || document.title.replace(/ - YouTube$/, '')};
     const blocks = d.blocks as SourceFragment[];
     this.views = buildSubtitleViews(blocks, source.kind, source.lang);
     this.rebuild();
-    if (this.preferenceLang !== source.lang) {
-      this.preferenceLang = source.lang;
-      this.refreshPreferences();
-    }
     void buildSegmentedSubtitleViews(blocks, source.kind, source.lang, passages => predict(passages, signal))
       .then(views => {
         if (signal.aborted || source !== this.source) return;
@@ -354,7 +374,7 @@ export class Watch {
   private rebuild() {
     if (!this.source || !this.views) return;
     this.study = layout(this.views, this.aligned, this.source.lang, this.target, this.frozen, this.translations);
-    this.status.textContent = '';
+    this.status.textContent = this.platformNotice;
     this.unit = -1;
     this.drawRows(true);
     this.tick(true);
@@ -362,44 +382,92 @@ export class Watch {
   private item(index: number): Item | undefined {
     const row = this.study?.rows[index], t = this.source;
     if (!row || !t || this.id !== watchId()) return;
-    const fallback = this.translations.get(row.text);
-    const platform = this.study!.platform[index]!, parts = this.study!.partsByCue[index]!;
-    const sources = new Set(parts.map((p,n) => platform[n] ? this.sourceLabel : this.translations.get(p.text)?.source).filter(Boolean));
+    const record = this.translations.get(index);
+    const label = (source: string) => source === 'youtube' ? this.sourceLabel : source === 'ai' ? 'AI 翻译' :
+      source === 'browser-native' ? '浏览器内置翻译' : 'Google 常规翻译';
+    const lines = record ? [...new Set(record.lineSources.map(label))].join(' + ') : undefined;
+    const translationSource = record?.fullSource && this.mode === 'regular' ?
+      '逐块字幕 + 整句译文（降级） · ' + lines + ' / ' + label(record.fullSource) : lines ?? (row.translation ? this.sourceLabel : undefined);
     return { title:t.title, text:row.text, videoId:this.id, trackId:t.id, trackKind:t.kind, trackLang:t.lang, uniqueLegacyCue:row.uniqueLegacyCue,
-      lang:t.lang, url:videoContextUrl(this.id,row.start), startMs:row.start, endMs:row.start + row.dur,
-      from:row.from, to:row.to, translation:fallback?.text || row.translation, translationSource:fallback?.source || [...sources].join(' + ') || undefined };
+      lang:t.lang, languageEvidence:'track', url:videoContextUrl(this.id,row.start), startMs:row.start, endMs:row.start + row.dur,
+      from:row.from, to:row.to, translation:row.translation, translationSource, targetLang:this.target };
+  }
+  private async fetchRows(ids: number[], variant: SubtitleVariant): Promise<string> {
+    const study = this.study!, ref = this.item(ids[0]!)!;
+    const items = ids.map(id => {
+      const {text,from,to} = study.rows[id]!;
+      const parts = study.partsByCue[id]!.map((part,n) => {
+        const platformText = study.platform[id]![n];
+        return platformText ? {...part,platformText} : part;
+      });
+      return {id,text,from,to,parts};
+    });
+    const reply = await command('lookup',{...ref,purpose:'subtitle', translationMode:this.mode, variant, items, revision:this.revision});
+    if (this.study !== study) return '字幕已经更新，请重新选择';
+    const data = reply.data;
+    for (const record of data?.translations ?? []) {
+      // A completed full-sentence request also owns its aligned lines.
+      if (record.full || !this.translations.get(record.id)?.full) this.translations.set(record.id,record);
+      this.failures.delete(record.id);
+    }
+    const missing = ids.filter(id => !data?.translations?.some(r => r.id === id));
+    let message = '';
+    for (const id of missing) {
+      const failure = data?.failures?.[id] ?? data?.failure ?? (data?.error ? {ok:false as const,error:data.error,retryAt:data.retryAt} : undefined);
+      const issue = subtitleIssue(failure);
+      message = reply.message || subtitleIssueLabel(issue);
+      this.failures.set(id,message);
+      if (issue === 'cooldown') {
+        this.translationError = subtitleIssueLabel(issue);
+        clearTimeout(this.retryTimer);
+        this.retryTimer = window.setTimeout(() => {
+          this.retryTimer = 0;
+          this.translationError = '';
+          this.failures.clear();
+          this.fillNearby();
+        }, Math.min(2147483647, Math.max(1000, (failure?.retryAt ?? Date.now()+60_000)-Date.now())));
+      } else if (issue === 'setup') this.translationError = message;
+    }
+    this.refreshTranslations();
+    return message;
+  }
+  async translateSentence(item: Item): Promise<Reply> {
+    const study = this.study;
+    if (this.retryTimer) return {status:'error',message:this.translationError};
+    if (!study || item.videoId !== this.id || item.trackId !== this.source?.id || this.localPending) {
+      return {status:'error',message:'字幕正在更新，请重新选择'};
+    }
+    const first = study.rows.findIndex(row => row.from === item.from);
+    const last = study.rows.findIndex(row => row.to === item.to);
+    if (first < 0 || last < first) return {status:'error',message:'无法定位这段字幕，请重新选择'};
+    for (let start = first; start <= last; start += 8) {
+      const ids = study.rows.slice(start, Math.min(start+8,last+1)).map((_,i) => start+i);
+      const message = await this.fetchRows(ids,'B');
+      if (message) return {status:'error',message};
+    }
+    this.failures.clear();
+    this.translationError = '';
+    this.fillNearby();
+    const rows = study.rows.slice(first,last+1);
+    const source = [...new Set(rows.map((_,i) => this.item(first+i)?.translationSource))].filter(Boolean).join(' + ');
+    return {status:'ok',data:{translation:joinSubtitleLines(rows.map(row => row.translation), this.target),source}};
   }
   private fillNearby() {
-    if (!this.active || !this.allowRegular || !this.bilingual || this.platformPending || this.localPending ||
-        !this.study || this.unit < 0 || this.regularError || this.regularJob || document.hidden || this.source?.lang === this.target.toLowerCase()) return;
-    const revision = this.regularJob = this.request;
-    const source = this.source;
-    const run = async () => {
-      while (this.request === revision && this.study && this.unit >= 0 && !document.hidden && !this.localPending && !this.platformPending) {
-        const study = this.study;
-        const neighbors = study.units.slice(this.unit,this.unit+3);
-        const refs = neighbors.flatMap(u => u.parts);
-        if (this.manualCue >= 0) {
-          const cue = this.manualCue;
-          refs.unshift(...(study.partsByCue[cue] || []).map((_,part) => ({cue,part})));
-        }
-        const missing = refs.find(({cue,part}) => !study.rows[cue]?.segmentationFallback && !study.line(cue,part));
-        if (!missing) break;
-        const part = study.partsByCue[missing.cue]![missing.part]!, ref = this.item(missing.cue);
-        if (!ref) break;
-        const result = await command('lookup', {...ref, text:part.text, from:part.from, to:part.to, uniqueLegacyCue:false,
-          targetLang:this.target, startMs:part.start, endMs:part.start+part.dur, url:videoContextUrl(this.id,part.start)});
-        if (revision !== this.request || this.regularJob !== revision || source !== this.source) return;
-        if (typeof result.data?.translation !== 'string' || !result.data.translation.trim()) {
-          this.regularError = result.message || '常规翻译暂不可用';
-          this.refreshTranslations();
-          break;
-        }
-        this.translations.set(part.text,{text:result.data.translation,source:result.data.source || '常规翻译'});
-        this.refreshTranslations();
-      }
-    };
-    void run().finally(() => { if (this.regularJob === revision) this.regularJob = ''; });
+    if (!this.active || !this.bilingual || this.platformPending || this.localPending || !this.study || this.unit < 0 ||
+        this.translationError || this.translationJob || document.hidden || this.source?.lang === this.target.toLowerCase()) return;
+    const study = this.study;
+    const missing = (unit: DisplayUnit) => unit.parts.filter(({cue,part}) => !study.rows[cue]?.segmentationFallback &&
+      !this.failures.has(cue) && !study.line(cue,part)).map(ref => ref.cue);
+    const current = missing(study.units[this.unit]!);
+    const nearby = current.length ? current : study.units.slice(this.unit+1,this.unit+3).flatMap(missing);
+    const ids = [...new Set(nearby)].slice(0,8);
+    if (!ids.length) return;
+    const request = this.translationJob = this.request;
+    void this.fetchRows(ids,'A').finally(() => {
+      if (this.translationJob !== request) return;
+      this.translationJob = '';
+      this.fillNearby();
+    });
   }
   private refreshTranslations() {
     this.paintCaptionTranslation();
@@ -415,13 +483,14 @@ export class Watch {
     if (!unit || !this.bilingual || !this.caption.firstChild || this.source?.lang === this.target.toLowerCase()) return;
     const text = this.study!.screen(unit);
     let line = this.caption.querySelector<HTMLElement>('.subline');
-    if (!text && !this.regularError) { line?.remove(); return; }
+    const error = this.translationError || unit.parts.map(({cue}) => this.failures.get(cue)).find(Boolean);
+    if (!text && !error) { line?.remove(); return; }
     if (!line) {
       line = el('div','subline');
       line.onclick = () => line!.classList.toggle('expanded');
       this.caption.append(line);
     }
-    line.textContent = text || this.regularError;
+    line.textContent = text || error || '';
   }
   private paintRowTranslation(slot: HTMLElement, i: number, item: Item) {
     const row = this.study?.rows[i];
@@ -550,7 +619,10 @@ export class Watch {
         this.paintRowTranslation(slot,i,item);
         body.append(slot);
         row.append(time, body);
-        if (!this.selecting) row.append(action('more', '原句、翻译与收藏', () => this.card.inspect(item)));
+        if (!this.selecting) row.append(action('more', '原句、翻译与收藏', () => {
+          const latest = this.item(i);
+          if (latest) this.card.inspect(latest);
+        }));
         this.rows.append(row);
       }
       if (start + 40 < rows.length) this.rows.append(pageButton(1));
@@ -581,7 +653,7 @@ export class Watch {
     const start = this.item(a), last = this.item(b);
     if (!start || !last) return;
     const rows = this.study!.rows.slice(a,b+1);
-    const item: Item = {...start, uniqueLegacyCue:a === b && start.uniqueLegacyCue, text:rows.map(r => r.text).join(/^(zh|ja)/.test(start.trackLang!) ? '' : ' '),
+    const item: Item = {...start, cueCount:rows.length, uniqueLegacyCue:a === b && start.uniqueLegacyCue, text:rows.map(r => r.text).join(/^(zh|ja)/.test(start.trackLang!) ? '' : ' '),
       endMs:last.endMs, to:last.to, translation:rows.every(r => r.translation) ? rows.map(r => r.translation).join(' ') : undefined};
     this.range.append(action('chat','就所选字幕提问', () => this.card.ask(item)), action('book','查看或收藏所选字幕', () => this.card.inspect(item)));
   }

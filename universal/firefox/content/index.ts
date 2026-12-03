@@ -1,4 +1,4 @@
-import { command, pageSelection, type SelectionRef } from './context';
+import { command, pageSelection, preferences, type SelectionRef } from './context';
 import { action, css, el, paintBookmark } from './ui';
 import { LearningCard } from './card';
 import { Watch } from './watch';
@@ -14,7 +14,8 @@ const app = el('div', 'app');
 app.lang = 'zh-CN';
 shadow.append(style, app);
 let watch: Watch | undefined;
-const card = new LearningCard(app, () => watch?.pauseForCard(), allow => watch?.closeCard(allow), item => watch?.translated(item));
+const card = new LearningCard(app, () => watch?.pauseForCard(), allow => watch?.closeCard(allow),
+  async item => watch ? watch.translateSentence(item) : {status:'error',message:'无法定位这段字幕'});
 const pill = el('div', 'pill');
 pill.hidden = true;
 pill.setAttribute('role', 'toolbar');
@@ -65,7 +66,7 @@ function selectionChanged() {
     return;
   }
   const range = s.getRangeAt(0);
-  const candidate = pageSelection(range);
+  const candidate = pageSelection(range,s.toString());
   if (!candidate) { hide(); return; }
   const previousKey = key;
   key = JSON.stringify([location.href, candidate.excerpt.url, candidate.excerpt.text, candidate.focus.text]);
@@ -190,7 +191,11 @@ document.addEventListener('keydown', e => {
 window.addEventListener('resize', () => { if (!pill.hidden) schedule(); });
 document.addEventListener('scroll', () => { if (!pill.hidden) schedule(); }, {capture:true,passive:true});
 window.addEventListener('popstate', navigation);
-function resumed() { navigation(); card.refresh(); refreshPill?.(); watch?.refreshPreferences(); void marks.refresh(); }
+function applyTheme() {
+  void preferences().then(({data}) => { if (data) app.classList.toggle('classic',data.theme === 'classic'); });
+}
+applyTheme();
+function resumed() { navigation(); card.refresh(); refreshPill?.(); applyTheme(); watch?.refreshPreferences(); void marks.refresh(); }
 window.addEventListener('pageshow', resumed);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) resumed(); });
 browser.runtime.onMessage.addListener(message => { if (message?.type === 'pd-library-change') { card.refresh(); refreshPill?.(); void marks.refresh(); } });

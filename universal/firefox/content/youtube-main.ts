@@ -1,6 +1,7 @@
 import { alignBlockTranslations, parseJson3 } from '../../../shared/cues';
 import { captionTrackOf, normTrackKey, trackOfUrl, type PlayerCaptionTrack } from '../../../shared/subtitleTracker';
 import type { SourceFragment } from '../../../shared/protocol';
+import { retryAfter } from '../../../lib/translationDeadline';
 
 // Page-world boundary. Only read the current watch page's player and its caption resources.
 // Cookie-bearing URLs never leave this world.
@@ -25,6 +26,7 @@ type Player = HTMLElement & {
 const currentId = () => location.pathname === '/watch' ? new URL(location.href).searchParams.get('v') : null;
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 let run: AbortController | undefined;
+let platformRetryAt = 0;
 
 function captionURL(raw: string, id: string): URL | undefined {
   if (!raw) return;
@@ -83,13 +85,14 @@ async function acquire(id: string, target: string, request: string, preferred: s
     if (direct) urls.add(direct.href);
     return urls;
   }
-  async function read(raw: string) {
+  async function read(raw: string, translated = false) {
     const remaining = deadline - Date.now();
     if (remaining <= 0 || !active()) throw Error('字幕请求超时');
     const u = new URL(raw);
     u.searchParams.set('fmt', 'json3');
     own.add(u.href);
     const response = await fetch(u, { credentials: 'include', signal: AbortSignal.any([signal, AbortSignal.timeout(Math.min(10_000,remaining))]) });
+    if (translated && response.status === 429) platformRetryAt = Math.max(Date.now()+1000, retryAfter(response));
     if (!response.ok) throw Error('字幕请求失败（HTTP ' + response.status + '）');
     const body = await response.text();
     if (!body.trim()) throw Error('YouTube 返回了空字幕');
@@ -132,7 +135,9 @@ async function acquire(id: string, target: string, request: string, preferred: s
           const canonical = new URL(rawUrl);
           canonical.hostname = 'www.youtube.com';
           const trackId = normTrackKey(canonical.href, location.href);
-          post('blocks', { blocks, trackId, lang: track.lang, kind: track.kind, title: response?.videoDetails?.title });
+          const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(blocks)));
+          const revision = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,'0')).join('');
+          post('blocks', { blocks, trackId, revision, lang: track.lang, kind: track.kind, title: response?.videoDetails?.title });
           if (!target || target.toLowerCase() === track.lang) return;
           const choices = new Set<string>();
           const matches = tracks.filter(t => t.lang === target.toLowerCase() ||
@@ -144,15 +149,16 @@ async function acquire(id: string, target: string, request: string, preferred: s
           choices.add(automatic.href);
           for (const src of choices) {
             if (!active()) return;
+            if (Date.now() < platformRetryAt) break;
             try {
-              const aligned = alignBlockTranslations(blocks, await read(src));
+              const aligned = alignBlockTranslations(blocks, await read(src, true));
               if (aligned.some(c => c.zh)) {
                 post('translation', { trackId, aligned, label: src === automatic.href ? 'YouTube 自动翻译' : 'YouTube 字幕' });
                 return;
               }
-            } catch { /* Unavailable platform translation leaves user-triggered regular translation available. */ }
+            } catch { /* Try the next platform track, then continue with regular translation. */ }
           }
-          post('translation', { trackId, aligned: [], label: '' });
+          post('translation', { trackId, aligned: [], label: '', retryAt: platformRetryAt > Date.now() ? platformRetryAt : undefined });
           return;
         }
         // Prefer the site-provided resource. Only activate its native captions

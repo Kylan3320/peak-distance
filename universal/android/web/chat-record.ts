@@ -1,0 +1,82 @@
+import { editChatMaterial, emptyChat, parseAnswerCitations, type ChatMessageRecord, type ChatRecord } from '@/shared/chat';
+import { chatToVaultRecord, type VaultChatRecord } from '@/shared/vault';
+import type { KnowledgeRecord } from '@/shared/knowledge';
+import { selectionMaterial } from '../../selectionMaterial';
+import type { LibraryItem, MobileChat } from './library';
+
+export interface ArchivedTurn extends LibraryItem {
+  conversationId: string;
+  messageId: string;
+  question: string;
+  answer: string;
+  createdAt?: number;
+}
+
+export function attach(chat: ChatRecord, item: LibraryItem & {cueCount?: number}): boolean {
+  const attachment = selectionMaterial(item);
+  if (!attachment) return false;
+  editChatMaterial(chat, attachment);
+  return true;
+}
+
+export function appendTurn(record: VaultChatRecord, edit: ChatRecord, archived?: ArchivedTurn) {
+  const now = archived?.createdAt ?? Date.now();
+  if (!record.id) {
+    record.id = archived?.conversationId ?? crypto.randomUUID();
+    record.title = Array.from(edit.draft.trim().replace(/\s+/g, ' ')).slice(0, 40).join('');
+  }
+  const turnId = crypto.randomUUID(), mat = record.snapshots.find(s => s.version === record.activeSnapshotVersion);
+  record.messages.push({
+    id: crypto.randomUUID(), turnId, at: now, role: 'user', text: edit.draft.trim(),
+    ...(mat && { snapshotVersion: mat.version, segmentIndex: 0, scopeLabel: mat.label }),
+    ...(edit.pendingQuote && { quote: structuredClone(edit.pendingQuote) }),
+  });
+  const answer: ChatMessageRecord = {
+    id: archived?.messageId ?? crypto.randomUUID(), turnId, at: now, role: 'assistant',
+    ...(archived ? {text: archived.answer, state: 'done'} : {text: '', requestId: crypto.randomUUID(), state: 'streaming'}),
+  };
+  record.messages.push(answer);
+  record.updatedAt = now;
+  return answer;
+}
+
+export function archiveTurn(previous: MobileChat | undefined, item: ArchivedTurn): MobileChat | undefined {
+  if (previous?.messages.some(m => m.role === 'assistant' && m.id === item.messageId)) return;
+  if (![item.messageId, item.conversationId].every(id => typeof id === 'string' && id.trim() && !/[\r\n]/.test(id)) ||
+      typeof item.title !== 'string' || !item.question?.trim() || !item.answer?.trim() ||
+      (item.createdAt !== undefined && (typeof item.createdAt !== 'number' || !Number.isFinite(new Date(item.createdAt).getTime()))))
+    throw Error('归档需要完整的提问、回答和标识');
+  const edit: ChatRecord = previous ? { ...previous, draft: '', pendingQuote: null } : emptyChat();
+  if (!attach(edit, item)) throw Error('缺少可引用的原文或来源');
+  edit.draft = item.question;
+  const record = chatToVaultRecord(edit);
+  appendTurn(record, edit, item);
+  // A late delivery belongs beside the turns created at that time. Keep the latest attachment active.
+  const before = record.messages.findIndex(m => m.role === 'user' && m.at > record.updatedAt);
+  if (previous && before >= 0) {
+    const turn = record.messages.splice(-2);
+    record.messages.splice(before, 0, ...turn);
+    record.source = previous.source;
+    record.sourceKey = previous.sourceKey;
+    record.activeSnapshotVersion = previous.activeSnapshotVersion;
+    if (before === 0) record.title = Array.from(item.question.trim().replace(/\s+/g, ' ')).slice(0, 40).join('');
+  }
+  record.updatedAt = Math.max(previous?.updatedAt ?? 0, record.updatedAt);
+  return record;
+}
+
+export function answerPoint(record: VaultChatRecord | undefined, messageId: string): KnowledgeRecord {
+  const answer = record?.messages.find(m => m.id === messageId && m.role === 'assistant' && m.state === 'done');
+  const q = answer && record?.messages.find(m => m.role === 'user' && m.turnId === answer.turnId);
+  const mat = q && record?.snapshots.find(s => s.version === q.snapshotVersion);
+  if (!record || !answer || !q || !mat) throw Error('找不到带引用的已完成回答');
+  const cited = new Set(parseAnswerCitations(answer.text).flatMap(t => t.type === 'cite' ? [t.id] : []));
+  const quotes = mat.blocks.filter(b => cited.has(b.id) || q.quote?.blockIds.includes(b.id) ||
+    (['词句与字幕', '词句与原句'].includes(mat.label) && b.id === 'p2'));
+  return {
+    id: 'answer-' + record.id + '-' + messageId, title: q.text, body: answer.text,
+    language: mat.source.video?.trackLang ?? 'und', source: mat.source,
+    quotes: quotes.length ? quotes : [mat.blocks[0]!], origin: {chatId: record.id, messageId},
+    createdAt: answer.at, updatedAt: Date.now(),
+  };
+}

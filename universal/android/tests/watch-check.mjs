@@ -38,6 +38,8 @@ try {
   await page.addInitScript(() => {
     window.calls = [];
     window.done = false;
+    if (!localStorage.getItem('appearance-playback')) localStorage.setItem('appearance-playback',
+      JSON.stringify({theme:'simple',markingEnabled:false,autoPause:true,translation:false}));
     let state = {paired: false, running: false};
     window.PeakHost = {
       request(id, method, raw) {
@@ -52,9 +54,6 @@ try {
             break;
           case 'learning.ask':
             result = {choices:[{message:{content:'An explanation [p1]'}}]};
-            break;
-          case 'learning.reference':
-            result = {status:200,body:JSON.stringify([[['语境释义']]])};
             break;
           case 'firefox.status': result = state; break;
           case 'firefox.pairing': state = {paired:true, running:true}; result = {...state,token:'test-only'}; break;
@@ -99,11 +98,12 @@ try {
   const article = {lang:'fr',word:'chat',text:'Le chat dort.',url:'https://example.org/test#part',title:'Article'};
   const post = {...article,text:'Le chat regarde.',url:'https://x.com/example/status/12345678901234',title:'Un post'};
   const video = {videoId:'0123456789A',trackLang:'fr',trackId:'fr-track',trackKind:'manual',startMs:5000,endMs:6800,from:4,to:14,title:'Un film',text:'Le chat joue.'};
-  assert.equal((await command('state',{text:'',url:article.url,title:'Article'})).data.targetLang,'zh-Hans');
+  assert.deepEqual((await command('state',{text:'',url:article.url,title:'Article'})).data,{});
   assert.equal((await command('saveWord',{...article,word:''},'article-once')).status,'error');
   assert.equal((await command('saveWord',article,'article-once')).data.context,true);
   await command('saveWord',post);
-  assert.equal((await command('lookup',article)).data.definition,'语境释义');
+  assert.equal((await command('lookup',article)).status,'error');
+  assert.equal((await command('enrichWord',{...post,definition:'语境释义'})).data.context,true);
   await button('原句复习').click();
   const card = page.getByRole('dialog',{name:'原句复习'});
   await card.getByRole('button',{name:'显示单词'}).click();
@@ -117,14 +117,18 @@ try {
   await page.getByLabel('我的笔记',{exact:true}).fill('这句的主语');
   await page.getByLabel('参与原句复习').uncheck();
   await button('保存修改').click();
+  await page.getByText('词条已更新', {exact:true}).waitFor();
   assert.equal((await command('state',article)).data.note,'这句的主语');
   assert.equal((await command('state',article)).data.status,'known');
   const index = (await command('vocabIndex',{})).data;
   assert.deepEqual(index.items,[{expression:'chat',language:'fr',status:'known',forms:[]}]);
   await button('设置').click();
-  await page.getByRole('switch',{name:'标记已收藏词语'}).click();
-  assert.deepEqual((await command('vocabIndex',{})).data.items,[]);
-  await page.getByRole('switch',{name:'标记已收藏词语'}).click();
+  assert.equal(await page.getByRole('switch',{name:/标记已收藏词语|逐句暂停|显示译文/}).count(),0);
+  await page.getByRole('heading',{name:'学习库偏好与外观'}).waitFor();
+  await button('经典').click();
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('appearance-playback'))),
+    {theme:'classic',markingEnabled:false,autoPause:true,translation:false});
+  assert.deepEqual((await command('vocabIndex',{})).data,index);
   await button('关闭设置').click();
   await button('原句复习').click();
   assert.ok((await page.getByRole('dialog',{name:'原句复习'}).innerText()).includes('没有参与复习'));
@@ -132,47 +136,75 @@ try {
   await page.locator('.book-context').filter({hasText:'Le chat dort.'}).getByRole('button',{name:'移除这条原句'}).click();
   await page.reload(); await page.waitForFunction(()=>window.done);
   assert.equal((await command('saveWord',article,'article-once')).data.context,false);
+  assert.equal((await command('enrichWord',{...article,definition:'迟到的释义'})).data.context,false);
   assert.equal((await command('state',post)).data.context,true);
-  const excerpt = {...post,word:undefined,translation:'猫在看。'};
+  const excerpt = {...post,word:undefined,translation:'猫在看。',translationService:'ai:openai'};
   assert.equal((await command('saveSentence',excerpt)).data.sentence,true);
   await button('知识点').click();
   await page.locator('.notebook-point summary').click();
   await button('Un post').click();
   assert.match(await page.evaluate(()=>calls.filter(c=>c.method==='firefox.open').at(-1).url),/^https:\/\/x\.com\/example\/status\/12345678901234#:~:text=/);
-  assert.equal((await command('saveSentence',video)).data.sentence,true);
+  assert.equal((await command('saveSentence',{...video,translation:'猫在玩。',translationSource:'AI · OpenAI'})).data.sentence,true);
   await button('句子').click();
   await page.locator('.book-source').click();
   assert.match(await page.evaluate(()=>calls.filter(c=>c.method==='firefox.open').at(-1).url),/watch\?v=0123456789A&t=5s$/);
-  const ask = {...post,question:'Pourquoi ?'};
-  const draft = await command('ask',ask,'question-draft');
-  assert.equal(draft.data.draft,true);
-  assert.equal(await page.evaluate(()=>calls.some(c=>c.method==='learning.ask')),false);
-  await page.evaluate(()=>localStorage.setItem('configured','1'));
+  const turn = {...post,question:'Pourquoi ?',answer:'Firefox answer [p2]',conversationId:'firefox-chat',messageId:'answer1',createdAt:1700000000000};
+  assert.equal((await command('ask',turn)).status,'error');
+  assert.equal((await command('savePoint',turn,'answer-point')).status,'error');
+  await Promise.all(['archive1', 'archive2'].map(async id =>
+    assert.equal((await command('archiveTurn',turn,id)).status,'saved')));
+  assert.equal((await command('archiveTurn',turn,'archive1')).status,'saved');
+  assert.equal((await command('savePoint',turn,'answer-point')).data.point,true);
+  assert.equal(await page.evaluate(()=>calls.some(c=>['learning.ask','learning.reference'].includes(c.method))),false);
+  // A previous APK stored Firefox drafts locally. Its own service can still send them after upgrade.
+  await page.evaluate(async item => {
+    localStorage.setItem('configured','1');
+    await new Promise((resolve,reject) => {
+      const request = indexedDB.open('peak-distance-mobile-library');
+      request.onsuccess = () => {
+        const db = request.result, tx = db.transaction('chats','readwrite');
+        tx.objectStore('chats').put({
+          id:'old-local',title:'Ancienne question',source:null,sourceKey:null,activeSnapshotVersion:null,
+          snapshots:[],messages:[],updatedAt:15,localDraft:{question:'Ancienne question',item},
+        });
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => reject(tx.error);
+      };
+      request.onerror = () => reject(request.error);
+    });
+  }, post);
   await page.reload(); await page.waitForFunction(()=>window.done);
   await nav.getByRole('button',{name:'对话'}).click();
   await button('历史对话').click();
-  await button('草稿 · Pourquoi ?').click();
-  assert.equal(await page.getByRole('textbox',{name:'输入问题'}).inputValue(),'Pourquoi ?');
+  await button('草稿 · Ancienne question').click();
+  assert.equal(await page.getByRole('textbox',{name:'输入问题'}).inputValue(),'Ancienne question');
   await button('发送').click();
   await page.getByText('An explanation',{exact:false}).waitFor();
-  const reply = await command('ask',{...ask,question:'Et ensuite ?',conversationId:draft.data.conversationId},'question-ask');
-  assert.equal(reply.data.answer,'An explanation [p1]');
-  assert.equal((await command('ask',{...ask,conversationId:draft.data.conversationId},'question-ask')).data.messageId, reply.data.messageId);
-  assert.equal(await page.evaluate(()=>calls.filter(c=>c.method==='learning.ask').length),2);
-  assert.equal((await command('savePoint',{...post,conversationId:reply.data.conversationId,messageId:reply.data.messageId})).data.point,true);
+  assert.equal((await command('ask',turn)).status,'error');
+  assert.equal(await page.evaluate(()=>calls.filter(c=>c.method==='learning.ask').length),1);
+  const followup = {...turn,...video,word:undefined,messageId:'answer2',question:'Et ensuite ?',answer:'Timed answer [p1]',createdAt:turn.createdAt+1};
+  assert.equal((await command('archiveTurn',followup)).status,'saved');
+  assert.equal((await command('savePoint',followup)).data.point,true);
   await nav.getByRole('button',{name:'生词本'}).click();
   await button('设置').click();
   await page.locator('.vault-setting summary').click();
   await button('导出整库').click();
   await page.waitForFunction(()=>!!window.files);
   const files = await page.evaluate(()=>window.files);
-  assert.equal(Object.keys(files).filter(f=>f.startsWith('对话/')).length,1);
+  assert.equal(Object.keys(files).filter(f=>f.startsWith('对话/')).length,2);
   assert.ok(!Object.keys(files).some(f=>f.includes('firefoxReceipts')));
   assert.match(files['知识点.md'],/x:12345678901234/);
-  assert.match(files['知识点.md'],/An explanation/);
+  assert.match(files['知识点.md'],/Firefox answer/);
+  assert.match(files['知识点.md'],/Timed answer/);
+  assert.match(files['知识点.md'],/ai:openai/);
+  const exportedChat = Object.entries(files).find(([path,body]) => path.startsWith('对话/') && body.includes('id: firefox-chat'))[1];
+  assert.equal(exportedChat.match(/^## 消息 \d+ · /gm).length,4);
+  assert.match(exportedChat,/标识：answer1/);
+  assert.match(exportedChat,/标识：answer2/);
   assert.match(files['生词本.md'],/这句的主语/);
   assert.match(files['句子.md'],/0123456789A/);
-  console.log('Packaged Android UI: pairing controls, notebook, timed and web sources, context replay after deletion, review state and notes, private drafts, cited follow-up and exported points passed.');
+  assert.match(files['句子.md'],/AI · OpenAI/);
+  console.log('Packaged Android UI: pairing, source navigation, review, private legacy draft, local-only service, Firefox archive and cited export passed.');
 } finally {
   await browser.close();
   await new Promise((resolve) => server.close(resolve));

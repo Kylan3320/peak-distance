@@ -19,18 +19,12 @@ import {
   withModel,
 } from '@/shared/aiSettingsView';
 import { buildAiRequest, parseAiResponse } from '@/lib/aiTransport';
-import { lookupDictionarySource, type DictionarySense } from '@/lib/onlineDictionary';
-import { googleLanguageCode, parseGoogleTranslation } from '@/lib/regularTranslation';
-import { retryAfter } from '@/lib/translationDeadline';
-import { normalizeExpressionInLanguage, primaryOfLang } from '@/shared/languages';
-import { DEFAULT_SETTINGS } from '@/shared/settings';
 import {
   buildChatMessages,
   buildSegments,
   editChatMaterial,
   emptyChat,
   historyForTurn,
-  materialFromCandidate,
   parseAnswerCitations,
   refreshChatHistory,
   type ChatMessageRecord,
@@ -39,9 +33,8 @@ import {
   type QuoteRef,
 } from '@/shared/chat';
 import { chatToVaultRecord, type VaultChatRecord } from '@/shared/vault';
-import { selectionSource, type KnowledgeRecord } from '@/shared/knowledge';
+import { appendTurn, answerPoint, attach } from './chat-record';
 import type { LibraryItem, MobileChat, mountLibrary } from './library';
-import type { LearningResult } from '@/shared/vocab';
 import { fmtClock } from '@/shared/cues';
 import { localize } from '@/shared/i18n';
 import { uiIcon } from '@/shared/uiControls';
@@ -69,22 +62,13 @@ interface ChatContext {
   currentCue?(): ChatItem | null;
   cues?(): ChatItem[];
   library: Pick<ReturnType<typeof mountLibrary>, 'ready' | 'listChats' | 'saveChat' | 'finishAnswer' |
-    'commandReceipt' | 'removeChat' | 'hasPoint' | 'savePoint' | 'removePoint' | 'chatNotes'>;
+    'removeChat' | 'hasPoint' | 'savePoint' | 'removePoint' | 'chatNotes'>;
 }
 
 type Profile = Omit<AiProfile, 'apiKey'> & { configured?: boolean };
 interface Services {
   active: AiProvider;
   profiles: Partial<Record<AiProvider, Profile>>;
-}
-interface LookupHit {
-  definition: string;
-  source: string;
-  phonetic?: string;
-  audioUrl?: string;
-  senses?: DictionarySense[];
-  result: LearningResult;
-  degraded?: boolean;
 }
 const escapeHtml = (s: unknown) =>
   String(s ?? '').replace(
@@ -105,133 +89,6 @@ function asConfig(profile: Profile): AiProfile {
   return { ...profile, apiKey: '' };
 }
 
-function learningQueries(call: Call) {
-  const cache = new Map<string, Promise<any>>();
-  function cached<T>(id: string, run: () => Promise<T>): Promise<T> {
-    const existing = cache.get(id);
-    if (existing) return existing;
-    const request = run().catch((e) => {
-      if (cache.get(id) === request) cache.delete(id);
-      throw e;
-    });
-    cache.set(id, request);
-    if (cache.size > 300) cache.delete(cache.keys().next().value!);
-    return request;
-  }
-  const nativeFetch: typeof fetch = async (url) => {
-    const raw = await call('learning.reference', { url: String(url) });
-    const headers = raw.retryAfter ? { 'Retry-After': raw.retryAfter } : undefined;
-    return new Response(raw.body, { status: raw.status, headers });
-  };
-  let blockedUntil = 0,
-    queue = Promise.resolve();
-  function translate(value: string, source: string, target = 'zh-Hans'): Promise<string> {
-    const text = value.trim(),
-      sl = source && source !== 'und' ? googleLanguageCode(source) : 'auto';
-    const tl = googleLanguageCode(target);
-    if (!text) return Promise.reject(Error('缺少待翻译原文'));
-    if (sl === tl) return Promise.resolve(text);
-    return cached(JSON.stringify(['translation', sl, tl, text]), () => {
-      const next = queue.then(async () => {
-        if (blockedUntil > Date.now()) throw Error('免费翻译暂时限流，请稍后重试');
-        const query = new URLSearchParams({ client: 'gtx', sl, tl, dt: 't', q: text });
-        const response = await nativeFetch(
-          'https://translate.googleapis.com/translate_a/single?' + query,
-        );
-        if ([403, 429].includes(response.status)) {
-          blockedUntil = retryAfter(response);
-          throw Error('免费翻译暂时限流，请稍后重试');
-        }
-        if (!response.ok) throw Error('免费翻译暂不可用（HTTP ' + response.status + '）');
-        const result = parseGoogleTranslation(await response.json());
-        if (!result) throw Error('没有取得可用译文');
-        return result;
-      });
-      queue = next.then(
-        () => {},
-        () => {},
-      );
-      return next;
-    });
-  }
-  function lookup(item: LibraryItem, target = 'zh-Hans'): Promise<LookupHit> {
-    const lang = item.trackLang || item.lang || 'und';
-    const word = normalizeExpressionInLanguage(item.word || '', lang);
-    if (!word) return Promise.reject(Error('请选择要查询的词'));
-    return cached<LookupHit>(JSON.stringify(['lookup', lang, target, word]), async () => {
-      let degraded = false;
-      if (primaryOfLang(lang) === 'en' && primaryOfLang(target) === 'zh') {
-        for (const dictionary of new Set([
-          DEFAULT_SETTINGS.primaryDictionary,
-          DEFAULT_SETTINGS.backupDictionary,
-        ])) {
-          const hit = await lookupDictionarySource(word, dictionary, undefined, nativeFetch);
-          if (hit.ok) {
-            const entry = hit.entry;
-            return {
-              source: dictionary === 'cambridge' ? '剑桥英汉' : '有道',
-              result: { kind: 'dictionary', entry },
-              definition: entry.senses
-                .map((s) => [s.partOfSpeech, s.definition].filter(Boolean).join(' '))
-                .join('\n'),
-              ...(entry.phonetic && { phonetic: entry.phonetic }),
-              ...(entry.audioUrl && { audioUrl: entry.audioUrl }),
-              senses: entry.senses,
-            };
-          }
-          if (hit.error !== 'not-found') degraded = true;
-        }
-      }
-      const definition = await translate(item.word!, lang, target);
-      return {
-        definition,
-        source: 'Google 翻译',
-        result: { kind: 'translation', source: 'google-gtx', text: definition },
-        degraded,
-      };
-    });
-  }
-  return { translate, lookup };
-}
-
-function attach(chat: ChatRecord, item: LibraryItem & { cueCount?: number }): boolean {
-  const position =
-    item.videoId && item.trackId && item.trackLang && item.trackKind && typeof item.startMs === 'number'
-      ? {
-          videoId: item.videoId,
-          trackId: item.trackId,
-          trackLang: item.trackLang,
-          trackKind: item.trackKind,
-          startMs: item.startMs,
-          endMs: item.endMs ?? item.startMs,
-        }
-      : undefined;
-  const url = position
-    ? 'https://www.youtube.com/watch?v=' + encodeURIComponent(position.videoId)
-    : item.url;
-  if (!url) return false;
-  const source = selectionSource({ text: item.text, title: item.title, url, position });
-  if (!source) return false;
-  const candidate = materialFromCandidate({
-    at: Date.now(),
-    pageUrl: source.url,
-    source,
-    kind: item.word ? 'word' : position && (item.cueCount || 1) > 1 ? 'cross-cue' : 'sentence',
-    text: item.word || item.text,
-    expression: item.word || null,
-    definition: item.definition,
-    sentence: item.text,
-    ...(position && {
-      cue: { index: 0, text: item.text, startMs: position.startMs, endMs: position.endMs },
-      crossFromMs: position.startMs,
-      crossToMs: position.endMs,
-      crossCount: item.cueCount,
-    }),
-  });
-  if (!candidate) return false;
-  editChatMaterial(chat, { source, ...candidate });
-  return true;
-}
 function toItem(
   mat: MaterialSnapshotRecord | undefined,
   quote?: QuoteRef,
@@ -256,44 +113,9 @@ function toItem(
     : item;
 }
 
-function appendTurn(record: VaultChatRecord, edit: ChatRecord) {
-  const now = Date.now();
-  if (!record.id) {
-    record.id = uid();
-    record.title = Array.from(edit.draft.trim().replace(/\s+/g, ' ')).slice(0, 40).join('');
-  }
-  const turnId = uid(), mat = record.snapshots.find(s => s.version === record.activeSnapshotVersion);
-  record.messages.push({
-    id: uid(), turnId, at: now, role: 'user', text: edit.draft.trim(),
-    ...(mat && { snapshotVersion: mat.version, segmentIndex: 0, scopeLabel: mat.label }),
-    ...(edit.pendingQuote && { quote: structuredClone(edit.pendingQuote) }),
-  });
-  const answer: ChatMessageRecord = {
-    id: uid(), turnId, at: now, role: 'assistant', text: '', requestId: uid(), state: 'streaming',
-  };
-  record.messages.push(answer);
-  record.updatedAt = now;
-  return answer;
-}
-function answerPoint(record: VaultChatRecord | undefined, messageId: string): KnowledgeRecord {
-  const answer = record?.messages.find(m => m.id === messageId && m.role === 'assistant' && m.state === 'done');
-  const q = answer && record?.messages.find(m => m.role === 'user' && m.turnId === answer.turnId);
-  const mat = q && record?.snapshots.find(s => s.version === q.snapshotVersion);
-  if (!record || !answer || !q || !mat) throw Error('找不到带引用的已完成回答');
-  const cited = new Set(parseAnswerCitations(answer.text).flatMap(t => t.type === 'cite' ? [t.id] : []));
-  const quotes = mat.blocks.filter(b => cited.has(b.id) || q.quote?.blockIds.includes(b.id) ||
-    (['词句与字幕', '词句与原句'].includes(mat.label) && b.id === 'p2'));
-  return {
-    id: 'answer-' + record.id + '-' + messageId, title: q.text, body: answer.text,
-    language: mat.source.video?.trackLang ?? 'und', source: mat.source,
-    quotes: quotes.length ? quotes : [mat.blocks[0]!], origin: {chatId: record.id, messageId},
-    createdAt: answer.at, updatedAt: Date.now(),
-  };
-}
 export function mountChat(host: HTMLElement, context: ChatContext) {
   const { library, notify } = context;
   const call: Call = (method, payload) => context.call(method, payload);
-  const queries = learningQueries(call);
   let services: Services = { active: 'openai', profiles: {} };
   let ready = false;
   const serviceReady = call('learning.services', {}).then((state) => {
@@ -726,7 +548,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
     }
   }
   async function submit(retryId?: string) {
-    if (submitting || pending.has(active.id) || firefoxWriting.has(active.id) || (!retryId && !active.draft.trim())) return;
+    if (submitting || pending.has(active.id) || (!retryId && !active.draft.trim())) return;
     if (unsaved.has(active.id)) {
       notify('请先重新保存上一条回答');
       return;
@@ -774,51 +596,6 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
       void request(record, a.id, p, provider).catch((e) => notify(errorText(e)));
     } finally {
       submitting = false;
-    }
-  }
-  const firefoxWriting = new Set<string>();
-  async function askFirefox(commandId: string, item: LibraryItem, questionText: string) {
-    await initialized;
-    const receipt = await library.commandReceipt(commandId);
-    if (receipt?.conversationId) {
-      const saved = library.listChats().find(r => r.id === receipt.conversationId);
-      if (!saved) throw Error('这段对话已删除');
-      if (receipt.draft) return { conversationId: saved.id, draft: true };
-      const answer = saved.messages.find(m => m.id === receipt.messageId);
-      if (answer?.state === 'done') return { conversationId: saved.id, messageId: answer.id, answer: answer.text };
-      throw Error(answer?.errorKind || '回答已中断，请在对话中重试');
-    }
-    const question = questionText.trim();
-    if (!question || question.length > 4000) throw Error('请输入 1 至 4000 字的问题');
-    const previous = item.conversationId ? library.listChats().find(r => r.id === item.conversationId) : undefined;
-    if (item.conversationId && !previous) throw Error('这段对话已删除');
-    const edit = editableChat(previous);
-    if (!attach(edit, item)) throw Error('缺少可引用的原文或来源');
-    edit.draft = question;
-    const record = chatToVaultRecord(edit);
-    if (!record.id) {
-      record.id = uid();
-      record.title = Array.from(question.replace(/\s+/g, ' ')).slice(0, 40).join('');
-    }
-    const conversationId = record.id;
-    if (pending.has(conversationId) || firefoxWriting.has(conversationId) || submitting) throw Error('请等待当前回答完成');
-    firefoxWriting.add(conversationId);
-    try {
-      if (!profile().configured) {
-        const draft: MobileChat = previous || { ...chatToVaultRecord(emptyChat()), id: conversationId, title: record.title };
-        draft.localDraft = { question, item };
-        draft.updatedAt = Date.now();
-        await library.saveChat(draft, {id: commandId, receipt: {conversationId, draft: true}});
-        return { conversationId, draft: true };
-      }
-      const answer = appendTurn(record, edit);
-      await library.saveChat(record, {id: commandId, receipt: {conversationId, messageId: answer.id}});
-      const saved = await request(record, answer.id, { ...profile() }, services.active);
-      if (!saved) throw Error('对话已移除');
-      if (answer.state !== 'done') throw Error(answer.errorKind || '回答已停止');
-      return {conversationId, messageId: answer.id, answer: answer.text};
-    } finally {
-      firefoxWriting.delete(conversationId);
     }
   }
   async function click(event: Event) {
@@ -1044,7 +821,12 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
     },
     true,
   );
-  document.addEventListener('librarychange', () => {
+  document.addEventListener('librarychange', (event) => {
+    const archivedId = (event as CustomEvent).detail?.archivedChatId;
+    if (archivedId && (archivedId === pageEdit.id || archivedId === sheetEdit.id)) {
+      const chat = library.listChats().find(record => record.id === archivedId);
+      if (chat) syncRecord(chat);
+    }
     if (history.open) drawHistory();
     // The library can be restored while the chat tab is in the background.
     if (!active.messages.length && !active.draft && !active.id && page.getClientRects().length) render();
@@ -1055,10 +837,6 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
   void initialized.catch((e) => notify(errorText(e)));
   render();
   return {
-    ...queries,
-    askFirefox,
-    answerPoint: (conversationId: string, messageId: string) =>
-      answerPoint(library.listChats().find(r => r.id === conversationId), messageId),
     ready: initialized,
     serviceLabel,
     show() {
