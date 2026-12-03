@@ -14,6 +14,18 @@ async function settings(url) {
     await page.goto(new URL(url, output).href);
     const frame = page.frameLocator('iframe');
     const row = selector => frame.locator(selector);
+    const language = row('.languageSetting summary');
+    await language.hover();
+    await page.mouse.down();
+    try {
+      assert.equal(await language.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
+    } finally { await page.mouse.up(); }
+    const chosenLanguage = row('.languageList button[aria-pressed=true]');
+    await chosenLanguage.waitFor();
+    assert.equal(await chosenLanguage.locator('svg').count(), 1);
+    assert.equal(await chosenLanguage.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
+    await chosenLanguage.press('Escape');
+    assert.equal(await language.evaluate(el => document.activeElement === el && getComputedStyle(el.lastElementChild).outlineStyle === 'solid'), true);
     await row('.firefox-setting summary').click();
     await row('#receiver-status[data-signal=receiving]').waitFor();
     const receiver = frame.getByRole('switch', {name:'接收收藏'});

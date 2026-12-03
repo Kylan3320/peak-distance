@@ -140,11 +140,20 @@ try {
   assert.equal(await page.locator('.book-results').evaluate(el=>el.getAnimations().length),0);
   assert.equal(await tabs.evaluate(el=>getComputedStyle(el,'::after').transitionDuration),'0s');
   await page.emulateMedia({reducedMotion:'no-preference'});
+  await button('设置').click();
+  await page.locator('.firefox-setting summary').click();
+  await page.getByRole('switch',{name:'接收收藏'}).waitFor();
+  await button('管理配对').waitFor();
+  assert.match(await page.locator('#pair-hint').innerText(),/首次使用/);
+  await button('返回学习库').click();
   await nav.getByRole('button',{name:'去 Firefox 学习'}).click();
   await button('复制配对码').click();
   await page.waitForFunction(() => calls.some(c=>c.method==='firefox.copy'));
   await button('打开 Firefox 完成配对').waitFor();
   assert.equal(await button('管理配对').isVisible(),false);
+  await button('返回连接设置').click();
+  await button('管理配对').waitFor();
+  assert.match(await page.locator('#pair-hint').innerText(),/等待 Firefox 连接/);
   await page.reload();
   await page.waitForFunction(()=>window.done);
   await nav.getByRole('button',{name:'去 Firefox 学习'}).click();
@@ -153,6 +162,7 @@ try {
   await page.evaluate(()=>connectFirefox());
   const receive = page.getByRole('switch',{name:'接收收藏'});
   await receive.waitFor();
+  assert.equal(await page.locator('#pair-hint').isVisible(),false);
   assert.equal(await page.locator('#receiver-status').getAttribute('data-signal'),'receiving');
   const readDot = () => page.locator('#receiver-status').evaluate(el => {
     const dot = getComputedStyle(el,'::before');

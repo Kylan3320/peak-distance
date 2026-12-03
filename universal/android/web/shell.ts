@@ -37,12 +37,12 @@ export const shell = `
           <div class="settings-detail pair-panel">
             <div id="pair-daily" hidden>
               <button type="button" class="settings-row switch-row" id="toggle-receiver" data-receiver="toggle" role="switch" aria-checked="false">接收收藏<span class="settings-switch" aria-hidden="true"></span></button>
-              <button type="button" class="settings-row" data-receiver="manage">管理配对${icon('chevron')}</button>
+              <button type="button" class="settings-row" data-receiver="manage" aria-label="管理配对" aria-describedby="pair-hint"><span>管理配对<small id="pair-hint" hidden></small></span>${icon('chevron')}</button>
             </div>
             <div id="pair-setup">
               <button type="button" data-receiver="back" hidden>${icon('back')}返回连接设置</button>
               <p id="pair-guide">将配对码粘贴到 Firefox 的 Peak Distance 扩展。</p>
-              <div class="pair-actions"><button type="button" data-receiver="copy">${uiIcon('copy')}复制配对码</button>
+              <div class="pair-actions"><button type="button" data-receiver="copy" aria-label="复制配对码" title="复制配对码">${uiIcon('copy')}<span>复制配对码</span></button>
                 <button type="button" data-receiver="open" hidden>打开 Firefox 完成配对${uiIcon('external')}</button>
                 <button type="button" class="danger" data-receiver="revoke" aria-label="撤销配对" title="撤销配对" hidden>${icon('unlink')}</button>
                 <button type="button" data-receiver="cancel" hidden>取消</button></div>

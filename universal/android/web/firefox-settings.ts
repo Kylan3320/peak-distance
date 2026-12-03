@@ -17,23 +17,28 @@ export function mountFirefoxSettings(row: HTMLDetailsElement, call: (method: str
   function render(observed?: ReceiverState) {
     if (observed) statusFailed = false;
     const next = observed ?? state;
-    if (state.connected !== next.connected) {
-      managing = confirming = false;
+    if (state.connected !== next.connected || (state.paired && !next.paired)) {
+      if (next.connected) managing = false;
+      confirming = false;
       feedback.textContent = '';
     }
-    state = next;
+    state = {...next};
     signalStatus(statusFailed ? 'error' : state.connected ? (state.running ? 'receiving' : 'pause') : state.copied ? 'waiting' : 'unpaired');
-    get('#pair-daily').hidden = !state.connected || managing;
-    get('#pair-setup').hidden = state.connected && !managing;
+    get('#pair-daily').hidden = managing;
+    get('#pair-setup').hidden = !managing;
+    const hint = get('#pair-hint');
+    hint.hidden = state.connected;
+    hint.textContent = state.connected ? '' : state.copied ? '配对码已复制，等待 Firefox 连接' : '首次使用，先连接 Firefox 扩展';
     button('toggle').setAttribute('aria-checked', String(state.running));
     button('back').hidden = !managing;
     get('#pair-guide').textContent = confirming ? '撤销后，原配对码将失效。'
-      : managing ? ''
+      : state.connected ? ''
       : state.copied ? '在 Firefox 打开 Peak Distance 扩展，粘贴配对码完成连接。'
       : '先复制配对码，再到 Firefox 的 Peak Distance 扩展中粘贴。';
-    button('open').hidden = state.connected || !state.copied;
+    button('open').hidden = state.connected || !state.copied || confirming;
     button('copy').hidden = confirming;
-    button('revoke').hidden = !managing;
+    button('revoke').hidden = !managing || !state.paired;
+    get('.pair-actions').toggleAttribute('data-copied', state.copied && !state.connected && !confirming);
     button('cancel').hidden = !confirming;
     button('revoke').setAttribute('aria-label', confirming ? '确认撤销配对' : '撤销配对');
     button('revoke').title = confirming ? '确认撤销配对' : '撤销配对';
@@ -105,6 +110,8 @@ export function mountFirefoxSettings(row: HTMLDetailsElement, call: (method: str
     else {
       openSettings();
       row.open = true;
+      managing = true;
+      render();
       button(next.copied ? 'open' : 'copy').focus();
     }
   }};

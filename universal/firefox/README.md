@@ -6,6 +6,10 @@
 
 **长期使用。** 需要经过 Mozilla 签名的 XPI。将签名文件保存到手机，打开 Firefox「设置 → 关于 Firefox」，快速点 Firefox 标志五次。返回设置，点「从文件安装扩展」，选择签名 XPI，核对权限并安装。不公开签名的扩展由作者自行分发。[Mozilla 从文件安装指南](https://extensionworkshop.com/documentation/publish/install-self-distributed/)
 
+作者首次制作长期安装包时，在 [AMO 开发者凭据页](https://addons.mozilla.org/developers/addon/api/key/) 创建凭据，把 `WEB_EXT_API_KEY` 和 `WEB_EXT_API_SECRET` 配置到 Windows 用户环境变量，然后执行 `.\universal\firefox\sign-unlisted.ps1`。脚本向 Mozilla 提交非公开签名申请和可复现的审核源码，签名 XPI 下载到 `.output/firefox-android/signed/`。复制签名件到手机后，从文件安装一次即可；彻底退出再启动 Firefox，通过扩展列表和「连接学习库」验证安装与配对。
+
+0.13 已通过 Mozilla 非公开签名，可在开发者账号的[版本管理页](https://addons.mozilla.org/en-US/developers/addon/868c7a814ab649429e3e/versions)重新下载。2026-12-03 已在 Android 15 的 Firefox 160.0.1 上从文件安装。彻底停止 Firefox 并重启后，扩展仍为永久安装，扩展设置中的手机学习库显示「已配对」。
+
 **使用本机开发包。** Windows 安装 Node.js、Android SDK Platform Tools，并在仓库根目录安装项目依赖。手机打开 Android 开发者选项中的 USB 调试，在 Firefox「设置 → 高级」打开「通过 USB 远程调试」。连接数据线并确认手机上的电脑授权。在项目根目录运行以下命令。
 
 ```powershell
@@ -22,7 +26,7 @@ ADB 未加入 PATH 时，用 `-Adb '完整的 adb.exe 路径'`。连接多台设
 
 ## 把收藏和对话同步到手机学习库
 
-1. 安装同签名的新版 APK。在「设置 → Firefox 扩展 → 连接与配对」点「复制配对码」，允许学习期间的接收通知。
+1. 安装同签名的新版 APK。在「设置 → Firefox 扩展 → 连接与配对 → 管理配对」点「复制配对码」，允许学习期间的接收通知。
 2. 在 Firefox 的扩展管理器打开「Peak Distance → 设置」，粘贴配对码，点「连接学习库」。码只在这台手机的两端使用。
 3. 在文章或 X 帖子长按选择单词，点书签。在常规 YouTube 视频中打开学习控件，点字幕单词或选一段提问。书签带小时钟表示等待同步；APK 确认入库后，书签变为实心。
 

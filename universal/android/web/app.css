@@ -147,6 +147,15 @@ body dialog {
 #settings #receiver-status[data-signal] { color: #ae5752; }
 #settings #receiver-status[data-signal=receiving] { color: var(--pd-success, #396e58); }
 #settings .settings-row>svg{width:15px;height:15px;transition:transform .2s var(--ease-out)}
+#settings .settings-list > details > summary.settings-row {
+  background: transparent;
+}
+#settings .settings-list > details > summary.settings-row > svg:last-child {
+  transition: transform 220ms var(--ease-out), scale 150ms var(--ease-out), color 150ms ease-out;
+}
+#settings .settings-list > details > summary:active > svg:last-child { scale: .83; }
+#settings .languageValue { transition: color 160ms ease-out; }
+#settings .languageSetting[open] .languageValue { color: var(--pd-ink); }
 #settings .settings-detail{padding:6px 2px 12px}
 #settings .inset-detail {
   margin: 2px 0 12px;
@@ -217,6 +226,10 @@ body dialog {
 #settings #pair-daily > button { width: 100%; justify-content: space-between; }
 #settings #pair-daily > button svg { width: 14px; }
 #settings .pair-panel [hidden] { display: none; }
+#settings #pair-hint:not([hidden]) { display: block; margin-block: 2px 5px; font: 400 12px/1.5 var(--pd-font-ui); color: var(--pd-muted); }
+#settings .pair-actions[data-copied] [data-receiver=open] { order: -1; }
+#settings .pair-actions[data-copied] [data-receiver=copy] { width: 44px; justify-content: center; }
+#settings .pair-actions[data-copied] [data-receiver=copy] span { display: none; }
 #settings .pair-actions { display: flex; align-items: center; flex-wrap: wrap; column-gap: 12px; }
 #settings .pair-actions [data-receiver=revoke] {
   margin-inline-start: auto; width: 44px; justify-content: center; color: var(--pd-danger);
@@ -242,7 +255,7 @@ body dialog {
 .languageList{max-height:min(29dvh,224px);min-height:48px;overflow:auto;margin-top:6px;overscroll-behavior:contain;scrollbar-width:thin}
 .languageList button{display:flex;align-items:center;gap:9px;width:100%;min-height:44px;padding:6px 12px;background:none;border:0;border-radius:8px;text-align:left;font:inherit;font-size:14px}
 .languageList button small{color:var(--pd-muted);font-size:12px;overflow-wrap:anywhere}
-.languageList button[aria-pressed=true]{color:var(--accent);background:color-mix(in srgb,var(--accent) 7%,transparent)}
+.languageList button[aria-pressed=true]{color:var(--pd-ink);font-weight:600;background:transparent}
 .languageList button svg{width:16px;height:16px;margin-left:auto;flex:none}
 .languageList>p{padding:2px 12px;color:var(--pd-muted);font-size:13px}
 @supports (interpolate-size:allow-keywords) and selector(details::details-content) {
