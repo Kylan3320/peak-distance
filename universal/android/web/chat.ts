@@ -15,10 +15,10 @@ import { runAgentTurn, agentCapabilities, type AgentMode } from './agent-provide
 import { readAgentPermissions, type SettingsTarget } from './agent-settings';
 import { isSearchSuggestions } from '@/shared/chat';
 import { mountSearchSuggestions } from './search-suggestions';
-import { voiceSession, readDeepSeekAnswer, type Transcript, type VoiceProvider } from './voice';
+import { readDeepSeekAnswer, type VoiceProvider } from './voice';
+import { createVoicePanel, spokenMessages, withSpokenMessages, type VoiceMode } from './voice-chat';
 import {
   inferMode,
-  linkedBody,
   modeLabels,
   namedProvider,
   offerText,
@@ -35,6 +35,7 @@ import {
   refreshChatHistory,
   type ChatFileRef,
   type ChatMessageRecord,
+  type ChatSourceRef,
   type ChatRecord,
   type MaterialSnapshotRecord,
   type QuoteRef,
@@ -46,6 +47,11 @@ import { fmtClock } from '@/shared/cues';
 import { uiIcon } from '@/shared/uiControls';
 import { captureModelMenu, enableHistorySwipe } from './chat-motion';
 import { controlFeedback } from './control-motion';
+import { icon } from './icons';
+import { visibleMessages, versionsOf, regenerateAnswer, selectAnswer, branchAt } from './answer-turns';
+import { copyAnswer, createSourceSheet, formatAnswer, isKeyError, webAddress } from './answer-view';
+import { layoutComposer } from './composer-layout';
+import { icon as mobileIcon } from './icons';
 
 export interface ChatItem {
   videoId: string;
@@ -174,10 +180,11 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
     });
     return dialog;
   }
-  const question = makeDialog('字幕提问', 'pdc-dialog pdc-question');
+  const question = makeDialog('字幕提问', 'pdc-dialog pdc-question chat-surface');
   const history = makeDialog('历史对话', 'pdc-dialog pdc-history');
+  const sourceSheet = createSourceSheet(openCitation,notify);
   const page = document.createElement('div');
-  page.className = 'pdc-page';
+  page.className = 'pdc-page chat-surface';
   host.append(page);
   let pageEdit = emptyChat(),
     sheetEdit = emptyChat(),
@@ -194,7 +201,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
     controller: AbortController;
     status: string;
     liveText: string;
-    voice?: ReturnType<typeof voiceSession>;
+
   }
   const pending = new Map<string, Operation>();
   const drafts = new WeakMap<ChatRecord, { files: ChatFileRef[]; mode: Mode }>();
@@ -208,6 +215,10 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
   }
   let expanded = false;
   let reading: AbortController | undefined;
+  let voiceOpening = false;
+  let liveCall: { owner: ChatRecord; panel: ReturnType<typeof createVoicePanel> } | undefined;
+  let voiceChoice: { owner: ChatRecord; prompt: string; excerpt: string } | undefined;
+  const voiceWrites = new WeakMap<ChatRecord, () => Promise<void>>();
   const imageUrls = new Map<string, string>();
   let imageOwner = '';
   async function previewImages(root: HTMLElement) {
@@ -234,7 +245,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
       img.src = url;
     }
   }
-  const unsaved = new Map<string, VaultChatRecord>();
+  const unsaved = new Map<string, {record:VaultChatRecord;answerId:string}>();
   const current = () => (question.open ? question : page);
   enableHistorySwipe(history, () =>
     current().querySelector<HTMLElement>('[data-action=history]')?.focus({ preventScroll: true }),
@@ -251,10 +262,10 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
   function pointId(messageId: string) {
     return 'answer-' + active.id + '-' + messageId;
   }
-  async function revealService(provider?: AiProvider) {
+  async function revealService(provider?: AiProvider, needsKey = false) {
     menu = null;
     if (history.open) history.close();
-    const saved = await context.openSettings({ section: 'service', provider });
+    const saved = await context.openSettings({ section: 'service', provider, needsKey });
     if (saved) {
       services = await call('learning.services', {});
       render();
@@ -269,10 +280,13 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
     return edit;
   }
   function switchChat(record?: MobileChat) {
+    liveCall?.panel.close();
+    voiceChoice = undefined;
     const next = editableChat(record);
     if (question.open) sheetEdit = next;
     else pageEdit = next;
     active = next;
+    expanded = false;
     preview = false;
     menu = null;
     render();
@@ -295,12 +309,12 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
       const snapshot = findSnapshot(record, m.snapshotVersion);
       return `<article class="pdc-user" data-message-id="${escapeHtml(m.id)}"><p>${escapeHtml(m.text)}</p>${snapshot ? citation(snapshot, m.quote, m.id) : ''}${resultsMarkup(m)}</article>`;
     }
-    const busy = pending.get(record.id)?.id === m.requestId;
+    const busy = !!m.requestId && pending.get(record.id)?.id === m.requestId;
     const stopped = pending.get(record.id)?.stopped;
     const state = m.state === 'streaming' && !busy ? 'interrupted' : m.state;
     const q = record.messages.find((u) => u.role === 'user' && u.turnId === m.turnId);
     const mat = findSnapshot(record, q?.snapshotVersion);
-    const text = linkedBody(m, (slice) =>
+    const body = formatAnswer(m, (slice) =>
       parseAnswerCitations(slice)
         .map((t) => {
           if (t.type === 'text') return escapeHtml(t.text);
@@ -318,12 +332,40 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
     if (state === 'error') status = m.errorKind || '请求失败，请重试。';
     const retry = ['interrupted', 'stopped', 'error'].includes(state || '') && !busy;
     const saved = library.hasPoint(pointId(m.id));
-    return `<article class="pdc-answer" data-message-id="${escapeHtml(m.id)}" data-answer="${escapeHtml(m.id)}"><p>${text || (busy ? escapeHtml(pending.get(record.id)?.liveText || '') : '')}</p>${resultsMarkup(m)}${m.searchSuggestions ? '<div class="pd-search-suggestions"></div>' : ''}${status ? `<span role="status">${escapeHtml(status)}</span>` : ''}
+    const versions = versionsOf(record,m), selected = versions.findIndex(v=>v.id === m.id);
+    const target = m.agent?.provider || q?.agent?.provider;
+    const auth = retry && !!target && isKeyError(m.errorKind);
+    const configured = target && Object.hasOwn(AI_PRESETS,target) && profileFor(services,target as AiProvider).configured;
+    if (auth && target && Object.hasOwn(AI_PRESETS,target))
+      status = AI_PRESETS[target as AiProvider].label + (configured ? ' 密钥未通过验证。' : ' 还未配置密钥。');
+    else if (state === 'error' && /超时|timed?\s*out|timeout/i.test(m.errorKind || ''))
+      status = q?.agent?.mode === 'search' ? '这次搜索超时了。' : '这次请求超时了。';
+    const recovery = auth ? (configured ? '更换密钥' : '配置并继续') : q?.agent?.mode === 'search' ? '重新搜索' : '重试';
+    const disabled = pending.has(record.id) || submitting ? ' disabled' : '';
+    const action = (name:string,label:string,svg:string,attrs='') =>
+      '<button type="button" data-action="'+name+'" data-id="'+escapeHtml(m.id)+'" aria-label="'+escapeHtml(label)+'" title="'+escapeHtml(label)+'" '+attrs+'>'+svg+'</button>';
+    const showTools = m.state === 'done' && !m.agent?.handoff;
+    const tools = showTools ? [
+      action('copy-answer','复制回答',uiIcon('copy')),
+      q && !m.agent?.voice ? action('regenerate','重新生成回答',icon('replay'),disabled) : '',
+      q && m.text.trim() ? action('point', saved ? '取消收藏回答' : '收藏回答', uiIcon(saved?'saved':'bookmark'), 'aria-pressed="'+saved+'"') : '',
+      '<details class="answer-more"><summary aria-label="更多回答操作">'+uiIcon('more')+'</summary><div><button type="button" data-action="branch" data-id="'+escapeHtml(m.id)+'">'+icon('branch')+'从这里新建分支</button>'+
+        (q && toItem(mat,q.quote) ? '<button type="button" data-action="collect-original" data-id="'+escapeHtml(q.id)+'">'+icon('book')+'收藏学习原句</button>' : '')+'</div></details>',
+      body.sources.length ? '<button type="button" class="answer-sources" aria-haspopup="dialog" data-action="sources" data-id="'+escapeHtml(m.id)+'">'+uiIcon('globe')+'来源</button>' : '',
+    ].join('') : '';
+    const versionControl = (step:number,label:string) => {
+      const version = versions[selected+step];
+      return '<button type="button" aria-label="'+label+'" data-direction="'+(step>0?'next':'prev')+'" data-version="'+
+        escapeHtml(version?.id || '')+'" '+(!version ? 'disabled' : disabled)+'>'+icon('back')+'</button>';
+    };
+    const versionBar = versions.length > 1 ? '<div class="answer-versions">'+versionControl(-1,'上一版回答')+
+      '<span>'+ (selected+1)+' / '+versions.length+'</span>'+versionControl(1,'下一版回答')+'</div>' : '';
+    return `<article class="pdc-answer" data-message-id="${escapeHtml(m.id)}" data-answer="${escapeHtml(m.id)}"><p>${body.html || (busy ? escapeHtml(pending.get(record.id)?.liveText || '') : '')}</p>${resultsMarkup(m)}${m.searchSuggestions ? '<div class="pd-search-suggestions"></div>' : ''}${status ? `<span role="status"${retry ? ' class="pd-answer-error"' : ''}>${retry ? icon('warning') : ''}${escapeHtml(status)}</span>` : ''}
       ${m.text.includes('访问权限中开启') || m.text.includes('读取学习库已关闭') ? '<button type="button" data-action="permissions">AI 访问权限</button>' : ''}
-      ${retry ? `<div><button type="button" data-retry="${escapeHtml(m.id)}">${m.agent?.provider && !profileFor(services, m.agent.provider as AiProvider).configured ? '配置并继续' : '重试'}</button>${m.errorKind?.includes('麦克风')?'':'<button type="button" data-action="service">服务设置</button>'}</div>` : ''}
-      ${m.agent?.handoff === 'live' && m.id === record.messages.at(-1)?.id && services.active === 'deepseek' ? '<button type="button" data-action="dictate">录音转文字</button>' : ''}
+      ${retry ? `<button type="button" class="pd-recover" data-retry="${escapeHtml(m.id)}"${disabled}>${recovery}${icon(auth?'arrow':'replay')}</button>` : ''}
+      ${m.agent?.handoff === 'live' && m.id === visibleMessages(record.messages).at(-1)?.id && services.active === 'deepseek' ? '<button type="button" data-action="dictate">录音转文字</button>' : ''}
       ${m.agent?.provider === 'deepseek' && m.state === 'done' && !m.agent.handoff ? icons('read-answer', 'speaker', '朗读回答', `data-id="${escapeHtml(m.id)}"`) : ''}
-      ${m.state === 'done' && !m.agent?.handoff ? icons('point', saved ? 'saved' : 'bookmark', saved ? '移除知识点' : '收藏知识点', `data-id="${escapeHtml(m.id)}" aria-pressed="${saved}"`) : ''}</article>`;
+      ${tools || versionBar ? '<div class="answer-tools" role="group" aria-label="回答操作">'+tools+versionBar+'</div>' : ''}</article>`;
   }
   function modelOptions() {
     const p = profile(),
@@ -337,7 +379,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
   function menuHtml() {
     if (!menu) return '';
     if (menu === 'tools')
-      return `<div class="pdc-menu pdc-tools pd-tool-menu"><button type="button" data-action="pick-files">${uiIcon('folder')}添加文件</button>${(['image', 'search', 'library'] as const).map((id) => `<button type="button" data-mode="${id}">${uiIcon(id === 'search' ? 'globe' : id === 'library' ? 'library' : 'article')}${modeLabels[id]}</button>`).join('')}${context.currentCue?.() ? '<button type="button" data-action="attach-current">引用当前字幕</button>' : ''}
+      return `<div class="pdc-menu pdc-tools chat-tool-menu" role="group" aria-label="附件与工具"><button type="button" data-action="pick-files">${mobileIcon('clip')}添加文件</button>${(['image', 'search', 'library'] as const).map((id) => `<button type="button" data-mode="${id}">${id === 'search' ? uiIcon('globe') : mobileIcon(id === 'library' ? 'book' : 'image')}${modeLabels[id]}</button>`).join('')}${context.currentCue?.() ? '<button type="button" data-action="attach-current">引用当前字幕</button>' : ''}
       ${context.cues?.().length ? '<button type="button" data-action="choose-cue">选择字幕</button>' : ''}</div>`;
     if (menu === 'cues')
       return `<div class="pdc-menu pdc-tools">${picker.map((item, i) => `<button type="button" data-cue="${i}"><time>${fmtClock(item.startMs)}</time>${escapeHtml(item.text)}</button>`).join('')}</div>`;
@@ -352,6 +394,20 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
       <details><summary>自定义模型</summary><div><input aria-label="模型 ID" placeholder="模型 ID" maxlength="200" autocapitalize="none" spellcheck="false">${icons('custom-model', 'check', '应用模型')}</div></details></div>
       ${levels.length ? `<div class="pdc-effort"><span>推理强度</span><div>${(['', ...levels] as const).map((id) => `<button type="button" data-effort="${id}" aria-pressed="${id === (p.reasoningEffort || '')}">${id === (p.reasoningEffort || '') ? '<i class="selectionInk" aria-hidden="true"></i>' : ''}${effortNames[id]}</button>`).join('')}</div></div>` : ''}
       <div class="pdc-model-error" role="alert"></div></div>`;
+  }
+  function syncComposer() {
+    const root = current();
+    const form = root.querySelector<HTMLElement>('.pd-agent-composer');
+    const input = form?.querySelector<HTMLTextAreaElement>('.pdc-shell textarea');
+    if (!form || !input) return;
+    const draft = draftFor(), hasInput = !!active.draft.trim() || !!draft.files.length;
+    const hints: Partial<Record<Mode,string>> = {search:'想查什么？', image:'描述你想生成的图片', library:'想找哪个词或句子？'};
+    const hint = hints[draft.mode] ?? (active.messages.at(-1)?.agent?.handoff ? '回复…' : active.messages.length ? '' : '问点什么…');
+    layoutComposer(form, input, expanded || hasInput || !!menu || draft.mode !== 'auto' || !!active.activeSnapshotVersion, hint);
+    const send = form.querySelector<HTMLButtonElement>('.pdc-send');
+    if (send) { send.disabled = !hasInput || submitting; send.hidden = !hasInput; }
+    const mic = form.querySelector<HTMLButtonElement>('[data-action=voice]');
+    if (mic) mic.hidden = hasInput;
   }
   function render() {
     const root = current();
@@ -384,24 +440,48 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
     const isExpanded = expanded || hasInput || !!menu || draft.mode !== 'auto' || !!mat;
     const label = modelOptions().find(([id]) => id === p.model)?.[1] || p.model;
     const note = active.id && library.chatNotes?.(active.id);
-    root.innerHTML = `<header class="pdc-head">${question.open ? icons('return', 'back', '返回') : icons('history', 'paragraph', '历史对话')}
-      <h1>${active.messages.length ? escapeHtml(active.title) : ''}</h1>${!question.open && !active.messages.length ? icons('settings', 'settings', '设置') : ''}${question.open ? icons('history', 'paragraph', '历史对话') : ''}${active.messages.length ? icons('new', 'new', '新对话') : ''}</header>
+    const headButton = (action: string, name: string, title: string) => `<button type="button" data-action="${action}" aria-label="${title}">${mobileIcon(name)}</button>`;
+    root.innerHTML = `<header class="pdc-head">${question.open ? headButton('return', 'back', '返回') : headButton('history', 'sidebar', '历史对话')}
+      <h1>${active.messages.length ? escapeHtml(active.title) : ''}</h1>${!question.open && !active.messages.length ? headButton('settings', 'settings', '设置') : ''}${question.open ? headButton('history', 'sidebar', '历史对话') : ''}${active.messages.length ? headButton('new', 'compose', '新对话') : ''}</header>
       <div class="pdc-log ${active.messages.length ? '' : 'pdc-empty'}" role="log" aria-label="对话记录">
-      ${active.messages.length ? active.messages.map(messageHtml).join('') : `<div><h2>${prompt}</h2>${suggestions.map((q) => `<button type="button" data-suggestion="${q}">${q}</button>`).join('')}</div>`}
+      ${active.messages.length ? visibleMessages(active.messages).map(messageHtml).join('') : `<div><h2>${prompt}</h2>${suggestions.map((q) => `<button type="button" data-suggestion="${q}">${q}</button>`).join('')}</div>`}
       ${note ? `<details class="pdc-citation"><summary>我的笔记</summary><p>${escapeHtml(note)}</p></details>` : ''}
       ${unsaved.has(active.id) ? '<button type="button" data-action="persist">回答尚未写入本机，重新保存</button>' : ''}</div>
-      <form class="pdc-composer pd-agent-composer ${isExpanded ? 'expanded' : ''}">${menuHtml()}${draft.files.length || draft.mode !== 'auto' ? `<div class="pd-drafts">${draft.files.map((f) => `<button type="button" data-drop="${escapeHtml(f.id)}" aria-label="移除 ${escapeHtml(f.name)}">${uiIcon('article')}${escapeHtml(f.name)}${uiIcon('close')}</button>`).join('')}${draft.mode !== 'auto' ? `<button type="button" data-mode="auto">${modeLabels[draft.mode]}${uiIcon('close')}</button>` : ''}</div>` : ''}${
+      <form class="pdc-composer pd-agent-composer ${isExpanded ? 'expanded' : ''}">${menuHtml()}${
         mat
           ? `<div class="pdc-attachment"><button type="button" data-action="preview" aria-expanded="${preview}">${uiIcon('paragraph')}<span>${escapeHtml(ref?.word || ref?.text || mat.label)}</span>${ref?.startMs !== undefined ? '<time>' + fmtClock(ref.startMs) + '</time>' : ''}${uiIcon('expand')}</button>${icons('detach', 'close', '移除引用')}</div>
         ${preview ? `<div class="pdc-preview"><p>${escapeHtml(ref?.text || mat.blocks.map((b) => b.text).join('\n'))}</p>${ref ? `<button type="button" data-origin="">${ref.videoId ? '回到原句' : '打开原文'}</button>` : ''}</div>` : ''}`
           : ''
       }
-      <div class="pdc-shell"><textarea rows="1" maxlength="4000" aria-label="输入问题" placeholder="发消息">${escapeHtml(active.draft)}</textarea>
+      <div class="pdc-shell">${draft.files.length || draft.mode !== 'auto' ? `<div class="pd-drafts">${draft.files.map((f) => `<button type="button" data-drop="${escapeHtml(f.id)}" aria-label="移除 ${escapeHtml(f.name)}">${uiIcon('article')}${escapeHtml(f.name)}${uiIcon('close')}</button>`).join('')}${draft.mode !== 'auto' ? `<button type="button" data-mode="auto">${modeLabels[draft.mode]}${uiIcon('close')}</button>` : ''}</div>` : ''}<textarea rows="1" maxlength="4000" aria-label="输入问题">${escapeHtml(active.draft)}</textarea>
       ${icons('tools', 'add', '附件与工具', `aria-expanded="${menu === 'tools' || menu === 'cues'}"`)}
       <button type="button" class="pdc-model-button" data-action="models" aria-label="调整模型与推理强度" aria-expanded="${menu === 'models'}"><span>${escapeHtml(label)}</span>${p.reasoningEffort ? `<small>· ${effortNames[p.reasoningEffort]}</small>` : ''}${uiIcon('expand')}</button>
       ${supportsAiFast(p) ? icons('fast', 'bolt', 'Fast 按更高费率计费', `aria-pressed="${p.serviceTier === 'fast'}"`) : ''}
-       ${currentRequest?.voice ? `<button type="button" data-action="end-voice" aria-label="${currentRequest.status === '正在录音' ? '完成录音' : '结束通话'}">${uiIcon('stop')}</button>` : currentRequest ? icons('stop', 'stop', '停止回答') : `<button type="button" data-action="voice" class="pdc-icon" aria-label="开始语音" ${hasInput ? 'hidden' : ''}>${waveform}</button><button type="submit" class="pdc-send" aria-label="发送" ${hasInput ? '' : 'hidden'} ${!submitting ? '' : 'disabled'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7m-7-7v15"/></svg></button>`}</div></form>`;
-    const log = root.querySelector('.pdc-log')!;
+       ${currentRequest ? icons('stop', 'stop', '停止回答') : `<button type="button" data-action="voice" class="pdc-icon" aria-label="开始语音" ${hasInput ? 'hidden' : ''}>${waveform}</button><button type="submit" class="pdc-send" aria-label="发送" ${hasInput ? '' : 'hidden'} ${!submitting ? '' : 'disabled'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7m-7-7v15"/></svg></button>`}</div></form>`;
+    syncComposer();
+    const log = root.querySelector<HTMLElement>('.pdc-log')!;
+    if (voiceChoice?.owner === active) {
+      log.classList.remove('pdc-empty');
+      if (!active.messages.length) log.replaceChildren();
+      const row = document.createElement('article');
+      row.className = 'pdc-answer';
+      const explanation = document.createElement('p');
+      explanation.textContent = offerText('live', services.active, destinations('live'), []) +
+        (voiceChoice.excerpt ? ' 本次会附上选中的原文：“' + voiceChoice.excerpt + '”。' : '');
+      row.append(explanation);
+      if (services.active === 'deepseek') {
+        const button = document.createElement('button');
+        button.type = 'button'; button.dataset.action = 'dictate'; button.textContent = '录音转文字';
+        row.append(button);
+      }
+      log.append(row);
+    }
+    if (liveCall?.owner === active) liveCall.panel.paint(root);
+    if (voiceWrites.has(active)) {
+      const retry = document.createElement('button');
+      retry.type = 'button'; retry.dataset.action = 'save-voice'; retry.textContent = '重新保存语音转写';
+      log.append(retry);
+    }
     log.scrollTop = logOffset ?? log.scrollHeight;
     settleMenu();
     void previewImages(root);
@@ -414,10 +494,10 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
           void call('open.link', { url }).catch((e) => notify(errorText(e)));
         });
     }
-    if (editing && !history.open) {
-      const input = root.querySelector('textarea')!;
-      input.focus({ preventScroll: true });
-      input.setSelectionRange(caret, caret);
+    if (editing && !history.open && !liveCall) {
+      const input = root.querySelector('textarea');
+      input?.focus({ preventScroll: true });
+      input?.setSelectionRange(caret, caret);
     }
   }
   function drawHistory() {
@@ -426,6 +506,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
       .listChats()
       .filter((s) => [s.title, ...s.messages.map((m) => m.text)].join('\n').toLowerCase().includes(term))
       .sort((a, b) => b.updatedAt - a.updatedAt);
+    history.querySelector<HTMLElement>('h2')!.hidden = !rows.length;
     history.querySelector('.pdc-history-rows')!.innerHTML = rows.length
       ? rows
           .map((r) =>
@@ -437,10 +518,11 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
       : `<p>${term ? '没有找到相关对话' : '还没有对话'}</p>`;
   }
   function openHistory() {
+    liveCall?.panel.close();
     menu = null;
     deleting = '';
     history.innerHTML = `<header><label>${uiIcon('search')}<input type="search" aria-label="搜索对话" placeholder="搜索对话"></label>${icons('close-history', 'close', '关闭侧栏')}</header>
-      <button type="button" data-action="new">${uiIcon('new')}新对话</button><h2>历史对话</h2><div class="pdc-history-rows"></div><button type="button" data-action="service">${uiIcon('settings')}AI 服务</button>`;
+      <button type="button" data-action="new">${mobileIcon('compose')}新对话</button><h2>最近对话</h2><div class="pdc-history-rows"></div><footer><button type="button" data-action="settings">${mobileIcon('settings')}设置</button></footer>`;
     history.querySelector('input')!.oninput = drawHistory;
     drawHistory();
     history.showModal();
@@ -448,6 +530,8 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
   }
   function closeSheet(resume = true) {
     if (!question.open) return;
+    if (liveCall?.owner === active) liveCall.panel.close();
+    if (voiceChoice?.owner === active) voiceChoice = undefined;
     question.close();
     question.replaceChildren();
     menu = null;
@@ -459,7 +543,10 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
     callback?.(resume);
   }
   function back() {
+    if (sourceSheet.back()) return true;
     if (history.open) history.close();
+    else if (liveCall) liveCall.panel.close();
+    else if (voiceChoice?.owner === active) { voiceChoice = undefined; render(); }
     else if (menu && (question.open || page.getClientRects().length)) {
       menu = null;
       render();
@@ -475,14 +562,14 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
     if (active.id === record.id) render();
     if (history.open) drawHistory();
   }
-  async function storeResult(record: VaultChatRecord, answerId = record.messages.at(-1)!.id) {
+  async function storeResult(record: VaultChatRecord, answerId:string) {
     try {
       const saved = await library.finishAnswer(record, answerId);
       unsaved.delete(record.id);
       if (saved) syncRecord(saved);
       return saved;
     } catch (e) {
-      unsaved.set(record.id, record);
+      unsaved.set(record.id, {record,answerId});
       syncRecord(record);
       throw Error('保存回答失败：' + errorText(e));
     }
@@ -562,47 +649,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
         askSwitch(mode);
       } else if (!p.configured) {
         throw Error('请先配置 ' + AI_PRESETS[provider].label + ' 的 API Key');
-      } else if (mode === 'live' || mode === 'dictation') {
-        if (!supported(mode, provider)) throw Error('当前服务商不支持这项语音操作');
-        a.agent.voice = true;
-        const format = (lines: Transcript[]) =>
-          lines.map((l) => (l.role === 'user' ? '你：' : '助手：') + l.text).join('\n');
-        const same = provider === services.active && !plan.sendTo;
-        const here = same
-          ? historyForTurn(
-              record.messages.filter((m) => m.agent?.provider === provider),
-              q.turnId,
-              q.snapshotVersion || 0,
-            )
-              .slice(-2)
-              .map((h) => h.question + '\n' + h.answer)
-              .join('\n')
-              .slice(-3000)
-          : '';
-        let dictation = '';
-        const lines = await new Promise<Transcript[]>((resolve, reject) => {
-          op.voice = voiceSession(
-            provider as VoiceProvider,
-            [here, prompt].filter(Boolean).join('\n'),
-            call,
-            {
-              status: (value) => update('status', value),
-              transcript: (items) => update('liveText', format(items)),
-              dictation: (text) => {
-                dictation = text;
-              },
-              closed: (items, error) => (error ? reject(Error(error)) : resolve(items)),
-            },
-          );
-          op.controller.signal.addEventListener('abort', () => op.voice?.close(), { once: true });
-          render();
-          void op.voice.start();
-        });
-        a.text = dictation ? '录音转写：' + dictation : format(lines) || '通话已结束。';
-        if (dictation && active.id === record.id) {
-          active.draft = dictation;
-          expanded = true;
-        }
+
       } else {
         const same = provider === services.active && !plan.sendTo;
         const mat = same && q.snapshotVersion ? findSnapshot(record, q.snapshotVersion) : undefined;
@@ -617,7 +664,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
           quote: same ? q.quote || null : null,
           history: same
             ? historyForTurn(
-                record.messages.filter((m) => m.agent?.provider === provider),
+                visibleMessages(record.messages).filter((m) => m.agent?.provider === provider),
                 q.turnId,
                 q.snapshotVersion || 0,
               )
@@ -690,10 +737,86 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
     if (pending.get(record.id) !== op) return;
     pending.delete(record.id);
     record.updatedAt = Date.now();
-    return storeResult(record, a.id);
+    const saved = await storeResult(record, a.id);
+    if (saved && active.id === saved.id && a.state === 'done' && versionsOf(saved,a).length > 1)
+      controlFeedback(current().querySelector('[data-action="regenerate"][data-id="'+CSS.escape(a.id)+'"] svg'),'retry');
+    return saved;
   }
-  async function submit(retryId?: string, override?: Mode) {
-    if (submitting || pending.has(active.id)) return;
+  function selectedVoiceExcerpt(owner: ChatRecord) {
+    const snapshot = findSnapshot(owner, owner.activeSnapshotVersion);
+    return (snapshot?.blocks.find(b => owner.pendingQuote?.blockIds.includes(b.id))?.text ||
+      owner.pendingQuote?.expression || '').trim().slice(0, 360);
+  }
+
+  async function beginVoice(mode: VoiceMode, provider: AiProvider, prompt = '', single = false, agreedExcerpt?: string) {
+    const owner = active;
+    if (voiceOpening || liveCall || pending.has(owner.id) || voiceWrites.has(owner)) return;
+    voiceOpening = true;
+    try {
+      await serviceReady;
+      if (active !== owner || document.hidden || !current().getClientRects().length) return;
+      const excerpt = agreedExcerpt ?? selectedVoiceExcerpt(owner);
+      if (!supported(mode, provider)) {
+        voiceChoice = { owner, prompt, excerpt };
+        if (owner.draft.trim() === prompt) owner.draft = '';
+        menu = null; render(); return;
+      }
+      if (!profileFor(services, provider).configured && !await revealService(provider)) return;
+      if (active !== owner || document.hidden || !current().getClientRects().length) return;
+      const history = !single && provider === services.active ? historyForTurn(
+        visibleMessages(owner.messages).filter(m => m.agent?.provider === provider), '', owner.activeSnapshotVersion || 0,
+      ).slice(-2).map(h => h.question + '\n' + h.answer).join('\n').slice(-3000) : '';
+      const context = [history, prompt, excerpt].filter(Boolean).join('\n');
+      voiceChoice = undefined; menu = null;
+      if (owner.draft.trim() === prompt) owner.draft = '';
+      const target = provider as VoiceProvider;
+      const panel = createVoicePanel(target, mode, context, call, (lines, dictated, error) => {
+        liveCall = undefined;
+        if (error) notify(error);
+        if (dictated) { owner.draft = dictated; expanded = true; }
+        const messages = mode === 'live' ? spokenMessages(lines, target) : [];
+        if (messages.length) {
+          let writing = false;
+          const save = async () => {
+            if (writing) return;
+            writing = true;
+            try {
+              const latest = owner.id ? library.listChats().find(chat => chat.id === owner.id) : undefined;
+              if (owner.id && !latest) { voiceWrites.delete(owner); return; }
+              const record = withSpokenMessages(latest || chatToVaultRecord(owner), messages);
+              await library.saveChat(record);
+              owner.id = record.id; owner.title = record.title;
+              voiceWrites.delete(owner);
+              syncRecord(record);
+            } finally { writing = false; }
+          };
+          voiceWrites.set(owner, save);
+          void save().catch(e => { notify('保存语音转写失败：' + errorText(e)); if (active === owner) render(); });
+        }
+        if (active === owner) render();
+      });
+      liveCall = { owner, panel };
+      reading?.abort();
+      render();
+      void panel.start();
+    } finally { voiceOpening = false; }
+  }
+  async function submit(retryId?: string) {
+    if (submitting || liveCall || voiceOpening || pending.has(active.id)) return;
+    if (voiceWrites.has(active)) { notify('请先重新保存语音转写'); return; }
+    if (!retryId && voiceChoice?.owner === active) {
+      const answer = active.draft.trim(), choice = voiceChoice;
+      if (/^(取消|算了|不用了|不用|不需要)[。！]?$/.test(answer)) {
+        voiceChoice = undefined; active.draft = ''; render(); return;
+      }
+      const provider = namedProvider(answer, true);
+      const recorded = services.active === 'deepseek' && /录音|转写/.test(answer);
+      if (!provider && !recorded) { notify('请选择服务商、录音转写，或取消'); return; }
+      if (provider && !supported('live', provider)) { notify('这家服务商不支持实时语音'); return; }
+      active.draft = '';
+      await beginVoice(recorded ? 'dictation' : 'live', recorded ? 'deepseek' : provider!, choice.prompt, true, choice.excerpt);
+      return;
+    }
     if (unsaved.has(active.id)) {
       notify('请先重新保存上一条回答');
       return;
@@ -706,24 +829,28 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
       localReply = '';
     if (retryId) {
       const prior = record.messages.find((m) => m.id === retryId && m.role === 'assistant');
-      if (!prior || prior.state === 'done') return;
-      a = prior;
-      a.state = 'streaming';
-      a.text = '';
-      a.requestId = uid();
-      delete a.errorKind;
+      if (!prior) return;
+      const original = record.messages.find(m => m.role === 'user' && m.turnId === prior.turnId);
+      if (prior.state !== 'done' && (original?.agent?.mode === 'live' || original?.agent?.mode === 'dictation')) {
+        await beginVoice(original.agent.mode, (original.agent.provider as AiProvider) || services.active,
+          original.agent.operationText || original.text, !!original.agent.sendTo);
+        return;
+      }
+
+      if (prior.state === 'done') {
+        if (prior.agent?.voice || prior.agent?.handoff) return;
+        a = regenerateAnswer(record,prior);
+      } else {
+        a = prior;
+        a.state = 'streaming';
+        a.text = '';
+        a.requestId = uid();
+        delete a.errorKind;
+      }
     } else {
-      let text =
-        edit.draft.trim() ||
-        (override === 'live'
-          ? '开始实时语音练习'
-          : override === 'dictation'
-            ? '录音转文字'
-            : draft.files.length
-              ? '请阅读这些文件'
-              : '');
+      const text = edit.draft.trim() || (draft.files.length ? '请阅读这些文件' : '');
       if (!text) return;
-      const last = record.messages.at(-1),
+      const last = visibleMessages(record.messages).at(-1),
         awaiting = last?.role === 'assistant' && last.agent?.handoff;
       const prev =
         last?.role === 'assistant'
@@ -731,7 +858,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
           : undefined;
       const named = namedProvider(text, !!awaiting || last?.state === 'error');
       let target = named || services.active,
-        mode = inferMode(text, override || draft.mode),
+        mode = inferMode(text, draft.mode),
         operationText = text;
       let refs = [...draft.files],
         oneTime = !!named && target !== services.active;
@@ -739,7 +866,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
         last?.role === 'assistant' && last.state === 'done' && (last.files?.length || prev?.files?.length)
           ? last
           : undefined;
-      if (awaiting && last?.agent && !override) {
+      if (awaiting && last?.agent) {
         if (/^(?:取消|算了|不用了|不用|不需要)[。！]?$/u.test(text)) localReply = '好，已取消这次操作。';
         else if (!named) {
           localReply = offerText(awaiting, services.active, destinations(awaiting), prev?.files || []);
@@ -781,6 +908,15 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
             ' 和本次要求。你想用哪家？';
           mode = mode === 'image' ? 'image' : 'analysis';
         }
+      }
+      if (!localReply && (mode === 'live' || mode === 'dictation')) {
+        if (awaiting && named && last?.agent) {
+          delete last.agent.handoff;
+          await library.saveChat(record);
+          syncRecord(record);
+        }
+        await beginVoice(mode, target, operationText, oneTime, awaiting ? '' : undefined);
+        return;
       }
       a = appendTurn(record, { ...edit, draft: text });
       const q = record.messages.find((m) => m.role === 'user' && m.turnId === a.turnId)!;
@@ -830,6 +966,27 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
       submitting = false;
     }
   }
+  async function openCitation(src: ChatSourceRef) {
+    if (src.kind === 'web') {
+      const url = webAddress(src.url);
+      if (!url) throw Error('来源地址无效');
+      await call('open.link', { url:url.href });
+    } else if (src.kind === 'file') await library.openFile(src.id, src.location);
+    else if (src.kind === 'library') {
+      closeSheet(false);
+      if (!context.openLearning?.(src.id)) notify('原收藏已移除');
+    } else if (src.kind === 'chat') {
+      const chat = library.listChats().find(c => c.id === src.location);
+      if (!chat || !chat.messages.some(m => m.id === src.id)) {notify('引用的对话或消息已删除'); return;}
+      if (!visibleMessages(chat.messages).some(m=>m.id===src.id)) {
+        if (pending.has(chat.id)) {notify('这段对话正在回答，请稍后查看旧版本');return;}
+        selectAnswer(chat,src.id);
+        await library.saveChat(chat);
+      }
+      switchChat(chat);
+      current().querySelector('[data-message-id="' + CSS.escape(src.id) + '"]')?.scrollIntoView({block:'center'});
+    }
+  }
   async function click(event: Event) {
     const button = (event.target as Element).closest<HTMLButtonElement>('button');
     if (!button || !button.closest('.pdc-page,.pdc-question,.pdc-history,.pdc-service')) return;
@@ -858,31 +1015,26 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
       return;
     }
     if (item && d.sourceIndex !== undefined) {
-      const src = item.sources?.[Number(d.sourceIndex)];
-      if (!src) return;
-      if (src.kind === 'web' && src.url) await call('open.link', { url: src.url });
-      else if (src.kind === 'file') await library.openFile(src.id, src.location);
-      else if (src.kind === 'library') {
-        closeSheet(false);
-        if (!context.openLearning?.(src.id)) notify('原收藏已移除');
-      } else if (src.kind === 'chat') {
-        const chat = library.listChats().find((c) => c.id === src.location);
-        if (!chat) {
-          notify('引用的对话已删除');
-          return;
-        }
-        switchChat(chat);
-        current()
-          .querySelector('[data-message-id="' + CSS.escape(src.id) + '"]')
-          ?.scrollIntoView({ block: 'center' });
-      }
+      const src = formatAnswer(item).sources[Number(d.sourceIndex)];
+      if (src) await openCitation(src);
+      return;
+    }
+    if (d.version) {
+      if (submitting || pending.has(active.id)) return;
+      const record = structuredClone(chatToVaultRecord(active));
+      selectAnswer(record,d.version);
+      submitting = true;
+      try { await library.saveChat(record); }
+      finally { submitting = false; }
+      syncRecord(record);
+      current().querySelector<HTMLButtonElement>('[data-answer="'+CSS.escape(d.version)+'"] .answer-versions button:not(:disabled)')?.focus({preventScroll:true});
       return;
     }
     if (d.session !== undefined) {
       const record = library.listChats().find((r) => r.id === d.session);
       if (record) {
         history.close();
-        switchChat(unsaved.get(record.id) || record);
+        switchChat(unsaved.get(record.id)?.record || record);
       }
     } else if (d.delete !== undefined) {
       if (deleting !== d.delete) return;
@@ -892,7 +1044,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
         pending.delete(id);
         request.stopped = true;
         request.controller.abort();
-        request.voice?.close();
+
       }
       await library.removeChat(id);
       unsaved.delete(id);
@@ -915,9 +1067,11 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
       }
     } else if (d.retry !== undefined) {
       const answer = active.messages.find((m) => m.id === d.retry);
-      const provider = answer?.agent?.provider as AiProvider | undefined;
-      if (provider && !profileFor(services, provider).configured && !(await revealService(provider)))
-        return;
+      const chatId = active.id;
+      const provider = (answer?.agent?.provider ?? active.messages.find(m=>m.role==='user' && m.turnId===answer?.turnId)?.agent?.provider) as AiProvider | undefined;
+      if (provider && Object.hasOwn(AI_PRESETS,provider) && (isKeyError(answer?.errorKind) || !profileFor(services,provider).configured)) {
+        if (!(await revealService(provider,true)) || active.id !== chatId) return;
+      }
       await submit(d.retry);
     } else if (d.suggestion !== undefined) {
       active.draft = d.suggestion;
@@ -960,6 +1114,46 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
       render();
     } else
       switch (d.action) {
+        case 'copy-answer': {
+          const answer=active.messages.find(m=>m.id===d.id);
+          if (!answer) return;
+          if (await copyAnswer(formatAnswer(answer).copyText,button)) {
+            button.innerHTML=uiIcon('check');
+            controlFeedback(button.querySelector('svg'));
+            setTimeout(()=>{ if(button.isConnected) button.innerHTML=uiIcon('copy'); },1200);
+            notify('已复制回答');
+          } else notify('已选中回答，可使用系统复制');
+          break;
+        }
+        case 'regenerate':
+          controlFeedback(button.querySelector('svg'),'retry');
+          await submit(d.id);
+          break;
+        case 'branch': {
+          if (submitting || pending.has(active.id)) {notify('请先完成当前回答');return;}
+          const owner=active,branch=branchAt(owner,d.id!);
+          submitting=true;
+          try { await library.saveChat(branch); }
+          finally { submitting=false; }
+          if (active===owner) {switchChat(branch);notify('已在新分支中继续');}
+          break;
+        }
+        case 'sources': {
+          const answer=active.messages.find(m=>m.id===d.id);
+          if (answer) sourceSheet.show(formatAnswer(answer).sources,button);
+          break;
+        }
+        case 'collect-original': {
+          const q = active.messages.find(m=>m.role==='user' && m.id===d.id);
+          const original = q && toItem(findSnapshot(active,q.snapshotVersion),q.quote);
+          if (!original) return;
+          if (original.videoId) await library.saveSentence(original);
+          else await library.saveSelection(original,library.preference().defaultComprehensionLang,uid());
+          const menu = button.closest('details');
+          if (menu) menu.open = false;
+          notify('已收藏到学习库');
+          break;
+        }
         case 'pick-files': {
           const edit = active;
           menu = null;
@@ -974,20 +1168,15 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
           break;
         }
         case 'settings':
+          if (history.open) history.close();
           await context.openSettings();
           break;
         case 'voice':
-          await submit(undefined, 'live');
-          break;
+          await beginVoice('live', services.active); break;
         case 'dictate':
-          await submit(undefined, 'dictation');
-          break;
-        case 'end-voice': {
-          const op = pending.get(active.id);
-          if (op?.status === '正在录音') await op.voice?.finishRecording();
-          else op?.voice?.close();
-          break;
-        }
+          await beginVoice('dictation', 'deepseek', voiceChoice?.prompt || '', true, voiceChoice?.excerpt); break;
+        case 'save-voice':
+          await voiceWrites.get(active)?.(); break;
         case 'read-answer': {
           const answer = active.messages.find((m) => m.id === d.id);
           if (!answer) return;
@@ -1070,27 +1259,24 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
             op.stopped = true;
             render();
             op.controller.abort();
-            op.voice?.close();
+
           }
           break;
         }
         case 'point': {
           const answer = active.messages.find((m) => m.id === d.id)!;
           const selected = window.getSelection()?.toString().trim();
-          const id = pointId(answer.id);
+          const view = formatAnswer(answer);
+          const record = { ...active, messages:active.messages.map(m => m === answer ? {...m,text:view.plain,sources:view.sources} : m) };
+          const point = answerPoint(record,answer.id,selected && view.plain.includes(selected) ? selected : undefined);
           button.disabled = true;
           try {
-            if (library.hasPoint(id)) await library.removePoint(id);
-            else
-              await library.savePoint(
-                answerPoint(
-                  active,
-                  answer.id,
-                  selected && answer.text.includes(selected) ? selected : undefined,
-                ),
-              );
+            const remove = library.hasPoint(point.id);
+            if (remove) await library.removePoint(point.id);
+            else await library.savePoint(point);
             render();
             controlFeedback(current().querySelector('[data-action="point"][data-id="' + CSS.escape(answer.id) + '"] svg'));
+            notify(remove ? '已取消收藏' : '已收藏到学习库');
           } finally {
             button.disabled = false;
           }
@@ -1098,7 +1284,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
         }
         case 'persist': {
           const saved = unsaved.get(active.id);
-          if (saved) await storeResult(saved);
+          if (saved) await storeResult(saved.record,saved.answerId);
           break;
         }
       }
@@ -1111,20 +1297,16 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
     el.addEventListener('focusin', (e) => {
       if (e.target instanceof HTMLTextAreaElement) {
         expanded = true;
-        el.querySelector('.pd-agent-composer')?.classList.add('expanded');
+        syncComposer();
       }
     });
     el.addEventListener('input', (e) => {
       if (!(e.target instanceof HTMLTextAreaElement)) return;
       active.draft = e.target.value;
-      const send = el.querySelector<HTMLButtonElement>('.pdc-send');
-      const hasInput = !!active.draft.trim() || !!draftFor().files.length;
-      if (send) {
-        send.disabled = !hasInput || submitting;
-        send.hidden = !hasInput;
-      }
-      const mic = el.querySelector<HTMLButtonElement>('[data-action=voice]');
-      if (mic) mic.hidden = hasInput;
+      syncComposer();
+    });
+    el.addEventListener('focusout', (e) => {
+      if (e.target instanceof HTMLTextAreaElement) requestAnimationFrame(() => syncComposer());
     });
     el.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -1135,6 +1317,13 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
       if (e.key === 'Enter' && e.target instanceof HTMLTextAreaElement && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         void submit().catch((e) => notify(errorText(e)));
+      } else if (menu && ['ArrowDown','ArrowUp','Home','End'].includes(e.key) &&
+          e.target instanceof HTMLElement && e.target.closest('.pdc-menu') && !(e.target instanceof HTMLInputElement)) {
+        const items = Array.from(e.target.closest('.pdc-menu')!.querySelectorAll<HTMLElement>('button:not(:disabled),summary')).filter(el => el.getClientRects().length);
+        const i = items.indexOf(e.target), n = items.length;
+        const next = e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : (i + (e.key === 'ArrowUp' ? -1 : 1) + n) % n;
+        items[next]?.focus();
+        e.preventDefault();
       } else if (
         e.key === 'Enter' &&
         e.target instanceof HTMLInputElement &&
@@ -1160,12 +1349,16 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
           .querySelectorAll('[data-action=models],[data-action=tools]')
           .forEach((b) => b.setAttribute('aria-expanded', 'false'));
       }
+      if (!(e.target as Element).closest('.pdc-composer') && expanded) {
+        expanded = false;
+        syncComposer();
+      }
     },
     true,
   );
   function endAudio() {
     reading?.abort();
-    for (const op of pending.values()) op.voice?.close();
+    liveCall?.panel.close();
   }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) endAudio();
@@ -1195,6 +1388,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
       render();
     },
     ask(item: LibraryItem & { cueCount?: number }, onReturn?: (resume: boolean) => void) {
+      liveCall?.panel.close();
       if (!question.open) sheetEdit = emptyChat();
       if (!attach(sheetEdit, item)) {
         notify('缺少可引用的原文或来源');

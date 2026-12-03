@@ -4,6 +4,7 @@ import { esc } from '../../android/web/icons';
 import { answerPoint } from '../../android/web/chat-record';
 import { captureModelMenu, enableHistorySwipe } from '../../android/web/chat-motion';
 import { controlFeedback } from '../../android/web/control-motion';
+import { layoutComposer } from '../../android/web/composer-layout';
 import {
   glyph as icon,
   modelMenu,
@@ -38,7 +39,7 @@ export function mountChat(host, context) {
   const state = readDemo(),
     { library, notify } = context;
   const page = document.createElement('div');
-  page.className = 'pdc-page agent-page';
+  page.className = 'pdc-page agent-page chat-surface';
   host.append(page);
   const dialog = document.createElement('dialog');
   dialog.className = 'pdc-dialog pdc-history agent-history';
@@ -199,16 +200,9 @@ export function mountChat(host, context) {
     const composer = page.querySelector('.pdc-composer');
     if (!composer || speaking) return;
     const open = expanded || !!draft.trim() || !!attachment || !!mode || !!menu;
-    const shell = composer.querySelector('.pdc-shell'),
-      resized = composer.classList.contains('expanded') !== open;
-    const before = resized ? shell.getBoundingClientRect().height : 0;
-    composer.classList.toggle('expanded', open);
     composer.classList.toggle('has-draft', !!draft.trim());
-    const input = composer.querySelector('textarea');
-    input.placeholder = document.activeElement === input ? '' : pending ? '回复…' :
-      mode ? modes[mode][2] : !messages().length ? '问点什么…' : '';
-    input.style.height = 'auto';
-    input.style.height = input.scrollHeight + 'px';
+    const hint = pending ? '回复…' : mode ? modes[mode][2] : !messages().length ? '问点什么…' : '';
+    layoutComposer(composer, composer.querySelector('textarea'), open, hint);
     const sendButton = composer.querySelector('.pdc-send');
     sendButton.hidden = !draft.trim();
     composer.querySelector('.agent-speak').hidden = !!draft.trim();
@@ -216,21 +210,6 @@ export function mountChat(host, context) {
     composer.querySelector('[data-do=fast]').hidden = !open || !supportsAiFast(profile(state));
     composer.querySelector('[data-do=tools]').setAttribute('aria-expanded', String(menu === 'tools'));
     composer.querySelector('[data-do=models]').setAttribute('aria-expanded', String(menu === 'models'));
-    if (resized && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      shell
-        .getAnimations()
-        .filter((a) => a.id === 'composer-size')
-        .forEach((a) => a.cancel());
-      const after = shell.getBoundingClientRect().height;
-      if (before && after !== before)
-        shell.animate(
-          [
-            { height: before + 'px', overflow: 'clip' },
-            { height: after + 'px', overflow: 'clip' },
-          ],
-          { id: 'composer-size', duration: 165, easing: 'cubic-bezier(.2,.72,.28,1)' },
-        );
-    }
   }
   function drawMenu(next, focus = false) {
     const composer = page.querySelector('.pdc-composer');
@@ -271,7 +250,7 @@ export function mountChat(host, context) {
       ];
       composer.insertAdjacentHTML(
         'afterbegin',
-        `<div class="pdc-menu agent-tools" aria-label="附件与工具">${items.map(([id, label, symbol]) => `<button type="button" data-tool="${id}">${icon(symbol)}<span>${label}</span></button>`).join('')}</div>`,
+        `<div class="pdc-menu agent-tools chat-tool-menu" aria-label="附件与工具">${items.map(([id, label, symbol]) => `<button type="button" data-tool="${id}">${icon(symbol)}<span>${label}</span></button>`).join('')}</div>`,
       );
     }
     syncComposer();

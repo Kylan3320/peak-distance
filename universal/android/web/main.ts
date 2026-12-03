@@ -9,6 +9,7 @@ import { isDisplayLanguage, setDisplayLanguage } from '@/shared/i18n';
 import { TARGET_LANGUAGES } from '@/shared/languages';
 import { uiIcon } from '@/shared/uiControls';
 import './app.css';
+import './chat-surface.css';
 
 declare global {
   interface Window {
@@ -68,6 +69,7 @@ let library: ReturnType<typeof mountLibrary>, chat: ReturnType<typeof mountChat>
 let handleCommand: ReturnType<typeof createFirefoxHandler>;
 function setPage(next: 'book' | 'chat') {
   if (page === 'book' && next !== 'book') library.hide();
+  if (page === 'chat' && next !== 'chat') document.dispatchEvent(new Event('agentVoice'));
   page = next;
   $('#book-page').hidden = next !== 'book';
   $('#chat-page').hidden = next !== 'chat';
@@ -90,7 +92,6 @@ function syncAppearance() {
     setDisplayLanguage(appearance.uiLanguage, navigator.language);
     if (appearance.uiLanguage !== 'auto') document.documentElement.lang = appearance.uiLanguage;
   }
-  for (const editor of settings.querySelectorAll<HTMLElement>('.plugin-ai-settings')) editor.dataset.pdTheme = appearance.theme;
   for (const b of settings.querySelectorAll<HTMLElement>('[data-appearance]'))
     b.setAttribute('aria-pressed', String(b.dataset.appearance === appearance.theme));
 }
@@ -156,6 +157,7 @@ languageList.onclick = async e => {
 };
 function openSettings(request?: SettingsTarget): Promise<boolean> {
   if (!settings.open) {
+    document.dispatchEvent(new Event('agentVoice'));
     const back = $('[data-act=settings-close]');
     back.title = page === 'chat' || chat.open ? '返回对话' : '返回学习库';
     back.setAttribute('aria-label', back.title);
@@ -169,7 +171,7 @@ function openSettings(request?: SettingsTarget): Promise<boolean> {
   finished?.(false);
   target = request;
   if (request.section === 'service') {
-    if (serviceRow.open) void services.show(request.provider);
+    if (serviceRow.open) void services.show(request.provider, request.needsKey);
     else serviceRow.open = true;
   } else {
     refreshPermissions();
@@ -268,7 +270,10 @@ settings.addEventListener('click', async (e) => {
   syncAppearance();
 });
 serviceRow.addEventListener('toggle', () => {
-  if (serviceRow.open) void services.show(target?.section === 'service' ? target.provider : undefined);
+  if (serviceRow.open) {
+    const request = target?.section === 'service' ? target : undefined;
+    void services.show(request?.provider, request?.needsKey);
+  }
   else services.close();
 });
 // Older Android WebViews ignore the name attribute on details.
@@ -278,7 +283,9 @@ for (const row of disclosures) row.addEventListener('toggle', () => {
 });
 document.addEventListener('learningserviceschange', e => {
   const state = (e as CustomEvent<PublicServices>).detail;
-  $('.service-state').textContent = state ? AI_PRESETS[state.active].label : chat.serviceLabel();
+  $('.service-state').textContent = state
+    ? (state.profiles[state.active]?.configured ? AI_PRESETS[state.active].label : '未配置')
+    : chat.serviceLabel();
 });
 $('.app-nav').addEventListener('click', (e) => {
   const tab = (e.target as Element).closest<HTMLElement>('[data-page]')?.dataset.page;

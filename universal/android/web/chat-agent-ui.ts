@@ -24,6 +24,13 @@ export function namedProvider(text: string, answer = false): AiProvider | undefi
     gemini: 'gemini',
     谷歌: 'gemini',
     深度求索: 'deepseek',
+    anthropic: 'anthropic',
+    claude: 'anthropic',
+    智谱: 'glm',
+    glm: 'glm',
+    月之暗面: 'kimi',
+    kimi: 'kimi',
+    自定义服务: 'custom',
   };
   const value = text.trim().toLowerCase();
   if (/不要|不用|别用|不想|区别|比较|哪个好/.test(value)) return;
@@ -56,32 +63,8 @@ export function inferMode(text: string, selected: Mode): Mode {
   if (/(?:上网|联网|网上)(?:查|搜)|搜索网页/.test(text)) return 'search';
   return 'auto';
 }
-export function linkedBody(message: ChatMessageRecord, render: (slice: string) => string) {
-  const sources = message.sources || [],
-    html: string[] = [];
-  let offset = 0;
-  const sorted = sources
-    .map((s, i) => ({ s, i }))
-    .filter(
-      ({ s }) => s.end != null && Number.isInteger(s.end) && s.end! >= 0 && s.end! <= message.text.length,
-    )
-    .sort((a, b) => a.s.end! - b.s.end!);
-  for (const { s, i } of sorted) {
-    html.push(render(message.text.slice(offset, s.end)), sourceButton(message, i, true));
-    offset = s.end!;
-  }
-  html.push(render(message.text.slice(offset)));
-  return html.join('');
-}
-function sourceButton(m: ChatMessageRecord, index: number, inline = false) {
-  const s = m.sources![index]!,
-    label = s.title + (s.location && s.kind === 'file' ? ' · ' + s.location : '');
-  return `<button type="button" class="${inline ? 'pd-inline-source' : 'pd-source'}" data-source-index="${index}" data-mid="${esc(m.id)}" aria-label="查看来源 ${esc(label)}" title="${esc(label)}">${inline ? '[' + (index + 1) + ']' : uiIcon(s.kind === 'web' ? 'globe' : s.kind === 'library' ? 'library' : 'article') + esc(label)}</button>`;
-}
 export function resultsMarkup(m: ChatMessageRecord) {
-  const html = (m.sources || []).map((_, i) => sourceButton(m, i)).join('');
   return (
-    (html ? '<div class="pd-sources">' + html + '</div>' : '') +
     (m.files || [])
       .map(
         (

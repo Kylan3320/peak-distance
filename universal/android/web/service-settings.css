@@ -1,0 +1,72 @@
+#settings .service-list { padding: 1px 8px; }
+#settings .service-list header, .service-form-actions { display: flex; align-items: center; gap: 8px; }
+#settings .service-list header button { min-width: 42px; min-height: 44px; }
+#settings .service-item, #settings .service-add {
+  width: 100%; display: flex; align-items: center; gap: 9px; min-height: 48px;
+  padding-inline: 8px; border-radius: 12px; text-align: start; color: var(--pd-ink); font-size: 15px;
+}
+#settings .service-item span { flex: 1; }
+#settings .service-item small { font-size: 11px; font-weight: 500; padding: 3px 8px; background: var(--pd-hover); border-radius: 12px; color: var(--pd-muted); }
+#settings .service-item > svg { width: 15px; height: 15px; color: var(--pd-muted); }
+#settings .service-add { color: var(--pd-muted); font-size: 14px; }
+#settings .service-add svg { width: 17px; height: 17px; }
+#settings .service-form-actions [data-default] { margin-left: auto; color: var(--pd-muted); font-size: 13px; min-height: 44px; }
+#settings .agent-connection {
+  padding: 6px 2px 10px;
+  display: grid;
+  gap: 10px;
+  animation: detail-in 0.18s var(--ease-out);
+}
+.agent-connection header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.agent-connection header button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 34px;
+}
+.agent-connection label {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--pd-muted);
+}
+#settings .agent-connection :is(input,select) {
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid var(--hair);
+  background: var(--pd-hover);
+  color: var(--pd-ink);
+  border-radius: 10px;
+  padding: 9px 12px;
+  height: 42px;
+  font: 14px var(--pd-font-ui);
+}
+#settings .agent-connection .agent-save {
+  justify-self: end;
+  background: var(--pd-ink);
+  color: var(--pd-surface);
+  padding: 7px 18px;
+  min-height: 36px;
+  border-radius: 18px;
+  font-size: 13px;
+}
+
+#settings :is(.service-item,.service-add,.service-list header,.agent-connection header) svg {
+  width: 16px; height: 16px; fill: none; stroke: currentColor;
+  stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+}
+#settings :is(.service-list,.agent-connection) button:focus-visible {
+  outline: 2px solid var(--pd-control-line); outline-offset: -2px; box-shadow: none;
+}
+#settings .service-advanced { font-size: 13px; color: var(--pd-muted); }
+#settings .service-advanced summary { display: flex; align-items: center; gap: 4px; min-height: 40px; }
+#settings .service-advanced summary svg { width: 14px; height: 14px; }
+#settings .service-advanced label { margin-block: 8px; }
+#settings .service-advanced button { min-height: 44px; }
+#settings .service-advanced :is([data-clear],[data-remove]) { color: var(--pd-danger); }
+#settings .service-clear-confirm { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+#settings .agent-connection [role=alert] { margin: 0; color: var(--pd-danger); }

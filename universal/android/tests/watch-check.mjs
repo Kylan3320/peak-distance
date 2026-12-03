@@ -3,14 +3,21 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 import { chromium } from 'playwright-core';
+import { checkAnswers } from './answer-check.mjs';
 
 const app = fileURLToPath(new URL('../', import.meta.url)),
   scratch = await mkdtemp(join(tmpdir(), 'peak-notebook-'));
-execFileSync(process.execPath, [join(app, 'build-web.mjs'), scratch]);
+const apk = process.env.PD_CHECK_APK;
+const assets = apk ? join(scratch,'assets') : scratch;
+if (apk) {
+  execFileSync('jar',['xf',resolve(apk),'assets/ui'],{cwd:scratch});
+  const bundle = await readFile(join(assets,'ui/app.js'),'utf8');
+  assert.ok(!bundle.includes('试用示例') && !bundle.includes('peak-distance-agent-demo-v1'), 'APK contains the demo runtime');
+} else execFileSync(process.execPath, [join(app, 'build-web.mjs'), scratch]);
 const server = http.createServer(async (req, res) => {
   const name = new URL(req.url, 'http://localhost').pathname.replace(/^\/+/, '');
   if (!name.startsWith('ui/') || name.includes('..')) {
@@ -26,7 +33,7 @@ const server = http.createServer(async (req, res) => {
           ? 'text/css'
           : 'application/octet-stream';
     res.setHeader('content-type', mime);
-    res.end(await readFile(join(scratch, name)));
+    res.end(await readFile(join(assets, name)));
   } catch {
     res.writeHead(404).end();
   }
@@ -41,6 +48,9 @@ try {
     if (!localStorage.getItem('appearance-playback')) localStorage.setItem('appearance-playback',
       JSON.stringify({theme:'simple',markingEnabled:false,autoPause:true,translation:false}));
     let state = JSON.parse(localStorage.getItem('test-receiver') || '{"paired":false,"running":false,"copied":false,"connected":false}');
+    const services = { active:'openai', profiles:localStorage.getItem('configured') ? {
+      openai:{configured:true, model:'gpt-6.1-terra', protocol:'openai', baseUrl:'https://api.openai.com/v1'},
+    } : {} };
     window.connectFirefox = () => {
       state.connected = true;
       localStorage.setItem('test-receiver',JSON.stringify(state));
@@ -53,12 +63,16 @@ try {
         let result = true;
         switch (method) {
           case 'learning.services':
-            result = { active: 'openai', profiles: localStorage.getItem('configured') ? {
-              openai: {configured:true,model:'gpt-6.1-terra', protocol:'openai',baseUrl:'https://api.openai.com/v1'}
-            } : {} };
+            result = services;
             break;
           case 'learning.save':
-            result = {active:p.provider, profiles:{[p.provider]:{...p.profile,configured:true}}};
+            services.profiles[p.provider] = {...p.profile, configured:true};
+            if (p.makeDefault !== false) services.active = p.provider;
+            result = services;
+            break;
+          case 'learning.clear':
+            services.profiles[p.provider].configured = false;
+            result = services;
             break;
           case 'learning.agent':
             if(p.operation==='respond') {
@@ -185,10 +199,61 @@ try {
   assert.equal(await page.getByRole('switch',{name:'参考其他对话'}).isChecked(),false);
   await page.getByRole('switch',{name:'联网搜索'}).click();
   await page.locator('[data-film=service]').click();
-  await button('配置 DeepSeek').click();
-  await page.getByPlaceholder('粘贴 API Key').fill('test-only');
+  const connection = page.locator('#settings-connection');
+  const editor = connection.locator('form');
+  await button('添加服务').click();
+  assert.deepEqual(await connection.locator('[data-edit]').evaluateAll(rows=>rows.map(row=>row.dataset.edit)),
+    ['openai','deepseek','gemini','anthropic','glm','kimi','custom']);
+  await connection.locator('[data-edit=deepseek]').click();
+  await editor.getByLabel('API Key').fill('test-only');
   await button('保存').click();
   await page.waitForFunction(()=>calls.some(c=>c.method==='learning.save' && c.provider==='deepseek' && c.makeDefault===false));
+  await connection.locator('[data-edit=deepseek]').waitFor();
+  assert.equal(await connection.locator('[data-edit]').count(), 1);
+  await button('添加服务').click();
+  await connection.locator('[data-edit=openai]').click();
+  await editor.getByLabel('API Key').fill('test-only');
+  await button('保存').click();
+  await connection.locator('[data-edit=openai] small').waitFor();
+  assert.equal(await connection.locator('.service-item').first().getAttribute('data-edit'), 'openai');
+  await connection.locator('[data-edit=deepseek]').click();
+  await editor.getByLabel('模型').fill('deepseek-v4-pro');
+  await button('设为默认').click();
+  await connection.locator('[data-edit=deepseek] small').waitFor();
+  assert.equal(await connection.locator('.service-item').first().getAttribute('data-edit'), 'deepseek');
+  const savedDefault = await page.evaluate(()=>calls.findLast(c=>c.method==='learning.save'));
+  assert.equal(savedDefault.makeDefault,true);
+  assert.equal(savedDefault.newKey,'');
+  assert.equal(savedDefault.profile.model,'deepseek-v4-pro');
+  await button('添加服务').click();
+  await connection.locator('[data-edit=custom]').click();
+  await editor.getByLabel('服务地址').fill('https://fixture.invalid/v1/');
+  await editor.getByLabel('API Key').fill('test-only');
+  await editor.getByLabel('模型').fill('fixture-v1');
+  await editor.getByText('连接选项',{exact:true}).click();
+  await editor.getByLabel('接口格式').selectOption('anthropic');
+  await button('保存').click();
+  await connection.locator('[data-edit=custom]').click();
+  await editor.getByLabel('服务地址').fill('https://different.invalid/v1');
+  await button('保存').click();
+  await editor.getByText('为这个连接输入新的 API Key。',{exact:true}).waitFor();
+  const savedCustom = await page.evaluate(()=>calls.findLast(c=>c.method==='learning.save' && c.provider==='custom'));
+  assert.equal(savedCustom.profile.protocol,'anthropic');
+  assert.equal(savedCustom.profile.baseUrl,'https://fixture.invalid/v1');
+  assert.equal(savedCustom.profile.apiKey,undefined);
+  assert.equal(savedCustom.makeDefault,false);
+  await editor.getByLabel('服务地址').fill('https://fixture.invalid/v1');
+  await editor.getByText('连接选项',{exact:true}).click();
+  await editor.getByLabel('接口格式').selectOption('gemini');
+  await button('保存').click();
+  await editor.getByText('为这个连接输入新的 API Key。',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>calls.filter(c=>c.method==='learning.save' && c.provider==='custom').length),1);
+  await button('清除已保存的密钥').click();
+  await editor.getByRole('button',{name:'取消'}).click();
+  assert.equal(await page.evaluate(()=>calls.filter(c=>c.method==='learning.clear').length),0);
+  await button('清除已保存的密钥').click();
+  await editor.getByRole('button',{name:'确认清除'}).click();
+  await editor.getByPlaceholder('输入密钥').waitFor();
   await button('返回学习库').click();
   let seq = 0;
   async function command(kind,item,id='check-' + ++seq) {
@@ -425,6 +490,29 @@ try {
   await routed.locator('[data-session]').filter({hasText:'PRIVATE_FIRST_TURN'}).click();
   assert.equal(await chat.locator('.pd-inline-source').count(),1);assert.equal(await chat.locator('.pd-file-result img').count(),1);
   await routed.close();
+  await checkAnswers(browser,page.url(),installHost);
+  const voicePage = await browser.newPage({viewport:{width:390,height:800}});
+  try {
+    await voicePage.addInitScript({content:
+      "localStorage.setItem('configured','true');(" + installHost.toString() + ")();" +
+      "Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:()=>new Promise(()=>{})});"});
+    await voicePage.goto(page.url());
+    await voicePage.getByRole('navigation').getByRole('button',{name:'对话',exact:true}).click();
+    await voicePage.getByRole('button',{name:'开始语音'}).click();
+    const dock = voicePage.locator('.pd-voice-dock');
+    await dock.waitFor();
+    for (const width of [320,390,430]) {
+      await voicePage.setViewportSize({width,height:800});
+      const offsets = await dock.evaluate(el => ['.pd-voice-status','.pd-voice-buttons'].map(selector => {
+        const r = el.querySelector(selector).getBoundingClientRect();
+        return Math.abs(r.left + r.width/2 - innerWidth/2);
+      }));
+      assert.ok(offsets.every(offset=>offset<=1),'Voice controls should center in the phone viewport: '+offsets);
+    }
+    assert.equal(await dock.getByRole('button').count(),2);
+    await voicePage.getByRole('navigation').getByRole('button',{name:'生词本',exact:true}).click();
+    assert.equal(await dock.count(),0);
+  } finally { await voicePage.close(); }
   console.log('Packaged Android UI: pairing, source navigation, review, private legacy draft, local-only service, Firefox archive and cited export passed.');
 } finally {
   await browser.close();

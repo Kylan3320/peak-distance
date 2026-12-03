@@ -1,4 +1,10 @@
 const icons: Record<string, string> = {
+  sidebar: '<path d="M4 8h16M4 16h11"/>',
+  clip: '<path d="m8 13 6-6a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l9-9"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8" cy="8" r="1.3"/><path d="m4 17 5-5 4 3 3-4 5 6"/>',
+  external: '<path d="M8 5h11v11M19 5 6 18"/>',
+  branch: '<circle cx="6" cy="5" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="6" cy="19" r="2"/><path d="M6 7v10m0-3c7 0 12-1 12-6"/>',
+  warning: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3h.01"/>',
   selectItems: '<circle cx="6" cy="7" r="3.3"/><path d="m4.7 7 1 1 1.8-2M13 7h8M13 17h8"/><circle cx="6" cy="17" r="3.3"/>',
   unlink: '<path d="m8 16-1 1a3.5 3.5 0 0 1-5-5l3-3a3.5 3.5 0 0 1 5 0m4 6a3.5 3.5 0 0 0 5 0l3-3a3.5 3.5 0 0 0-5-5l-1 1M7 3l1 3m7 12 1 3M2 6l3 1m14 10 3 1"/>',
   shield: '<path d="m12 3 8 3v5c0 5-4 8-8 10-4-2-8-5-8-10V6Z"/><path d="m8.5 11.5 2.5 2.5 4.5-5"/>',

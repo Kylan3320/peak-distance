@@ -1,150 +1,3 @@
-/* The chat and its settings share the APK's existing light and classic tokens. */
-.agent-page {
-  background: var(--pd-surface);
-  --edge: color-mix(in srgb, var(--pd-ink) 11%, transparent);
-  --quiet: var(--pd-muted);
-}
-.agent-page [hidden] {
-  display: none !important;
-}
-.agent-page .pdc-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 5px 12px;
-  min-height: 55px;
-}
-.agent-page .pdc-head h1 {
-  font-size: 15px;
-  font-weight: 550;
-  margin: 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.agent-page .pdc-head > button,
-.agent-history header > button {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border-radius: 50%;
-}
-.agent-page .pdc-head svg {
-  width: 21px;
-  height: 21px;
-}
-.agent-page .pdc-log {
-  padding: 0 20px 14px;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-.agent-page .agent-empty {
-  display: grid;
-  place-items: center;
-  text-align: center;
-  padding: 0 15px 4vh;
-}
-.agent-welcome {
-  margin: 0;
-  font: 560 clamp(24px, 6.7vw, 29px) / 1.35 var(--pd-font-ui, system-ui);
-  letter-spacing: -0.045em;
-}
-.agent-page .pdc-composer {
-  margin: 3px 12px 10px;
-  z-index: 3;
-}
-.agent-page .pdc-shell {
-  display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) auto 40px;
-  grid-template-areas: 'plus input input submit';
-  align-items: center;
-  gap: 0 1px;
-  padding: 4px 5px;
-  min-height: 54px;
-  border: 1px solid var(--edge);
-  border-radius: 27px;
-  background: var(--pd-surface);
-  box-shadow: 0 1px 3px #14182008, 0 5px 18px -9px #14182024;
-  transition:
-    border-radius 0.2s,
-    border-color 0.16s,
-    box-shadow 0.2s;
-}
-.agent-page .expanded .pdc-shell {
-  grid-template-areas: 'input input input input' 'plus model fast submit';
-  border-radius: 24px;
-  padding: 5px;
-}
-.agent-page .pdc-shell:focus-within {
-  border-color: color-mix(in srgb, var(--pd-ink) 22%, transparent);
-  box-shadow: 0 4px 17px -7px #151a2026;
-}
-.agent-page .pdc-shell textarea {
-  grid-area: input;
-  font: 400 16px/1.45 var(--pd-font-ui, system-ui);
-  min-height: 40px;
-  padding: 8px 3px;
-  max-height: min(120px, 23dvh);
-  margin: 0;
-  caret-color: var(--pd-ink);
-}
-.agent-page .expanded textarea {
-  padding: 8px 11px;
-}
-.agent-page .pdc-shell button:not(.pdc-model-button) {
-  display: grid;
-  place-items: center;
-  min-width: 40px;
-  min-height: 40px;
-  border-radius: 50%;
-  padding: 0;
-}
-.agent-page .pdc-shell [data-action='tools'] svg {
-  width: 23px;
-  height: 23px;
-  transition: transform 0.17s;
-}
-.agent-page [data-action='tools'][aria-expanded='true'] svg {
-  transform: rotate(45deg);
-}
-.agent-page .pdc-model-button {
-  min-height: 40px;
-  min-width: 0;
-  gap: 3px;
-  padding-inline: 3px;
-  font-size: 14px;
-}
-.agent-page .pdc-model-button span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.agent-page .pdc-model-button small {
-  white-space: nowrap;
-}
-.agent-page .pdc-shell .agent-speak,
-.agent-page .pdc-shell .pdc-send {
-  grid-area: submit;
-  justify-self: end;
-  width: 38px;
-  height: 38px;
-  min-width: 44px;
-  min-height: 44px;
-  background: var(--pd-ink);
-  color: var(--pd-surface);
-  border-radius: 100%;
-  animation: agent-in 0.14s var(--ease-out);
-}
-.agent-page .agent-speak svg {
-  width: 20px;
-  height: 20px;
-  stroke-width: 2.3;
-}
 .agent-page .pdc-shell .agent-chip {
   grid-column: 1/-1;
   grid-row: 1;
@@ -177,39 +30,6 @@
 .agent-chip svg {
   width: 14px;
   height: 14px;
-}
-.agent-page .pdc-model-menu,
-.agent-page .agent-tools {
-  bottom: calc(100% + 7px);
-  left: 0;
-  max-height: min(44dvh, 350px);
-  box-shadow: 0 8px 25px -8px #17252338;
-}
-.agent-page .agent-tools {
-  width: min(218px, 100%);
-  padding: 6px;
-  transform-origin: 15px bottom;
-  animation: agent-pop 0.17s var(--ease-out);
-}
-.agent-page .agent-tools button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 44px;
-  padding: 6px 12px 6px 5px;
-  border-radius: 12px;
-  font-size: 14px;
-}
-.agent-tools button svg {
-  box-sizing: content-box;
-  flex: none;
-  padding: 6px;
-  border-radius: 9px;
-  transition:
-    background-color 0.14s,
-    color 0.14s,
-    transform 0.14s;
 }
 .agent-page .pdc-answer small {
   display: block;
@@ -349,20 +169,7 @@
 }
 .agent-error button::before { content: ''; position: absolute; inset: -6px 0; }
 .agent-error button svg { width: 14px; height: 14px; }
-#settings .service-list { padding: 1px 8px; }
-#settings .service-list header, .service-form-actions { display: flex; align-items: center; gap: 8px; }
-#settings .service-list header button { min-width: 42px; min-height: 44px; }
-#settings .service-item, #settings .service-add {
-  width: 100%; display: flex; align-items: center; gap: 9px; min-height: 48px;
-  padding-inline: 8px; border-radius: 12px; text-align: start; color: var(--pd-ink); font-size: 15px;
-}
-#settings .service-item span { flex: 1; }
-#settings .service-item small { font-size: 11px; font-weight: 500; padding: 3px 8px; background: var(--pd-hover); border-radius: 12px; color: var(--pd-muted); }
-#settings .service-item > svg { width: 15px; height: 15px; color: var(--pd-muted); }
-#settings .service-add { color: var(--pd-muted); font-size: 14px; }
-#settings .service-add svg { width: 17px; height: 17px; }
-#settings .service-form-actions [data-default] { margin-left: auto; color: var(--pd-muted); font-size: 13px; min-height: 44px; }
-.agent-page .answer-more>summary:focus-visible, #settings .service-list button:focus-visible { outline: 2px solid var(--pd-control-line); outline-offset: -2px; }
+.agent-page .answer-more>summary:focus-visible { outline: 2px solid var(--pd-control-line); outline-offset: -2px; }
 @media (prefers-reduced-motion: reduce) { .call-dock b, .source-sheet[open] { animation: none !important; } }
 .agent-chart {
   margin: 10px 0;
@@ -471,49 +278,6 @@
   border-top: 1px solid var(--pd-line);
   padding-top: 5px;
 }
-#settings .agent-connection {
-  padding: 6px 2px 10px;
-  display: grid;
-  gap: 10px;
-  animation: agent-in 0.18s var(--ease-out);
-}
-.agent-connection header {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.agent-connection header button {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 34px;
-}
-.agent-connection label {
-  display: grid;
-  gap: 5px;
-  font-size: 12px;
-  color: var(--pd-muted);
-}
-#settings .agent-connection input {
-  box-sizing: border-box;
-  width: 100%;
-  border: 1px solid var(--hair);
-  background: var(--pd-hover);
-  color: var(--pd-ink);
-  border-radius: 10px;
-  padding: 9px 12px;
-  height: 42px;
-  font: 14px var(--pd-font-ui);
-}
-#settings .agent-connection .agent-save {
-  justify-self: end;
-  background: var(--pd-ink);
-  color: var(--pd-surface);
-  padding: 7px 18px;
-  min-height: 36px;
-  border-radius: 18px;
-  font-size: 13px;
-}
 .agent-page button:focus-visible,
 .agent-history button:focus-visible,
 #settings .service-settings :is(button, input):focus-visible {
@@ -526,8 +290,7 @@
     background: var(--pd-hover);
   }
 }
-.agent-page button:active:not(:disabled):not(:has(svg)),
-#settings .agent-connection button:active {
+.agent-page button:active:not(:disabled):not(:has(svg)) {
   transform: scale(0.94);
 }
 @keyframes agent-pop {

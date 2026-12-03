@@ -1,9 +1,9 @@
 import {
-  AI_PRESETS, defaultAiProfile, type AiProvider, type AiProfile, type AiServices,
+  AI_PRESETS, defaultAiProfile, isAiProvider, normalizeAiBaseUrl, validateAiProfile,
+  type AiProvider, type AiProfile, type AiProtocol,
 } from '@/shared/aiConfig';
-import { aiSettingsMarkup, mountAiSettings, sameEndpoint } from '@/shared/aiSettingsView';
-import { localize } from '@/shared/i18n';
-import { uiIcon } from '@/shared/uiControls';
+import { sameEndpoint, withModel } from '@/shared/aiSettingsView';
+import { serviceForm, serviceList } from './service-view';
 import { permissionStorageKey } from './permission-key';
 
 export const permissionNames = { web: '联网搜索', library: '读取学习库', chats: '参考其他对话' };
@@ -11,7 +11,7 @@ type Permission = keyof typeof permissionNames;
 type Permissions = Record<Permission, boolean>;
 type Access = { choices: Permissions; reviewed: boolean; pending: boolean };
 export type SettingsTarget = { section: 'permissions'; permission?: Permission }
-  | { section: 'service'; provider?: AiProvider };
+  | { section: 'service'; provider?: AiProvider; needsKey?: boolean };
 const initialChoices = { web: true, library: true, chats: false };
 
 function access(): Access {
@@ -71,130 +71,150 @@ export function mountServices(container: HTMLElement, call: Call, done: (saved: 
   let generation = 0;
   let editing: AiProvider | undefined;
   let direct = false;
+  let adding = false;
+  let needsKey = false;
   let state: PublicServices;
+
   function close() {
     generation++;
     editing = undefined;
-    direct = false;
+    direct = adding = needsKey = false;
     container.replaceChildren();
   }
+
   function list(focus?: AiProvider) {
+    generation++;
     editing = undefined;
-    container.innerHTML = '<div class="provider-list" role="group" aria-label="默认服务商"></div><p role="alert"></p>';
-    const list = container.firstElementChild!;
-    for (const provider of providerOrder) {
-      const label = AI_PRESETS[provider].label;
-      const row = document.createElement('div');
-      row.className = 'provider-row';
-      row.innerHTML = `<button type="button" data-select="${provider}" aria-label="使用 ${label}" aria-pressed="${state.active === provider}">
-        <span class="provider-radio">${uiIcon('check')}</span>${label}</button>
-        <button type="button" data-edit="${provider}" aria-label="配置 ${label}">${state.profiles[provider]?.configured ? uiIcon('settings') : '配置'}</button>`;
-      list.append(row);
+    container.innerHTML = serviceList(providerOrder.map(id => ({
+      id, label: AI_PRESETS[id].label, connected: !!state.profiles[id]?.configured, active: state.active === id,
+    })), adding);
+    if (focus || adding) {
+      const target = focus && container.querySelector<HTMLButtonElement>(`[data-edit="${focus}"]`);
+      (target || container.querySelector<HTMLButtonElement>(adding ? '[data-return]' : '[data-add]'))?.focus({preventScroll:true});
     }
-    if (focus) container.querySelector<HTMLButtonElement>(`[data-edit="${focus}"]`)?.focus();
   }
-  function editor(provider: AiProvider, selectAfterSave = false) {
+
+  function editor(provider: AiProvider) {
     const revision = ++generation;
     editing = provider;
-    container.innerHTML = `<header class="provider-heading"><button type="button" data-exit-editor aria-label="返回">${uiIcon('back')}</button><strong>${AI_PRESETS[provider].label}</strong></header><div class="plugin-ai-settings"></div>`;
-    const element = container.lastElementChild as HTMLElement;
-    element.dataset.pdTheme = document.documentElement.dataset.pdTheme;
-    const root = element.attachShadow({mode:'open'});
-    root.innerHTML = '<link rel="stylesheet" href="styles/theme.css"><link rel="stylesheet" href="styles/connection.css">' +
-      '<style>:is(button,.ui-icon-button,summary):focus-visible{outline:2px solid var(--pd-blue);outline-offset:-2px;box-shadow:none}#ai-fast:focus-visible::after{content:none}</style>' +
-      aiSettingsMarkup;
-    localize(root);
-    const byId = <T extends HTMLElement = HTMLElement>(id: string) => root.getElementById(id) as T;
-    const fields = byId('ai-fields'), key = byId<HTMLInputElement>('key');
-    const protocol = byId<HTMLSelectElement>('ai-protocol'), url = byId<HTMLInputElement>('ai-url');
-    byId('ai-provider').closest<HTMLElement>('.ai-row')!.hidden = true;
-    fields.append(byId('save'));
-    key.autocapitalize = 'none';
-    const marker = 'stored-' + crypto.randomUUID();
-    const editorState = (): {aiServices: AiServices} => {
-      const preset = defaultAiProfile(provider);
-      if (provider === 'openai') Object.assign(preset, {model:'gpt-6.1-sol', reasoningEffort:'high'});
-      const profile = state.profiles[provider];
-      return {aiServices:{active:provider, profiles:{[provider]:{
-        ...preset, ...profile, apiKey:profile?.configured ? marker : '',
-      }}}};
-    };
-    const controls = mountAiSettings(byId<HTMLDetailsElement>('ai-settings'), {
-      read: async () => editorState(),
-      authorize: async () => true,
-      write: async next => {
-        const {apiKey, ...profile} = next.profiles[provider]!;
-        const clearing = !apiKey && state.profiles[provider]?.configured;
-        state = clearing ? await call('learning.clear', {provider})
-          : await call('learning.save', {provider, profile, newKey:apiKey === marker ? '' : apiKey,
-            requireKey:true, makeDefault:selectAfterSave});
-        announceServices(state);
-        next.profiles = editorState().aiServices.profiles;
-        if (revision !== generation) return;
-        if (clearing) hint();
-        else if (direct) done(true);
-        else list(provider);
-      },
+    const base = defaultAiProfile(provider);
+    if (provider === 'openai') Object.assign(base, {model:'gpt-6.1-sol', reasoningEffort:'high'});
+    const current = {...base, ...state.profiles[provider]};
+    const configured = !!current.configured;
+    container.innerHTML = serviceForm({
+      label: AI_PRESETS[provider].label, model: current.model, endpoint: current.baseUrl,
+      protocol: current.protocol, custom: provider === 'custom', configured, needsKey,
+      canSetDefault: !direct && configured && state.active !== provider,
     });
-    function hint() {
-      const previous = state.profiles[provider];
-      key.placeholder = previous?.configured && sameEndpoint(previous, {
-        protocol:protocol.value as AiProfile['protocol'], baseUrl:url.value,
-      }) ? '已保存，可替换' : '粘贴 API Key';
+    const form = container.querySelector('form')!;
+    // Keep validation feedback in the same detail and retain every entered field on a failed write.
+    form.noValidate = true;
+    const input = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
+    const key = input('key'), url = input('endpoint');
+    const protocol = form.elements.namedItem('protocol') as HTMLSelectElement;
+    const alert = form.querySelector<HTMLElement>('[role=alert]')!;
+    const connection = () => ({baseUrl: url.value.trim(), protocol: protocol.value as AiProtocol});
+    const canReuseKey = () => configured && !needsKey && sameEndpoint(current, connection());
+
+    function updateKey() {
+      const reuse = canReuseKey();
+      key.required = !reuse;
+      key.placeholder = reuse ? '已配置' : needsKey || configured ? '输入新密钥' : '输入密钥';
     }
-    root.addEventListener('change', hint);
-    url.addEventListener('input', hint);
-    root.addEventListener('keydown', event => {
-      if (!(event instanceof KeyboardEvent) || event.key !== 'Escape' ||
-          (CSS.supports('selector(select:open)') && root.querySelector('select:open'))) return;
+    function message(text = '') {
+      alert.hidden = !text;
+      alert.textContent = text;
+    }
+    function busy(saving: boolean) {
+      form.setAttribute('aria-busy', String(saving));
+      for (const el of form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('input,select,button'))
+        el.disabled = saving;
+    }
+    async function persist(method: string, payload: Record<string, unknown>) {
+      busy(true);
+      try {
+        const saved: PublicServices = await call(method, payload);
+        announceServices(saved);
+        if (generation !== revision) return;
+        state = saved;
+        if (method === 'learning.clear') {
+          editor(provider);
+        } else if (direct) done(true);
+        else {
+          adding = false;
+          list(provider);
+        }
+      } catch (error) {
+        if (generation === revision) message(error instanceof Error ? error.message : String(error));
+      } finally {
+        if (generation === revision) busy(false);
+      }
+    }
+    form.oninput = event => {
+      if (event.target === url || event.target === protocol) updateKey();
+      message();
+    };
+    form.onsubmit = event => {
       event.preventDefault();
-      event.stopPropagation();
-      back();
-    }, true);
-    controls.load(editorState());
-    controls.show(true);
-    if (fields.hidden) byId('ai-view').click();
-    hint();
-    container.querySelector<HTMLButtonElement>('[data-exit-editor]')!.focus({preventScroll:true});
+      if (form.getAttribute('aria-busy') === 'true') return;
+      const endpoint = connection();
+      const newKey = key.value.trim();
+      if (!newKey && !canReuseKey()) {
+        message(needsKey || configured ? '为这个连接输入新的 API Key。' : '请输入 API Key。');
+        key.focus();
+        return;
+      }
+      const same = sameEndpoint(endpoint, current);
+      const checked = withModel({
+        ...endpoint, model: current.model, apiKey: newKey || 'stored',
+        ...(same && {reasoningEffort: current.reasoningEffort, serviceTier: current.serviceTier}),
+      }, input('model').value.trim());
+      const error = validateAiProfile(checked);
+      if (error) { message(error); return; }
+      const {apiKey, ...profile} = checked;
+      profile.baseUrl = normalizeAiBaseUrl(profile.baseUrl);
+      const makeDefault = !direct && configured && !!event.submitter?.hasAttribute('data-default');
+      void persist('learning.save', {provider, profile, newKey, requireKey:true, makeDefault});
+    };
+    const clear = form.querySelector<HTMLButtonElement>('[data-clear]');
+    if (clear) {
+      const confirm = form.querySelector<HTMLElement>('.service-clear-confirm')!;
+      const keep = confirm.querySelector<HTMLButtonElement>('[data-keep]')!;
+      clear.onclick = () => { clear.hidden = true; confirm.hidden = false; keep.focus(); };
+      keep.onclick = () => { confirm.hidden = true; clear.hidden = false; clear.focus(); };
+      confirm.querySelector<HTMLButtonElement>('[data-remove]')!.onclick = () => { void persist('learning.clear', {provider}); };
+    }
+    updateKey();
+    form.querySelector<HTMLButtonElement>('[data-return]')!.focus({preventScroll:true});
   }
+
   function back() {
-    if (!editing) return false;
-    const previous = editing;
-    generation++;
+    if (!editing && !adding) return false;
     if (direct) done(false);
-    else list(previous);
+    else {
+      const previous = editing;
+      adding = false;
+      list(previous);
+      if (!previous) container.querySelector<HTMLButtonElement>('[data-add]')?.focus();
+    }
     return true;
   }
-  container.addEventListener('click', async event => {
+  container.addEventListener('click', event => {
     const button = (event.target as Element).closest<HTMLButtonElement>('button');
     if (!button) return;
-    if (button.hasAttribute('data-exit-editor')) { back(); return; }
-    const provider = (button.dataset.select || button.dataset.edit) as AiProvider | undefined;
-    if (!provider) return;
-    if (!button.dataset.select || !state.profiles[provider]?.configured) {
-      editor(provider, !!button.dataset.select);
-      return;
-    }
-    if (state.active === provider || container.getAttribute('aria-busy') === 'true') return;
-    const revision = generation;
-    container.setAttribute('aria-busy','true');
-    try {
-      state = await call('learning.default', {provider});
-      announceServices(state);
-      if (revision === generation) {
-        list();
-        container.querySelector<HTMLButtonElement>(`[data-select="${provider}"]`)!.focus({preventScroll:true});
-      }
-    } catch (error) {
-      if (revision === generation) container.querySelector('[role=alert]')!.textContent = String(error);
-    } finally { container.removeAttribute('aria-busy'); }
+    if (button.hasAttribute('data-return')) { back(); return; }
+    if (button.hasAttribute('data-add')) { adding = true; list(); return; }
+    if (isAiProvider(button.dataset.edit)) editor(button.dataset.edit);
   });
-  return {close, back, async show(provider?: AiProvider) {
+  async function show(provider?: AiProvider, requireNewKey = false) {
     const revision = ++generation;
+    editing = undefined;
+    adding = false;
     direct = !!provider;
+    needsKey = requireNewKey;
     container.textContent = '正在读取 AI 服务…';
     try {
-      const current = await call('learning.services');
+      const current: PublicServices = await call('learning.services');
       if (generation !== revision) return;
       state = current;
       if (provider) editor(provider);
@@ -202,5 +222,6 @@ export function mountServices(container: HTMLElement, call: Call, done: (saved: 
     } catch (error) {
       if (generation === revision) container.textContent = '无法读取 AI 服务。重新展开可重试。' + String(error);
     }
-  }};
+  }
+  return {close, back, show};
 }

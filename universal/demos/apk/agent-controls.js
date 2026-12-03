@@ -13,11 +13,7 @@ const paths = {
   mic: '<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4"/>',
   muted: '<path d="m3 3 18 18M9 9v3a3 3 0 0 0 5 2m1-5V5a3 3 0 0 0-5.7-1.3M5 11a7 7 0 0 0 12 5m2-5-.3 2M12 18v4"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="3" fill="currentColor" stroke="none"/>',
-  sidebar: '<path d="M4 8h16M4 16h11"/>',
   wave: '<path d="M4 10v4m4-8v12m4-15v18m4-15v12m4-8v4"/>',
-  clip: '<path d="m8 13 6-6a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l9-9"/>',
-  image:
-    '<rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8" cy="8" r="1.3"/><path d="m4 17 5-5 4 3 3-4 5 6"/>',
 };
 const shared = new Set(['add', 'bolt', 'globe', 'trash', 'article', 'key', 'check', 'expand']);
 export function glyph(name) {

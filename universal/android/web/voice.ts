@@ -48,6 +48,7 @@ export function voiceSession(provider: VoiceProvider, context: string, call: Cal
   const id = crypto.randomUUID();
   let live = true,
     finishing = false,
+    muted = false,
     stream: MediaStream | undefined,
     rtc: RTCPeerConnection | undefined,
     channel: RTCDataChannel | undefined,
@@ -63,7 +64,7 @@ export function voiceSession(provider: VoiceProvider, context: string, call: Cal
   const turns = new Map<string, Transcript>();
   let currentInput = '',
     currentOutput = '',
-    pair = 0;
+    pair = 0, interrupted = false;
   const instructions =
     '你是多语言学习助手。按用户所用的语言自然对话，允许用户打断。' +
     (context ? '以下是本次练习材料：\n' + context : '');
@@ -85,7 +86,7 @@ export function voiceSession(provider: VoiceProvider, context: string, call: Cal
     if (channel?.readyState === 'open') channel.send(JSON.stringify({ type: 'response.cancel' }));
   }
   function releaseMic() {
-    stream?.getTracks().forEach((t) => t.stop());
+    stream?.getTracks().forEach((t) => { t.onended = null; t.stop(); });
     worklet?.disconnect();
     worklet?.port.close();
   }
@@ -110,6 +111,13 @@ export function voiceSession(provider: VoiceProvider, context: string, call: Cal
   function statusReady() {
     clearTimeout(setupTimer);
     events.status('正在聆听');
+  }
+  function setMuted(value: boolean) {
+    if (!live || finishing || value === muted) return;
+    muted = value;
+    stream?.getAudioTracks().forEach(track => { track.enabled = !value; });
+    if (value && worklet && ws?.readyState === WebSocket.OPEN)
+      ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
   }
   function playPcm(data: string, mime: string) {
     if (!sound || !data) return;
@@ -141,7 +149,7 @@ export function voiceSession(provider: VoiceProvider, context: string, call: Cal
     if (!live) return;
     worklet = new AudioWorkletNode(sound, 'peak-pcm-capture');
     worklet.port.onmessage = (e) => {
-      if (live && !finishing) handler(e.data);
+      if (live && !finishing && !muted) handler(e.data);
     };
     sound.createMediaStreamSource(stream!).connect(worklet);
     const silent = sound.createGain();
@@ -162,6 +170,7 @@ export function voiceSession(provider: VoiceProvider, context: string, call: Cal
       stream = mic;
       const track = mic.getAudioTracks()[0];
       if (!track) throw Error('没有可用的麦克风');
+      track.enabled = !muted;
       track.onended = () => close('麦克风已断开');
       if (provider === 'deepseek') {
         await capture((part) => {
@@ -203,6 +212,8 @@ export function voiceSession(provider: VoiceProvider, context: string, call: Cal
               text(v.item_id, 'user', '');
               events.status('正在聆听');
             }
+            if (v.type === 'conversation.item.input_audio_transcription.delta')
+              text(v.item_id, 'user', v.delta);
             if (v.type === 'conversation.item.input_audio_transcription.completed')
               text(v.item_id, 'user', v.transcript, true);
             if (v.type === 'response.output_audio_transcript.delta') {
@@ -267,7 +278,8 @@ export function voiceSession(provider: VoiceProvider, context: string, call: Cal
             if (!c) return;
             if (c.interrupted) {
               interrupt();
-              pair++;
+              if (!interrupted) pair++;
+              interrupted = true;
               currentInput = '';
               currentOutput = '';
               events.status('正在聆听');
@@ -277,6 +289,8 @@ export function voiceSession(provider: VoiceProvider, context: string, call: Cal
               text('in' + pair, 'user', currentInput, true);
             }
             if (c.outputTranscription?.text) {
+              // Reserve the question's position if Google delivers its transcript after the answer.
+              if (!turns.has('in' + pair)) turns.set('in' + pair, { role: 'user', text: '' });
               currentOutput += c.outputTranscription.text;
               text('out' + pair, 'assistant', currentOutput, true);
             }
@@ -286,9 +300,8 @@ export function voiceSession(provider: VoiceProvider, context: string, call: Cal
                 playPcm(item.inlineData.data, item.inlineData.mimeType || '');
               }
             if (c.turnComplete) {
-              pair++;
-              currentInput = '';
-              currentOutput = '';
+              if (!interrupted) { pair++; currentInput = ''; currentOutput = ''; }
+              interrupted = false;
               events.status('正在聆听');
             }
           } catch {
@@ -316,7 +329,7 @@ export function voiceSession(provider: VoiceProvider, context: string, call: Cal
       close(error instanceof Error ? error.message : '录音转写失败');
     }
   }
-  return { start, close, interrupt, finishRecording };
+  return { start, close, setMuted, finishRecording };
 }
 export async function readDeepSeekAnswer(text: string, call: Call, signal: AbortSignal) {
   const id = crypto.randomUUID();

@@ -1,7 +1,7 @@
-import { icon, esc } from '../../android/web/icons';
+import { serviceForm, serviceList } from '../../android/web/service-view';
 import { providers, download, picture } from './agent-fixtures';
 
-import { defaults, glyph, presets, updateModel } from './agent-controls';
+import { defaults, presets, updateModel } from './agent-controls';
 import { requireAccessReview } from '../../android/web/agent-settings';
 import { demoStorageKey as key, permissionStorageKey } from './settings-keys';
 export { example } from './settings-keys';
@@ -136,26 +136,18 @@ export function mountAgentSettings(state, context, changed) {
 }
 export function connection(container, state, { target, once, needsKey, onSave, onCancel }) {
   let adding = false;
-  const row = (name) => {
-    const active = state.current === name;
-    return `<button type="button" class="service-item" data-edit="${esc(name)}"><span>${esc(presets[name].label)}</span>${active ? '<small>默认</small>' : ''}${glyph('next')}</button>`;
-  };
   function list() {
-    const connected = providers.filter((name) => state.configured.includes(name));
-    connected.sort((a, b) => Number(b === state.current) - Number(a === state.current));
-    const choices = providers.filter((name) => !connected.includes(name));
-    container.innerHTML = adding
-      ? `<div class="service-list"><header><button type="button" data-return aria-label="返回已连接服务">${icon('back')}</button><strong>添加服务</strong></header>${choices.map(row).join('')}</div>`
-      : `<div class="service-list">${connected.map(row).join('')}${choices.length ? '<button type="button" class="service-add" data-add>' + glyph('add') + '添加服务</button>' : ''}</div>`;
+    container.innerHTML = serviceList(providers.map(name => ({
+      id:name, label:presets[name].label, active:state.current === name, connected:state.configured.includes(name),
+    })), adding);
   }
   function form(name) {
     const custom = name === '自定义服务';
     const connected = state.configured.includes(name);
-    container.innerHTML = `<form class="agent-connection" autocomplete="off"><header><button type="button" data-return aria-label="返回服务列表">${icon('back')}</button><strong>${esc(presets[name].label)}</strong></header>
-      ${custom ? '<label>服务地址<input type="url" name="endpoint" required value="' + esc(state.endpoint || '') + '" placeholder="https://…"></label>' : ''}
-      <label>API Key<input type="password" autocomplete="new-password" placeholder="${needsKey ? '输入新密钥' : connected ? '已配置' : '输入密钥'}" ${connected && !needsKey ? '' : 'required'}></label>
-      <label>模型<input name="model" value="${esc(state.models[name])}" autocomplete="off" maxlength="200" required></label>
-      <p role="alert" hidden></p><div class="service-form-actions"><button class="agent-save" type="submit">保存</button>${!once && connected && name !== state.current ? '<button type="submit" data-default>设为默认</button>' : ''}</div></form>`;
+    container.innerHTML = serviceForm({
+      label:presets[name].label, model:state.models[name], endpoint:state.endpoint || '', custom,
+      configured:connected, needsKey, canSetDefault:!once && connected && name !== state.current,
+    });
     container.querySelector('form').onsubmit = (e) => {
       e.preventDefault();
       try {
