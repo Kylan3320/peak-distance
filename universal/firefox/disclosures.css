@@ -1,0 +1,21 @@
+/* One clipping child lets the grid follow content that arrives after opening. */
+.fold, details:has(> .fold-body)::details-content {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.fold > .fold-body, details > .fold-body {
+  min-height: 0;
+  overflow: clip;
+}
+.fold[inert], details:not([open]):has(> .fold-body)::details-content {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+.fold[inert] { visibility: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  .fold, details:has(> .fold-body)::details-content {
+    transition: grid-template-rows 180ms cubic-bezier(.22,.76,.24,1), opacity 140ms ease,
+      visibility 180ms, content-visibility 180ms allow-discrete;
+  }
+}

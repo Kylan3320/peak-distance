@@ -12,6 +12,9 @@ import { LearningCard } from './card';
 import { layout, predict } from './subtitles';
 import { action, css, el, pressed } from './ui';
 
+import transcriptCss from './transcript.css' with { type: 'text' };
+import buttonCss from './transcriptButton.css' with { type: 'text' };
+
 const watchId = () => location.pathname === '/watch' ? new URL(location.href).searchParams.get('v') || '' : '';
 const player = () => document.querySelector<HTMLElement>('#movie_player, #player-container-id, #player');
 const video = () => player()?.querySelector('video') ?? document.querySelector('video');
@@ -80,7 +83,8 @@ export class Watch {
   private inlineHost = document.createElement('peak-distance-transcript');
   private triggerHost = document.createElement('peak-distance-transcript-button');
   private triggerRoot = this.triggerHost.attachShadow({mode:'closed'});
-  private inlineApp = el('div','app inline-watch');
+  private inlineApp = el('div','app mobile-transcript inline-watch');
+  private transcriptFold = el('div','fold');
   private pane = el('section', 'transcript');
   private rows = el('div', 'rows');
   private status = el('p', 'notice');
@@ -102,7 +106,7 @@ export class Watch {
     if (this.request) this.acquire(); else this.refreshPreferences();
   });
   constructor(private app: HTMLElement, private card: LearningCard, private marks: import('./marks').FirefoxMarks) {
-    this.chrome.hidden = this.caption.hidden = this.pane.hidden = this.inlineHost.hidden = this.sizeTray.hidden = true;
+    this.chrome.hidden = this.caption.hidden = this.inlineHost.hidden = this.sizeTray.inert = true;
     this.caption.setAttribute('aria-label', '当前字幕');
     this.pane.setAttribute('aria-label', '字幕列表');
     this.pane.id='pd-transcript';
@@ -127,7 +131,9 @@ export class Watch {
     this.syncMode();
     this.modes.addEventListener('focusout',e=>{if(!this.modes.contains(e.relatedTarget as Node|null))this.showModes(false);});
     const header=el('header','transcript-head'), tools=el('footer','tools cue-nav');
-    header.append(el('strong','','字幕'),this.modeTrigger,this.modes,this.collapse);
+    const picker = el('div','source-picker');
+    picker.append(this.modeTrigger,this.modes);
+    header.append(el('strong','','字幕'),picker,this.collapse);
     tools.append(action('prev', '上一句', () => this.jump(Math.max(0, this.index - 1))),
       action('replay', '重播当前句', () => this.jump(this.index, true),'replay'),
       action('next', '下一句', () => this.jump(Math.min((this.study?.rows.length ?? 1) - 1, this.index + 1))),
@@ -140,17 +146,19 @@ export class Watch {
     const statusRow=el('div','status-row');
     statusRow.append(this.status,this.retry);
     this.pane.append(header,this.range,statusRow,this.rows,tools);
-    this.inlineApp.append(this.expand,this.pane);
+    const clip = el('div','fold-body');
+    clip.append(this.pane);
+    this.transcriptFold.inert = true;
+    this.transcriptFold.append(clip);
+    this.inlineApp.append(this.expand,this.transcriptFold);
     const root=this.inlineHost.attachShadow({mode:'closed'}), style=el('style');
-    style.textContent=css+'\n:host{position:relative!important;inset:auto!important;z-index:auto!important;pointer-events:auto!important}:host([hidden]){display:none!important}';
+    style.textContent=css+transcriptCss+buttonCss+'\n:host{position:relative!important;inset:auto!important;z-index:auto!important;pointer-events:auto!important}:host([hidden]){display:none!important}';
     root.append(style,this.inlineApp);
     const triggerStyle=el('style');
     triggerStyle.textContent=`
       :host{display:inline-flex;flex:none;vertical-align:middle;margin-inline:5px}
       :host([hidden]),[hidden]{display:none!important}
-      button{appearance:none;background:transparent;border:0;cursor:pointer;display:inline-flex;align-items:center;gap:5px;
-        min-height:36px;padding:0 8px;color:inherit;font:500 12px/1.25 system-ui,sans-serif;border-radius:18px;touch-action:manipulation}
-      svg{width:15px;height:15px}button:focus-visible{outline:2px solid currentColor}button:active{background:color-mix(in srgb,currentColor 9%,transparent)}
+      ${buttonCss}
     `;
     this.triggerRoot.append(triggerStyle);
     for(const surface of [root,this.triggerRoot]){
@@ -159,11 +167,11 @@ export class Watch {
     }
     this.inlineApp.addEventListener('keydown',e=>{
       if(e.key!=='Escape')return;
-      if(!this.modes.hidden){this.showModes(false);this.modeTrigger.focus();}
+      if(!this.modes.inert){this.showModes(false);this.modeTrigger.focus();}
       else this.setExpanded(false);
     });
     this.typeButton.setAttribute('aria-label','调整字幕字号');
-    this.typeButton.onclick=e=>{if(e.isTrusted)this.showSize(this.sizeTray.hidden);};
+    this.typeButton.onclick=e=>{if(e.isTrusted)this.showSize(this.sizeTray.inert);};
     this.minus.setAttribute('aria-label','缩小字幕');
     this.plus.setAttribute('aria-label','放大字幕');
     this.minus.onclick=e=>{if(e.isTrusted)void this.changeSize(-1);};
@@ -295,7 +303,7 @@ export class Watch {
     if(visit)visit.expanded=open;
   }
   private showModes(open: boolean) {
-    this.modeTrigger.hidden=open;this.modes.hidden=!open;
+    this.modeTrigger.inert=open;this.modes.inert=!open;
     this.modeTrigger.setAttribute('aria-expanded',String(open));
     if(open)this.modes.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({preventScroll:true});
   }
@@ -304,7 +312,7 @@ export class Watch {
     for(const b of this.modes.querySelectorAll('button'))pressed(b,b.dataset.mode===this.mode);
   }
   private showSize(open: boolean) {
-    this.sizeTray.hidden=!open;
+    this.sizeTray.inert=!open;
     this.typeButton.setAttribute('aria-expanded',String(open));
     if(!open)this.sizeError.textContent='';
   }
@@ -353,7 +361,7 @@ export class Watch {
     }
     if (!visible || !rect) return;
     const media=video(), container=player();
-    const idle=!!media && !media.paused && this.sizeTray.hidden && !this.card.open && performance.now()-this.lastInteraction>2400;
+    const idle=!!media && !media.paused && this.sizeTray.inert && !this.card.open && performance.now()-this.lastInteraction>2400;
     this.chrome.classList.toggle('idle',idle);
     let top = Math.max(4, rect.top + 8);
     let right = Math.min(innerWidth - 8, rect.right - 8);
@@ -376,9 +384,9 @@ export class Watch {
       Math.min(innerHeight, rect.bottom - (controlsVisible ? Math.min(48,rect.height*.23) : 12)) + 'px;max-width:' + Math.min(rect.width*.92,760) + 'px';
   }
   private surface() {
-    this.pane.hidden = !this.active || !this.expanded;
-    this.expand.hidden = !this.pane.hidden;
-    this.expand.setAttribute('aria-expanded',String(!this.pane.hidden));
+    this.transcriptFold.inert = !this.active || !this.expanded;
+    this.expand.hidden = !this.transcriptFold.inert;
+    this.expand.setAttribute('aria-expanded',String(!this.transcriptFold.inert));
     pressed(this.launcher, this.active);
     this.launcher.title = this.active ? '关闭学习字幕' : '打开学习字幕';
     this.launcher.setAttribute('aria-label', this.launcher.title);
@@ -442,7 +450,6 @@ export class Watch {
   }
   private applyPreferences(data: Preferences, retryTranslation: boolean) {
     this.app.classList.toggle('classic', data.theme === 'classic');
-    this.inlineApp.classList.toggle('classic',data.theme==='classic');
     this.applySize(data.captionSize);
     this.autoPause = data.autoPause;
     const mode = data.translationMode;
@@ -647,7 +654,9 @@ export class Watch {
     if (row.segmentationFallback) { slot.textContent = this.localPending ? '正在整理句界…' : '句界未确认，保留原文'; return; }
     if (this.platformPending) { slot.textContent = '正在读取译文…'; return; }
     if (!slot.querySelector('button')) {
-      slot.replaceChildren(action('translate','获取这句的译文', () => this.card.inspect(item,true)));
+      const translate = action('translate','获取这句的译文', () => this.card.inspect(item,true));
+      translate.append(el('span','','获取译文'));
+      slot.replaceChildren(translate);
     }
   }
   private jump(index: number, replay = false) {
@@ -702,7 +711,7 @@ export class Watch {
         this.fillNearby();
       }
       this.position();
-      if (!this.pane.hidden) { this.drawRows(); if (this.follow) this.center(); }
+      if (!this.transcriptFold.inert) { this.drawRows(); if (this.follow) this.center(); }
     }
     if (!media.paused && !this.frame && !document.hidden && (this.autoPause || this.replayEnd >= 0))
       this.frame = requestAnimationFrame(() => { this.frame = 0; this.tick(); });
@@ -730,7 +739,7 @@ export class Watch {
     this.marks.subtitle(host, text, this.source!.lang);
   }
   private drawRows(force = false) {
-    if (this.pane.hidden || !this.study) return;
+    if (this.transcriptFold.inert || !this.study) return;
     const {rows} = this.study;
     if (this.follow) this.page = Math.floor(Math.max(0,this.index) / 40);
     this.page = Math.max(0, Math.min(this.page, Math.floor((rows.length - 1) / 40)));
@@ -782,7 +791,8 @@ export class Watch {
     }
     for (const node of this.rows.querySelectorAll<HTMLElement>('[data-row]')) {
       const i = Number(node.dataset.row), end = this.last < 0 ? this.first : this.last;
-      node.classList.toggle('current', i === this.index);
+      if (i === this.index) node.setAttribute('aria-current', 'time');
+      else node.removeAttribute('aria-current');
       node.classList.toggle('selected', this.selecting && i >= Math.min(this.first,end) && i <= Math.max(this.first,end));
     }
     this.syncLocate();

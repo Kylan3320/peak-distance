@@ -19,7 +19,7 @@ function libraryError(text) {
 
 function showForm(open) {
   find('connect').setAttribute('aria-expanded', String(open));
-  find('pair-form').hidden = !open;
+  find('pair-entry').inert = !open;
   if (open) find('token').focus();
   else find('token').value = '';
 }
@@ -45,8 +45,7 @@ async function update(type, value) {
     signal.dataset.paired = String(paired);
     signal.title = paired ? '已配对' : '未配对';
     signal.setAttribute('aria-label',signal.title);
-    brief.textContent = failed.length ? failed.length + ' 条失败' : pending ? pending + ' 条待同步' : '';
-    brief.toggleAttribute('data-failed',!!failed.length);
+    brief.textContent = failed.length ? failed.length + ' 条未保存' : pending ? pending + ' 条待同步' : '';
     find('disconnect').hidden = !paired;
     find('connect').hidden = paired;
     if (wasPaired !== paired) {
@@ -54,13 +53,25 @@ async function update(type, value) {
       confirmation(false);
     }
     find('outbox').hidden = !pending && !failed.length;
-    find('count').textContent = [pending && pending + ' 条记录待同步', failed.length && failed.length + ' 条未能保存'].filter(Boolean).join(' · ');
+    const pendingLabel = pending ? pending + ' 条待同步' : '';
+    find('count').hidden = !pending || !!failed.length;
+    find('count').textContent = pendingLabel;
+    find('issue-pending').textContent = pendingLabel;
+    const issues = find('queue-issues');
+    issues.hidden = !failed.length;
+    if (!failed.length) issues.open = false;
+    find('failed-count').textContent = failed.length + ' 条未保存';
     find('failures').replaceChildren(...failed.map(row => {
-      const li = document.createElement('li'), remove = document.createElement('button');
-      li.append(row.text + ' · ' + row.message + ' ');
-      remove.textContent = '移除此条';
+      const li = document.createElement('li'), detail = document.createElement('div');
+      const title = document.createElement('span'), reason = document.createElement('small');
+      title.textContent = row.text;
+      reason.textContent = row.message;
+      detail.append(title, reason);
+      const remove = document.createElement('button');
+      remove.textContent = '移除';
+      remove.setAttribute('aria-label', '移除记录 ' + row.text);
       remove.onclick = () => update('discard', row.id);
-      li.append(remove);
+      li.append(detail, remove);
       return li;
     }));
     if (type !== 'info') find('result').textContent = type === 'sync' && pending ? '请确认 APK 已开启接收。' : '';
@@ -78,7 +89,7 @@ async function update(type, value) {
     }
   }
 }
-find('connect').onclick = () => showForm(find('pair-form').hidden);
+find('connect').onclick = () => showForm(find('pair-entry').inert);
 find('pair-form').onsubmit = e => {
   e.preventDefault();
   void update('pair', find('token').value.trim());
@@ -94,13 +105,14 @@ find('cancel-disconnect').onclick = () => {
 find('confirm-disconnect').onclick = () => update('disconnect');
 find('library').addEventListener('toggle', () => {
   if (find('library').open) return;
+  find('queue-issues').open = false;
   showForm(false);
   confirmation(false);
 });
 find('library').addEventListener('keydown', e => {
   if (e.key !== 'Escape' || busy) return;
   if (!find('pair-confirm').inert) find('cancel-disconnect').click();
-  else if (!find('pair-form').hidden) {
+  else if (!find('pair-entry').inert) {
     showForm(false);
     find('connect').focus({preventScroll:true});
   }

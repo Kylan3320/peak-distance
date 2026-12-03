@@ -10,27 +10,34 @@
   <h2 class="settings-group-title" id="ai-heading">服务与同步</h2>
   <div class="settings-card"><details id="firefox-services" name="services">
     <summary class="service-summary"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="16" cy="8" r="5"/><path d="m12.5 11.5-9 9H2v-4l3-3h3l2-2"/></svg><span>AI 服务</span><small class="service-state"></small><svg class="chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></summary>
-    <div class="service-content"></div>
+    <div class="fold-body"><div class="service-content"></div></div>
   </details>
   <details id="library" name="services">
     <summary class="service-summary" aria-describedby="library-signal"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1Zm0 0v14"/></svg><span>手机学习库</span><small id="sync-brief"></small><span id="library-signal" role="status"></span><svg class="chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></summary>
-    <div class="library-detail">
+    <div class="fold-body"><div class="library-detail">
     <div class="library-row"><span id="pair-state" aria-live="polite"></span>
     <div class="actions">
       <div id="pair-rest" inert>
-        <button class="icon" id="disconnect" aria-label="解除与 Peak Distance 的配对" title="解除配对" aria-controls="pair-confirm" aria-expanded="false" hidden><svg viewBox="0 0 24 24"><path d="M7 8H6a4 4 0 0 0 0 8h3m5-8h4a4 4 0 0 1 2.5 7.1M8 12h4m-9-9 18 18"/></svg></button>
+        <button id="disconnect" aria-label="解除与 Peak Distance 的配对" aria-controls="pair-confirm" aria-expanded="false" hidden>解除配对</button>
         <button id="connect" aria-controls="pair-form" aria-expanded="false" hidden><svg viewBox="0 0 24 24"><path d="m9 15 6-6m-4-2 2-2a4.25 4.25 0 0 1 6 6l-2 2m-4 4-2 2a4.25 4.25 0 0 1-6-6l2-2"/></svg>配对</button>
       </div>
       <div id="pair-confirm" role="group" aria-label="确认解除配对" inert><button id="cancel-disconnect">取消</button><button id="confirm-disconnect">解除配对</button></div>
     </div>
   </div>
-  <form id="pair-form" hidden>
+  <div class="fold" id="pair-entry" inert><div class="fold-body"><form id="pair-form">
     <label for="token">配对码</label><input id="token" type="password" required autocomplete="off" spellcheck="false" aria-describedby="pair-help">
     <p id="pair-help">在手机学习库的「设置 → Firefox 扩展」复制配对码。</p><button id="pair" type="submit">连接学习库</button>
-  </form>
-  <section id="outbox" hidden><p id="count"></p><ul id="failures"></ul><button id="sync" type="button">立即同步</button></section>
+  </form></div></div>
+  <section id="outbox" aria-label="同步队列" hidden>
+    <p id="count"></p>
+    <details id="queue-issues">
+      <summary><span id="failed-count"></span><svg class="chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></svg><small id="issue-pending"></small></summary>
+      <div class="fold-body"><ul id="failures"></ul></div>
+    </details>
+    <button id="sync" type="button">立即同步</button>
+  </section>
   <p id="result" class="settings-status" role="status" aria-live="polite"></p>
-  </div>
+  </div></div>
   </details>
   </div>
 </section>
@@ -47,6 +54,7 @@
     </div></div>
     <label class="settings-field"><span>逐句暂停</span><input name="autoPause" type="checkbox"></label>
     <details id="extra" class="settings-details"><summary>更多偏好</summary>
+      <div class="fold-body">
       <label class="settings-field"><span>理解语言</span><select name="targetLang"></select></label>
       <div class="settings-field"><span>选区翻译</span><div class="choices" role="radiogroup" aria-label="选区翻译">
         <label><input name="selectionTranslationMode" type="radio" value="regular"><span>常规</span></label>
@@ -59,6 +67,7 @@
       </div></div>
       <label class="settings-field"><span>无词典结果时自动使用 AI 查词</span><input id="aiLookupFallback" type="checkbox" disabled></label>
       <p id="lookup-result" class="settings-status" role="status"></p>
+      </div>
     </details>
   </fieldset>
   <p id="preference-result" class="settings-status" role="status"></p>

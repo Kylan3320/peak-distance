@@ -45,16 +45,22 @@ button:active:not(:disabled) { transform:scale(.97); }
 .stepper,.choices{position:relative;display:inline-flex;align-items:center;min-height:34px;border-radius:12px;background:var(--pd-hover)}
 .stepper button{background:transparent;border:0;padding:0;width:36px;min-height:36px;font-size:18px}
 .stepper output{font-size:12px;text-align:center;min-width:22px;font-variant-numeric:tabular-nums}
-.choices{isolation:isolate;padding:3px;border-radius:99px}
-.choices::before{content:'';position:absolute;z-index:-1;inset:3px auto 3px 3px;width:calc(50% - 3px);border-radius:99px;background:var(--pd-surface);box-shadow:0 1px 3px #21352e1a;transition:transform .18s var(--ease)}
+.choices{isolation:isolate;padding:3px;border-radius:10px}
+.choices::before{content:'';position:absolute;z-index:-1;inset:3px auto 3px 3px;width:calc(50% - 3px);border-radius:8px;background:var(--pd-surface);box-shadow:0 1px 3px #21352e1a;transition:transform .18s var(--ease)}
 .choices:has(label:nth-child(2) input:checked)::before{transform:translateX(100%)}
 .choices label{position:relative;display:grid;place-items:center;min-height:30px;min-width:42px;font-size:12px;color:var(--pd-muted);cursor:pointer}
 .choices input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
 .choices input:checked+span{color:var(--pd-ink);font-weight:600}
-.choices label:has(:focus-visible){outline:2px solid var(--pd-ink);border-radius:99px}
-#extra>summary{min-height:42px;justify-content:flex-start;gap:5px;width:fit-content;color:var(--pd-muted);font-size:12px}
-#extra[open] .settings-field,#pair-form:not([hidden]){animation:reveal .18s var(--ease)}
-@keyframes reveal{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
+.choices label:has(:focus-visible){outline:2px solid var(--pd-ink);border-radius:8px}
+#preferences > .settings-field + .settings-field, #extra { border-top:1px solid var(--hair); }
+#extra>summary{min-height:44px;margin:0;width:100%;padding-inline:0;color:var(--pd-muted);font-size:14px}
+#extra>summary::after{transition:rotate .18s var(--ease)}
+.service-advanced[open]>summary svg{transform:rotate(180deg)}
+.service-advanced>summary svg{transition:transform .18s var(--ease)}
+@media(prefers-reduced-motion:no-preference){
+  #settings :is(.agent-connection,.service-list){animation:service-view-in .16s var(--ease)}
+  @keyframes service-view-in{from{opacity:0;translate:0 4px}to{opacity:1;translate:0 0}}
+}
 .library-detail { padding:0 2px 8px; }
 .library-row { display:flex; align-items:center; min-height:44px; gap:10px; }
 #library .library-row svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.65; stroke-linecap:round; stroke-linejoin:round; }
@@ -62,13 +68,14 @@ button:active:not(:disabled) { transform:scale(.97); }
 #library-signal[data-paired=true] { background:#44735b; }
 #library-signal[data-paired=false], #library-signal[data-error] { background:#ad5a54; }
 #sync-brief { margin-inline-start:auto; font-size:12px; color:var(--pd-muted); }
-#sync-brief[data-failed] { color:var(--pd-danger); }
-#pair-state { color:var(--pd-muted); font-size:13px; }
+#library[open] > summary :is(#sync-brief,#library-signal), #sync-brief:not(:empty) + #library-signal { visibility:hidden; }
+#pair-state { color:var(--pd-muted); font-size:14px; }
 .actions{display:grid;align-items:center;justify-items:end;margin-left:auto;flex:none}
 .actions>div{display:flex;align-items:center;gap:3px;grid-area:1/1;transition:opacity .16s,transform .21s var(--ease)}
 .actions>div[inert]{opacity:0;transform:translateX(4px);pointer-events:none}
 .actions button{border:0;background:transparent;min-height:44px;font-size:12px;color:var(--pd-muted)}
-.actions .icon{color:var(--pd-danger);display:grid;place-items:center;width:44px;padding:0;border-radius:50%}
+.actions button{padding-inline:8px}
+#disconnect{color:var(--pd-muted)}
 .actions #connect{display:flex;align-items:center;gap:5px;color:var(--pd-ink)}
 #confirm-disconnect{color:#884838;position:relative;isolation:isolate}
 #confirm-disconnect::before{content:'';position:absolute;inset:5px 0;z-index:-1;border-radius:9px;background:#f6ece8}
@@ -76,10 +83,25 @@ button:active:not(:disabled) { transform:scale(.97); }
 #pair-form input{min-width:0}
 #pair-form p{grid-column:1/-1;color:var(--pd-muted);margin:0;font-size:12px}
 #pair{grid-column:1/-1;justify-self:end;color:var(--pd-ink);border:0;background:transparent}
-#outbox{margin-top:12px;padding-top:9px;border-top:1px solid var(--pd-line);font-size:13px}
-#outbox p{margin:0;color:var(--pd-muted)}
-#failures{padding-inline-start:16px;overflow-wrap:anywhere}
-#failures:empty{display:none}
-#failures button,#sync{font-size:12px}
+#outbox { position:relative; padding-block:3px; border-top:1px solid var(--hair); }
+#outbox #count, #queue-issues > summary {
+  display:flex; align-items:center; width:fit-content; max-width:calc(100% - 78px);
+  min-height:44px; margin:0; font-size:14px; color:var(--pd-ink);
+}
+#queue-issues > summary { display:grid; grid-template-columns:auto 16px; align-content:center; gap:1px 3px; padding-block:5px; cursor:pointer; list-style:none; }
+#issue-pending { grid-column:1/-1; color:var(--pd-muted); font-size:12px; }
+#issue-pending:empty { display:none; }
+#queue-issues > summary::-webkit-details-marker { display:none; }
+#queue-issues .chevron { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.7; color:var(--pd-muted); transition:rotate .18s var(--ease); }
+#queue-issues[open] .chevron { rotate:180deg; }
+#sync { position:absolute; inset:3px 0 auto auto; min-height:44px; padding:0 10px; border:0; border-radius:10px; background:transparent; color:var(--pd-ink); font-size:13px; font-weight:550; }
+#sync:active, #failures button:active, .actions button:active { background:var(--pd-hover); }
+#failures { list-style:none; margin:0 0 5px; padding:1px 12px; border-radius:12px; background:var(--pd-hover); }
+#failures li { display:flex; align-items:center; gap:8px; min-height:48px; padding-block:6px; }
+#failures li + li { border-top:1px solid var(--hair); }
+#failures li > div { flex:1; min-width:0; overflow-wrap:anywhere; }
+#failures span { display:block; font-size:14px; }
+#failures small { display:block; font-size:12px; color:var(--pd-muted); }
+#failures button { flex:none; min-height:44px; min-width:44px; padding:0; border:0; background:transparent; color:var(--pd-muted); font-size:12px; }
 #library .settings-status{color:var(--pd-muted)}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

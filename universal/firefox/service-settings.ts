@@ -16,7 +16,13 @@ function modelOptions(form: HTMLFormElement, current: AiProfile) {
   const list = document.createElement('div');
   list.className = 'model-suggestions';
   list.id = 'model-suggestions';
-  list.hidden = true;
+  const menu = document.createElement('div');
+  menu.className = 'fold';
+  menu.inert = true;
+  const clip = document.createElement('div');
+  clip.className = 'fold-body';
+  clip.append(list);
+  menu.append(clip);
   const trigger = document.createElement('button');
   trigger.type = 'button';
   trigger.className = 'model-trigger';
@@ -27,13 +33,13 @@ function modelOptions(form: HTMLFormElement, current: AiProfile) {
   modelRow.className = 'model-input-row';
   const label = model.closest('label')!;
   model.id = label.htmlFor = 'service-model';
-  label.after(modelRow, list);
+  label.after(modelRow, menu);
   modelRow.append(model, trigger);
   function showList(show: boolean) {
-    list.hidden = !show;
+    menu.inert = !show;
     trigger.setAttribute('aria-expanded', String(show));
   }
-  trigger.onclick = () => showList(list.hidden);
+  trigger.onclick = () => showList(menu.inert);
   list.onclick = event => {
     const choice = (event.target as Element).closest('button');
     if (!choice) return;
@@ -43,7 +49,7 @@ function modelOptions(form: HTMLFormElement, current: AiProfile) {
     trigger.focus();
   };
   form.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !list.hidden) {
+    if (event.key === 'Escape' && !menu.inert) {
       event.preventDefault();
       event.stopPropagation();
       showList(false);
@@ -53,6 +59,10 @@ function modelOptions(form: HTMLFormElement, current: AiProfile) {
   advanced.querySelector('summary')!.insertAdjacentHTML('afterend',
     '<label class="model-pref">推理强度<select name="effort"></select></label>' +
     '<label class="model-pref"><span>Fast<small>按更高费率计费</small></span><input name="fast" type="checkbox"></label>');
+  const body = document.createElement('div');
+  body.className = 'fold-body';
+  body.append(...advanced.querySelectorAll(':scope > :not(summary)'));
+  advanced.append(body);
   const effort = field('effort') as HTMLSelectElement, fast = field('fast') as HTMLInputElement;
   const effortNames = {off:'关闭', low:'低', high:'高', max:'最高'};
   let catalog: string | undefined;
@@ -134,7 +144,14 @@ export function mountFirefoxServices(section: HTMLDetailsElement) {
     });
   }
   const services = mountServices(container, call, () => {}, modelOptions);
-  section.addEventListener('toggle', () => section.open ? void services.show() : services.close());
+  section.addEventListener('toggle', async () => {
+    if (section.open) return services.show();
+    // Keep the outgoing rows in layout until their native disclosure finishes folding.
+    await Promise.allSettled(section.getAnimations({subtree:true})
+      .filter(a => a instanceof CSSTransition && a.transitionProperty === 'grid-template-rows')
+      .map(a => a.finished));
+    if (!section.open) services.close();
+  });
   // A second settings tab can update the list without replacing an open editing form.
   browser.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local' || (!changes.aiServices && !changes.deepseekApiKey)) return;

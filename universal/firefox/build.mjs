@@ -47,7 +47,9 @@ execFileSync(process.platform === 'win32' ? 'python' : 'python3', ['-c',
 console.log('Firefox source directory:', stage);
 console.log('Unsigned extension:', join(folder, name));
 if (review) {
-  const inputs = [...Object.keys(content.metafile.inputs), ...Object.keys(learning.metafile.inputs),
+  // esbuild qualifies a path when one bundle imports it both as CSS and as shadow-root text.
+  const contentFiles = Object.keys(content.metafile.inputs).map(name => name.split(' with {')[0]);
+  const inputs = [...contentFiles, ...Object.keys(learning.metafile.inputs),
     ...files.map(f => 'universal/firefox/' + f), ...assets.map(([source]) => source),
     'universal/firefox/build.mjs', 'universal/firefox/review-source.py',
     'package.json', 'package-lock.json', 'LICENSE', 'docs/REFERENCES.md'];

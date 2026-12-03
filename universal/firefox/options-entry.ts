@@ -1,5 +1,6 @@
 import '../../shared/theme.css';
 import '../../shared/mobileSettings.css';
+import './disclosures.css';
 import { mountFirefoxServices } from './service-settings';
 import { TARGET_LANGUAGES, langDisplayName } from '../../shared/languages';
 import { preferences, type Preferences } from './content/context';

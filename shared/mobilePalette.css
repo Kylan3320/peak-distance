@@ -1,0 +1,8 @@
+.mobile-settings, .mobile-transcript {
+  --pd-surface: #fff;
+  --pd-ink: #28292c;
+  --pd-muted: #66686f;
+  --pd-hover: #f0f0f2;
+  --pd-selected: #ededf0;
+  --hair: #e9e9ec;
+}

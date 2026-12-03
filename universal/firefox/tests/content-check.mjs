@@ -280,9 +280,12 @@ async function checkVideo({page, btn, call, show}) {
   assert.ok(await page.locator('h1 peak-distance-transcript-button').count());
   const browseTop=await page.locator('#recommendations').evaluate(n=>n.offsetTop);
   await btn('展开字幕列表').tap();
-  assert.ok(await page.locator('#recommendations').evaluate((n,top)=>n.offsetTop>top,browseTop));
+  await page.emulateMedia({colorScheme:'dark'});
+  assert.equal(await list.evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(34, 34, 36)');
+  await page.emulateMedia({colorScheme:'light'});
+  await page.waitForFunction(top => document.querySelector('#recommendations').offsetTop > top,browseTop);
   await btn('收起字幕列表').tap();
-  assert.equal(await page.locator('#recommendations').evaluate(n=>n.offsetTop),browseTop);
+  await page.waitForFunction(top => document.querySelector('#recommendations').offsetTop === top,browseTop);
   assert.ok(await caption.isVisible());
   await page.locator('h1').evaluate(n=>{n.setAttribute('role','button');});
   await page.waitForFunction(()=>!document.querySelector('peak-distance-transcript-button'));
@@ -495,7 +498,7 @@ async function checkSettings({page, btn}) {
     };
   });
   await page.goto('https://settings.example/options.html');
-  await page.waitForSelector('#library-signal[data-paired=true]');
+  await page.locator('#sync-brief').filter({hasText:'1 条未保存'}).waitFor();
   for (const theme of ['classic','minimal']) {
     const colors = await page.evaluate(theme => {
       document.documentElement.dataset.pdTheme = theme;
@@ -573,7 +576,7 @@ async function checkSettings({page, btn}) {
   await page.waitForFunction(()=>config.aiLookupFallback===false);
   assert.equal(await page.locator('#library').evaluate(el=>el.open),false);
   assert.equal(await page.locator('#library-signal').getAttribute('aria-label'),'已配对');
-  assert.equal(await page.locator('#sync-brief').textContent(),'1 条失败');
+  assert.equal(await page.locator('#sync-brief').textContent(),'1 条未保存');
   await page.locator('#library > summary').click();
   await btn('解除与 Peak Distance 的配对').click();
   assert.equal(await page.locator('#pair-state').textContent(),'解除后将暂停同步');
@@ -591,6 +594,8 @@ async function checkSettings({page, btn}) {
   await page.getByText('已配对',{exact:true}).waitFor();
   assert.equal(await page.locator('#token').inputValue(),'');
   await btn('立即同步').click();
-  await btn('移除此条').click();
+  assert.equal(await btn('移除记录 actual').isVisible(),false);
+  await page.locator('#queue-issues > summary').click();
+  await btn('移除记录 actual').click();
   assert.equal(await page.locator('#outbox').isHidden(),true);
 }

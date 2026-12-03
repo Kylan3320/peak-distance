@@ -7,6 +7,7 @@ import { command, preferences, type Item, type Reply, type ReplyData, type Trans
 export class LearningCard {
   readonly sheet = el('section', 'sheet');
   private owner?: Item;
+  private exitAnimation?: Animation;
   private audio?: HTMLAudioElement;
   private refreshState?: () => void;
   private conversationId?: string;
@@ -29,11 +30,20 @@ export class LearningCard {
     this.owner = undefined;
     this.refreshState = undefined;
     this.redrawChat = undefined;
-    this.sheet.replaceChildren();
-    this.sheet.hidden = true;
-    this.releaseAnchor();
+    this.sheet.inert = true;
     this.stopSound();
     this.onClose(resume);
+    const dismiss = () => {
+      this.sheet.hidden = true;
+      this.sheet.replaceChildren();
+      this.releaseAnchor();
+      this.exitAnimation = undefined;
+    };
+    if (resume && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+      this.exitAnimation = this.sheet.animate([{opacity:1, translate:'0 0'}, {opacity:0, translate:'0 5px'}],
+        {duration:140, easing:'ease-in', fill:'backwards'});
+      this.exitAnimation.onfinish = dismiss;
+    } else dismiss();
   }
   reset() {
     this.close(false);
@@ -49,6 +59,8 @@ export class LearningCard {
     this.audio = undefined;
   }
   private head(item: Item, name: string) {
+    this.exitAnimation?.cancel();
+    this.exitAnimation = undefined;
     if (!this.owner) this.onOpen();
     this.releaseAnchor();
     this.stopSound();
@@ -56,6 +68,8 @@ export class LearningCard {
     this.refreshState = undefined;
     this.redrawChat = undefined;
     this.sheet.replaceChildren();
+    this.sheet.classList.toggle('mobile-transcript', !!item.videoId);
+    this.sheet.inert = false;
     this.sheet.hidden = false;
     this.sheet.setAttribute('aria-label', name);
     const header = el('header', 'heading');
@@ -124,7 +138,9 @@ export class LearningCard {
     const details = el('details'), senses = el('div');
     const personalNote = el('p', 'muted');
     personalNote.hidden = true;
-    details.append(el('summary', '', '原句与详情'), el('blockquote', '', item.text), senses, personalNote);
+    const detailBody = el('div','fold-body');
+    detailBody.append(el('blockquote', '', item.text), senses, personalNote);
+    details.append(el('summary', '', '原句与详情'), detailBody);
     const toolbar = el('div', 'tools');
     const selection = !item.word && !item.trackId;
     const mode = el('select');
@@ -223,7 +239,9 @@ export class LearningCard {
   ask(item: Item) {
     this.head(item, '问答');
     const excerpt = el('details');
-    excerpt.append(el('summary', '', item.word || item.text.slice(0, 72)), el('blockquote', '', item.text), el('small', '', item.title));
+    const excerptBody = el('div','fold-body');
+    excerptBody.append(el('blockquote', '', item.text), el('small', '', item.title));
+    excerpt.append(el('summary', '', item.word || item.text.slice(0, 72)), excerptBody);
     const log = el('div', 'chat-log');
     const field = el('textarea');
     field.rows = 1;
