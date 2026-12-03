@@ -1,4 +1,5 @@
 import { icon, esc } from '../../android/web/icons';
+import { uiIcon } from '@/shared/uiControls';
 import { permissions, providers, download, picture } from './agent-fixtures';
 
 import { defaults, glyph, updateModel } from './agent-controls';
@@ -40,7 +41,109 @@ function section(title, symbol, html) {
     '</div>';
   return row;
 }
+function mountFirefoxPairing(settings) {
+  const disclosure = settings.querySelector('.firefox-setting');
+  const panel = disclosure.querySelector('.settings-detail');
+  const status = disclosure.querySelector('#receiver-status');
+  const guide = panel.querySelector('#pair-guide');
+  const copy = panel.querySelector('[data-receiver=copy]');
+  const open = panel.querySelector('[data-receiver=open]');
+  const receive = panel.querySelector('#toggle-receiver');
+  const revoke = panel.querySelector('[data-receiver=revoke]');
+
+  disclosure.closest('section').classList.add('agent-pairing');
+  panel.classList.add('pair-panel');
+  panel.innerHTML = `<div class="pair-daily"><div class="pair-receiving"><label for="toggle-receiver">接收收藏</label></div>
+    <button type="button" class="pair-manage-link">管理配对${icon('chevron')}</button></div>
+    <button type="button" class="pair-back" aria-label="返回连接设置">${icon('back')}返回</button>
+    <p class="pair-instruction">将配对码粘贴到 Firefox 的 Peak Distance 扩展。</p>
+    <p class="pair-copied" role="status">已复制，到 Firefox 扩展中粘贴即可。</p>
+    <div class="pair-code"></div><div class="pair-danger"><span>${uiIcon('disconnect')}</span>
+    <button type="button" class="pair-cancel">取消</button></div>`;
+  const manage = panel.querySelector('.pair-manage-link');
+  const back = panel.querySelector('.pair-back');
+  const cancel = panel.querySelector('.pair-cancel');
+  receive.setAttribute('role', 'switch');
+  receive.setAttribute('aria-label', '接收收藏');
+  panel.querySelector('.pair-receiving').append(receive);
+  copy.insertAdjacentHTML('afterbegin', uiIcon('copy'));
+  open.innerHTML = '打开 Firefox' + uiIcon('external');
+  panel.querySelector('.pair-code').append(copy, open);
+  panel.querySelector('.pair-danger span').append(revoke);
+  panel.insertBefore(guide, panel.querySelector('.pair-code'));
+  guide.textContent = '';
+
+  let paired = false,
+    managing = false;
+  function reflect() {
+    const confirming = revoke.textContent === '确认撤销配对';
+    const copied = guide.textContent.startsWith('配对码已复制');
+    panel.dataset.view = copied ? 'copied' : managing && paired ? 'manage' : paired ? 'daily' : 'join';
+    panel.toggleAttribute('data-confirming', confirming);
+    panel.toggleAttribute('data-copied', copied);
+    cancel.disabled = revoke.disabled;
+    receive.setAttribute('aria-checked', status.dataset.running === 'true' ? 'true' : 'false');
+  }
+  function receiverChanged() {
+    // The host commits running and paired state together when it refreshes this status.
+    paired = !receive.disabled;
+    if (!paired) managing = false;
+    reflect();
+  }
+  new MutationObserver(receiverChanged).observe(status, {
+    childList: true,
+    attributes: true,
+    attributeFilter: ['data-running'],
+  });
+  const feedback = new MutationObserver(reflect);
+  feedback.observe(guide, { childList: true });
+  feedback.observe(revoke, { childList: true, attributes: true, attributeFilter: ['disabled'] });
+  receiverChanged();
+
+  function cancelRevoke() {
+    if (revoke.textContent !== '确认撤销配对' || revoke.disabled) return;
+    revoke.textContent = '撤销配对';
+    guide.textContent = '';
+    reflect();
+  }
+  function returnHome() {
+    cancelRevoke();
+    managing = false;
+    guide.textContent = '';
+    reflect();
+  }
+  manage.onclick = () => {
+    managing = true;
+    guide.textContent = '';
+    reflect();
+    back.focus({ preventScroll: true });
+  };
+  back.onclick = () => {
+    returnHome();
+    manage.focus({ preventScroll: true });
+  };
+  cancel.onclick = () => {
+    cancelRevoke();
+    revoke.focus({ preventScroll: true });
+  };
+  disclosure.addEventListener('toggle', () => {
+    if (!disclosure.open) returnHome();
+  });
+  settings.addEventListener('close', returnHome);
+  settings.addEventListener(
+    'cancel',
+    (event) => {
+      if (!disclosure.open || (!managing && panel.dataset.view !== 'copied')) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (revoke.textContent === '确认撤销配对') cancel.click();
+      else back.click();
+    },
+    true,
+  );
+}
 export function mountAgentSettings(state, context, changed) {
+  mountFirefoxPairing(document.querySelector('#settings'));
   const vault = document.querySelector('.vault-setting');
   vault.hidden = true;
   const group = vault.closest('section');

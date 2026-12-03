@@ -266,7 +266,7 @@ export function mountChat(host, context) {
       <div class="pdc-log ${rows.length ? '' : 'agent-empty'}" role="log" aria-label="对话记录">${
         rows.length
           ? rows.map(renderMessage).join('')
-          : `<div class="agent-start"><h2>有什么可以帮你？</h2><div class="agent-suggestions"><button data-prompt="library">${icon('book')}找一句学过的原句</button><button data-prompt="voice">${icon('wave')}练一句口语</button></div></div>`
+          : '<h2 class="agent-welcome">有什么可以帮你？</h2>'
       }</div>
       <form class="pdc-composer">${speaking ? voiceBar() : ''}
       <div class="pdc-shell">${attachment || mode ? `<div class="agent-chip">${icon(attachment ? 'article' : modes[mode][1])}<span>${esc(attachment?.name || modes[mode]?.[0])}</span>${button('remove', '移除', 'close')}</div>` : ''}
@@ -500,10 +500,6 @@ export function mountChat(host, context) {
     }
     render();
   }
-  function prompt(id) {
-    if (dialog.open) dialog.close();
-    send(prompts[id], id);
-  }
   function configure(selected) {
     targetConnection = selected;
     context.openSettings();
@@ -535,10 +531,6 @@ export function mountChat(host, context) {
   async function click(e) {
     const b = e.target.closest('button');
     if (!b) return;
-    if (b.dataset.prompt) {
-      prompt(b.dataset.prompt);
-      return;
-    }
     if (b.dataset.tool) {
       const tool = b.dataset.tool;
       closeMenu();
@@ -639,7 +631,7 @@ export function mountChat(host, context) {
         page.querySelector('textarea').focus();
         break;
       case 'voice':
-        prompt('voice');
+        send(prompts.voice, 'voice');
         break;
       case 'recorded':
         send('用录音转写与朗读');
