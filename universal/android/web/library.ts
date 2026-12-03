@@ -963,11 +963,15 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
   const settings = iconButton('settings', '设置', () => context.openSettings(), 'icon-btn');
   const review = el('dialog', 'book-review');
   review.setAttribute('aria-label', '原句复习');
-  const startReview = iconButton('replay', '原句复习', () => {
+  const startReview = iconButton('review', '原句复习', () => {
     const queue = buildReviewQueue([...current().vocab.values()].map(entry => ({
       ...entry, key: entry.id, kind: entry.expression.includes(' ') ? 'phrase' : 'word',
       contexts: entry.contexts.map((c, id) => ({ ...c, id })),
     })));
+    if (!queue.length) {
+      context.notify('当前没有参与复习的原句');
+      return;
+    }
     let index = 0;
     const languages = new Map(queue.map(item => [item.key, current().vocab.get(item.key)!.language]));
     const languageTags = [...new Set(languages.values())];
@@ -978,10 +982,6 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
       const row = el('div', 'dialog-heading');
       row.append(el('h2', '', '原句复习'), close);
       review.replaceChildren(row);
-      if (!queue.length) {
-        review.append(paragraph('book-meaning', '当前没有参与复习的原句。'));
-        return;
-      }
       if (languageTags.length > 1) {
         const choose = el('select');
         choose.setAttribute('aria-label', '复习语言');

@@ -59,7 +59,10 @@
 #app .book-review {
   margin: auto;
   inset: 0;
+  transform: none;
+  box-sizing: border-box;
   width: min(calc(100vw - 32px), 480px);
+  max-height: calc(100dvh - 32px);
   height: fit-content;
   padding: 18px;
   border: 1px solid var(--line);

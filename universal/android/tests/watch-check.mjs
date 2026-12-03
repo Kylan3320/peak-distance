@@ -74,6 +74,12 @@ try {
   const button = (name) => page.getByRole('button',{name,exact:true});
   const nav = page.getByRole('navigation',{name:'主导航'});
   assert.equal(await nav.locator('[aria-current=page]').innerText(), '生词本');
+  async function checkEmptyReview() {
+    await button('原句复习').click();
+    assert.equal(await page.locator('.book-review').evaluate(dialog => dialog.open),false);
+    assert.equal(await page.locator('#notice.shown').innerText(),'当前没有参与复习的原句');
+  }
+  await checkEmptyReview();
   const tabs = page.getByRole('group',{name:'收藏类型'});
   const tabMotion = await tabs.evaluate(group => {
     const buttons = [...group.querySelectorAll('button')];
@@ -133,6 +139,13 @@ try {
   assert.equal((await command('enrichWord',{...post,definition:'语境释义'})).data.context,true);
   await button('原句复习').click();
   const card = page.getByRole('dialog',{name:'原句复习'});
+  for (const [width,height] of [[320,568],[844,390],[390,844]]) {
+    await page.setViewportSize({width,height});
+    const rect=await card.boundingBox();
+    assert.ok(rect && rect.x>=15 && rect.y>=15);
+    assert.ok(Math.abs(2*rect.x+rect.width-width)<=1 && Math.abs(2*rect.y+rect.height-height)<=1,
+      'review card must be centered within the viewport');
+  }
   await card.getByRole('button',{name:'显示单词'}).click();
   assert.equal(await card.getByRole('button',{name:'隐藏单词'}).innerText(),'chat');
   await button('结束复习').click();
@@ -170,9 +183,7 @@ try {
     {theme:'classic',markingEnabled:false,autoPause:true,translation:false});
   assert.deepEqual((await command('vocabIndex',{})).data,index);
   await button('返回学习库').click();
-  await button('原句复习').click();
-  assert.ok((await page.getByRole('dialog',{name:'原句复习'}).innerText()).includes('没有参与复习'));
-  await button('结束复习').click();
+  await checkEmptyReview();
   await page.locator('.book-context').filter({hasText:'Le chat dort.'}).getByRole('button',{name:'移除这条原句'}).click();
   await page.reload(); await page.waitForFunction(()=>window.done);
   assert.equal((await command('saveWord',article,'article-once')).data.context,false);

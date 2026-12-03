@@ -29,6 +29,7 @@ const icons: Record<string, string> = {
   prev: '<path d="m16 6-7 6 7 6M5 6v12"/>',
   next: '<path d="m8 6 7 6-7 6M19 6v12"/>',
   replay: '<path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/>',
+  review: '<rect x="3" y="7" width="15" height="13" rx="2"/><path d="M7 4h12a2 2 0 0 1 2 2v10M7 12h7m-7 4h4"/>',
   loop: '<path d="m16 3 3 3-3 3M5 11V9a3 3 0 0 1 3-3h11M8 21l-3-3 3-3m11-2v2a3 3 0 0 1-3 3H5"/>',
   save: '<path d="M6 4h12v17l-6-4-6 4z"/>',
   done: '<path d="m4 12 5 5L20 6"/>',

@@ -43,12 +43,12 @@ export const shell = `
         <h3 id="services-title">服务与数据</h3>
         <div class="settings-list">
           <details name="settings-disclosure">
-            <summary class="settings-row" data-film="service"><span>应用内对话的 AI 服务</span><span class="service-state"></span>${icon('chevron')}</summary>
-            <div class="settings-detail"><p>在 Firefox 学习时，请在 Peak Distance 扩展设置中配置 AI 服务。</p><div id="settings-connection"></div></div>
+            <summary class="settings-row" data-film="service"><span>应用内对话 AI</span><span class="service-state"></span>${icon('chevron')}</summary>
+            <div class="settings-detail inset-detail"><div id="settings-connection"></div></div>
           </details>
           <details name="settings-disclosure" class="vault-setting">
             <summary class="settings-row"><span>学习库</span>${icon('chevron')}</summary>
-            <div class="settings-detail"><div class="vault-actions"><button type="button" data-vault="export">${icon('export')}导出整库</button><button type="button" data-vault="restore">${icon('restore')}从文件夹恢复</button></div>
+            <div class="settings-detail inset-detail"><div class="vault-actions"><button type="button" data-vault="export">${icon('export')}导出整库</button><button type="button" data-vault="restore">${icon('restore')}从文件夹恢复</button></div>
               <p class="vault-status" role="status" hidden></p></div>
           </details>
         </div>

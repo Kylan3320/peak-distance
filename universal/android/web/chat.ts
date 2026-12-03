@@ -194,7 +194,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
       key.placeholder =
         previous?.configured &&
         sameEndpoint(previous, { protocol: protocol.value as AiProfile['protocol'], baseUrl: url.value })
-          ? '已保存，输入新密钥可替换'
+          ? '已保存，可替换'
           : '粘贴 API Key';
     }
     root.addEventListener('change', updateHint);
