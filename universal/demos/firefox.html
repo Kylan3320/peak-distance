@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Peak Distance · Firefox 学习原型</title>
+  <link rel="icon" href="../../public/brand/peak-icon.png">
+  <link rel="stylesheet" href="firefox-preview.css">
+  <script defer src="lesson.js"></script>
+  <script defer src="cinema/catalog.js"></script>
+  <script defer src="firefox-preview.js"></script>
+</head>
+<body>
+<main>
+  <section class="phone watch" aria-label="视频与字幕">
+    <header class="top yt">
+      <span class="wordmark" lang="en"><svg viewBox="0 0 32 23" aria-hidden="true"><rect x=".5" y="1" width="31" height="21" rx="6.5" fill="#ff0033"/><path d="m13 6.5 8.5 5-8.5 5z" fill="white"/></svg>YouTube</span>
+      <button data-do="settings" class="icon" data-icon="tune" aria-label="学习设置"></button>
+    </header>
+    <div class="stage" id="player">
+      <video id="film" preload="metadata" playsinline poster="media/aurora-cover.jpg" src="media/aurora.mp4" aria-label="极光短片"></video>
+      <div class="videoTools">
+        <button data-do="bilingual" class="icon" data-icon="cc" aria-label="双语字幕" aria-pressed="true"></button>
+        <button data-do="size" class="icon type-icon" aria-label="调整字幕字号" aria-expanded="false">Aa</button>
+        <div class="sizeTray" hidden><button data-do="smaller" aria-label="缩小字幕">−</button><output id="sizeRead"></output><button data-do="larger" aria-label="放大字幕">＋</button></div>
+      </div>
+      <div class="caption"><span id="capEn" lang="en"></span><span id="capZh"></span><div id="gloss" class="gloss" hidden><strong></strong><small></small><span class="definition"></span><button data-do="sound" class="icon" data-icon="sound" aria-label="播放发音"></button><button data-do="saveWord" class="icon" data-icon="bookmark" aria-label="收藏单词" aria-pressed="false"></button><button data-do="closeGloss" class="icon" data-icon="close" aria-label="收起释义"></button></div></div>
+      <div class="transport">
+        <button data-do="play" class="icon" data-icon="play" aria-label="播放"></button>
+        <time id="time">0:00 / 0:15</time>
+        <button data-do="full" class="icon" data-icon="expand" aria-label="全屏"></button>
+      </div>
+      <input type="range" class="seek" id="seek" min="0" max="14.79" step=".01" value="0" aria-label="播放进度">
+    </div>
+    <div class="meta"><h1 lang="en">A Curtain of Light</h1><div class="channel"><img alt="" src="../../public/brand/peak-icon.png">Peak Distance</div></div>
+    <div class="transcriptHead"><h2>字幕</h2><div class="sourceControl">
+      <button class="quiet" data-do="source" aria-expanded="false" aria-controls="sourceChoices"><span data-icon="translate"></span><span id="sourceName">常规</span><span data-icon="down"></span></button>
+      <div id="sourceChoices" class="seg" hidden><button data-src="常规">常规</button><button data-src="AI">AI</button></div>
+    </div></div>
+    <div class="cues" aria-label="字幕原文与译文" tabindex="0"></div>
+    <footer class="cueNav">
+      <button data-do="follow" class="icon follow" data-icon="locate" aria-label="回到当前句" hidden></button>
+      <button data-do="prev" class="icon" data-icon="prev" aria-label="上一句"></button>
+      <button data-do="replay" class="icon replay" data-icon="replay" aria-label="重听当前句"></button>
+      <button data-do="next" class="icon" data-icon="next" aria-label="下一句"></button>
+    </footer>
+  </section>
+  <section class="phone setup" aria-labelledby="settingsTitle">
+    <header class="top brand"><button class="icon mobileBack" data-do="watch" data-icon="back" aria-label="返回视频"></button><img alt="" src="../../public/brand/peak-icon.png"><span>Peak Distance</span></header>
+    <div class="settingsScroll">
+      <h1 id="settingsTitle" tabindex="-1">学习设置</h1>
+      <section class="group ai">
+        <div class="groupHead"><h2>AI 服务</h2><button class="icon key" data-panel="credentials" data-icon="key" aria-label="配置服务商与密钥"></button></div>
+        <div class="modelCard">
+          <div class="modelHead"><button class="model" data-panel="models"><small id="provider">OpenAI</small><span id="modelName">gpt-6.1-terra</span><span data-icon="down"></span></button><button data-do="fast" class="fast" aria-label="加速模式" aria-pressed="false"><span data-icon="bolt"></span>Fast</button></div>
+          <div class="inline" id="models" hidden></div>
+          <div class="effortHead"><label for="effort">推理强度</label><button id="reset" class="icon" data-do="reset" data-icon="reset" aria-label="恢复模型默认推理强度" hidden></button><output id="effortRead" for="effort">高</output></div>
+          <div class="scale"><div class="ticks" aria-hidden="true"></div><input id="effort" type="range" min="0" max="4" value="3" step="1" aria-label="推理强度"></div>
+          <div class="ends" aria-hidden="true"><span>默认</span><span id="maxLevel">最高</span></div>
+        </div>
+        <form class="inline fields" id="credentials" hidden><label>服务商<select id="service"><option>OpenAI</option><option>DeepSeek</option></select></label><label>API Key<input type="password" id="apiKey" placeholder="填写新密钥" autocomplete="off"></label><div class="formFoot"><span id="keyState"></span><button class="plain" type="submit">保存</button></div></form>
+      </section>
+      <section class="group">
+        <div class="groupHead"><h2>字幕与播放</h2></div>
+        <div class="row"><span>双语字幕</span><button class="switch" data-do="bilingual" role="switch" aria-checked="true" aria-label="双语字幕"></button></div>
+        <div class="row"><span>字幕字号</span><div class="stepper"><button data-do="smaller" aria-label="缩小字幕">−</button><output id="settingsSize"></output><button data-do="larger" aria-label="放大字幕">＋</button></div></div>
+        <div class="row"><span>默认译源</span><div class="seg"><button data-default="常规">常规</button><button data-default="AI">AI</button></div></div>
+        <div class="row"><span>逐句暂停</span><button data-do="pauseEnd" class="switch" role="switch" aria-checked="false" aria-label="逐句暂停"></button></div>
+        <button class="more" data-panel="extra">更多偏好<span data-icon="down"></span></button>
+        <div id="extra" class="inline" hidden>
+          <div class="row"><span>选区翻译</span><div class="seg"><button data-selection="常规">常规</button><button data-selection="AI">AI</button></div></div>
+          <div class="row"><span>无词典结果时用 AI 查词</span><button class="switch" data-do="fallback" role="switch" aria-checked="false" aria-label="无词典结果时用 AI 查词"></button></div>
+        </div>
+      </section>
+      <section class="group library">
+        <div class="groupHead"><h2>手机学习库</h2></div>
+        <button class="libraryRow" data-panel="pairing"><span class="libraryIcon" data-icon="book"></span><span>Peak Distance</span><small id="pairState">已连接</small><span data-icon="down"></span></button>
+        <div class="inline" id="pairing" hidden>
+          <button class="more danger" data-do="disconnect">解除配对</button>
+          <div class="confirm" id="confirm" hidden><span>解除与手机学习库的配对？</span><button data-do="cancel">取消</button><button class="danger" data-do="unlink">解除</button></div>
+          <form class="fields" id="pairForm" hidden><label>配对码<input required id="pairCode" placeholder="粘贴手机学习库的配对码" autocomplete="off" type="password" minlength="43" maxlength="43" pattern="[A-Za-z0-9_\-]{43}"></label><button class="plain" type="submit">连接学习库</button></form>
+        </div>
+      </section>
+    </div>
+  </section>
+</main>
+</body></html>
