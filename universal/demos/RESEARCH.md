@@ -24,7 +24,7 @@
 
 ## 定稿原型
 
-[画面优先](cinema.html)记录此前的安卓原型，继续作为 APK 学习库、设置和对话的参照；Firefox 页面以桌面插件和[双端交接](../specs/android-v1-handoff.md)为准。视频页保留深色双语字幕条，点词就地查义，点字幕或选段可以直接提问。收起问答后回到提问前的位置；以后从生词本打开来源，能回到收藏时的那一句。
+[画面优先](cinema.html)记录早期探索。当前的触屏交互见 [Firefox 原型](firefox.html)和[APK 原型](apk/build.mjs)。在仓库根目录运行 `node universal/demos/apk/build.mjs`，以 `.output/apk-interface-demo/` 为静态站点根目录即可预览 APK 界面。视频页保留深色双语字幕条，点词就地查义，点字幕或选段可以直接提问。收起问答后回到提问前的位置；以后从生词本打开来源，能回到收藏时的那一句。
 
 画面优先版从视频封面进入播放或续看，搜索提交到移动 YouTube，内置影片建议可体验从结果回到学习页。对话按 ChatGPT 移动端的方式组织：左上角打开可搜索的历史，点输入框下方的模型名称，在同一个菜单选择模型和推理强度，闪电键切换受支持模型的 Fast 速度，加号用于选字幕。在观看页点「问这句」直接带入字幕。[ChatGPT 移动端交互](https://help.openai.com/en/articles/20001723-using-the-new-experience-in-the-chatgpt-mobile-app)
 

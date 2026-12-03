@@ -1,5 +1,4 @@
-import {uiIcon} from '../../../shared/uiControls';
-import {installSettings, animateControls} from './interactions.js';
+import {installBackNavigation} from './interactions.js';
 
 // This host runs only inside the browser prototype. The APK bundle and its
 // IndexedDB, settings and chat controllers are built from their normal entry.
@@ -25,8 +24,7 @@ function archive(i) {
 
 async function launch() {
   const scene=new URLSearchParams(location.search).get('scene')||'history';
-  installSettings(uiIcon);
-  animateControls();
+  installBackNavigation();
   if (!localStorage.getItem('apk-preview-seeded')) {
     for(let i=examples.length-1;i>=0;i--) await archive(i);
     localStorage.setItem('apk-preview-seeded','1');

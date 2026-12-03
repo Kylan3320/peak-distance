@@ -8,6 +8,7 @@ import type { SelectionTranslationService } from '../../../shared/translationSer
 
 export type TranslationMode = 'regular' | 'ai';
 export interface Preferences {
+  captionSize: number;
   theme: 'minimal' | 'classic';
   markingEnabled: boolean;
   autoPause: boolean;

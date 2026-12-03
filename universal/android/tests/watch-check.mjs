@@ -49,8 +49,11 @@ try {
         switch (method) {
           case 'learning.services':
             result = { active: 'openai', profiles: localStorage.getItem('configured') ? {
-              openai: {configured:true,model:'gpt-4.1-mini', protocol:'openai',baseUrl:'https://api.openai.com/v1'}
+              openai: {configured:true,model:'gpt-6.1-terra', protocol:'openai',baseUrl:'https://api.openai.com/v1'}
             } : {} };
+            break;
+          case 'learning.save':
+            result = {active:p.provider, profiles:{[p.provider]:{...p.profile,configured:true}}};
             break;
           case 'learning.ask':
             result = {choices:[{message:{content:'An explanation [p1]'}}]};
@@ -71,6 +74,30 @@ try {
   const button = (name) => page.getByRole('button',{name,exact:true});
   const nav = page.getByRole('navigation',{name:'主导航'});
   assert.equal(await nav.locator('[aria-current=page]').innerText(), '生词本');
+  const tabs = page.getByRole('group',{name:'收藏类型'});
+  const tabMotion = await tabs.evaluate(group => {
+    const buttons = [...group.querySelectorAll('button')];
+    buttons[1].click();
+    buttons[2].click();
+    return {
+      current: group.querySelector('[aria-pressed=true]').textContent,
+      transitions: document.querySelector('.book-results').getAnimations().length,
+      underline: getComputedStyle(group, '::after').transitionProperty,
+    };
+  });
+  assert.equal(tabMotion.current, '知识点');
+  assert.equal(tabMotion.transitions, 1);
+  assert.match(tabMotion.underline, /transform/);
+  await page.waitForFunction(() => {
+    const group = document.querySelector('.notebook-bar .tabs');
+    const position = new DOMMatrixReadOnly(getComputedStyle(group,'::after').transform).m41;
+    return Math.abs(position - group.querySelector('[aria-pressed=true]').offsetLeft) < .5;
+  });
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await button('词语').click();
+  assert.equal(await page.locator('.book-results').evaluate(el=>el.getAnimations().length),0);
+  assert.equal(await tabs.evaluate(el=>getComputedStyle(el,'::after').transitionDuration),'0s');
+  await page.emulateMedia({reducedMotion:'no-preference'});
   await nav.getByRole('button',{name:'去 Firefox 学习'}).click();
   await button('复制配对码').click();
   await page.waitForFunction(() => calls.some(c=>c.method==='firefox.copy'));
@@ -81,7 +108,7 @@ try {
   await button('撤销配对').click();
   await button('确认撤销配对').click();
   await page.waitForFunction(() => calls.some(c=>c.method==='firefox.revoke'));
-  await button('关闭设置').click();
+  await button('返回学习库').click();
   let seq = 0;
   async function command(kind,item,id='check-' + ++seq) {
     return page.evaluate(async ({kind,item,id}) => {
@@ -124,12 +151,25 @@ try {
   assert.deepEqual(index.items,[{expression:'chat',language:'fr',status:'known',forms:[]}]);
   await button('设置').click();
   assert.equal(await page.getByRole('switch',{name:/标记已收藏词语|逐句暂停|显示译文/}).count(),0);
-  await page.getByRole('heading',{name:'学习库偏好与外观'}).waitFor();
+  await page.getByRole('heading',{name:'学习偏好'}).waitFor();
+  await page.waitForFunction(()=>document.querySelector('#settings[open]').getBoundingClientRect().x===0);
+  await page.locator('.languageSetting summary').click();
+  await page.getByLabel('搜索语言').fill('Deutsch');
+  assert.equal(await page.locator('.languageList button').count(),1);
+  await page.locator('[data-lang=de]').click();
+  await page.waitForFunction(()=>!document.querySelector('.languageSetting').open && document.querySelector('.languageValue').textContent==='德语');
+  await page.locator('.languageSetting summary').click();
+  assert.ok(await page.evaluate(()=>PD.back()));
+  assert.ok(await page.locator('#settings').evaluate(d=>d.open));
+  assert.ok(!await page.locator('.languageSetting').evaluate(d=>d.open));
+  await page.locator('.languageSetting summary').click();
+  await page.locator('[data-lang="zh-Hans"]').click();
+  await page.waitForFunction(()=>document.querySelector('.languageValue').textContent==='简体中文');
   await button('经典').click();
   assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('appearance-playback'))),
     {theme:'classic',markingEnabled:false,autoPause:true,translation:false});
   assert.deepEqual((await command('vocabIndex',{})).data,index);
-  await button('关闭设置').click();
+  await button('返回学习库').click();
   await button('原句复习').click();
   assert.ok((await page.getByRole('dialog',{name:'原句复习'}).innerText()).includes('没有参与复习'));
   await button('结束复习').click();
@@ -175,6 +215,24 @@ try {
   }, post);
   await page.reload(); await page.waitForFunction(()=>window.done);
   await nav.getByRole('button',{name:'对话'}).click();
+  await button('历史对话').click();
+  await page.waitForFunction(()=>document.querySelector('.pdc-history[open]').getBoundingClientRect().left===0);
+  const drawer=await page.locator('.pdc-history').boundingBox();
+  assert.ok(drawer.width>250 && drawer.width<390);
+  await page.mouse.move(225,350); await page.mouse.down();
+  await page.mouse.move(58,349,{steps:10}); await page.mouse.up();
+  await page.waitForFunction(()=>!document.querySelector('.pdc-history').open);
+  await button('调整模型与推理强度').click();
+  // Make two selections before the first native save replies.
+  await page.evaluate(()=>{
+    document.querySelector('[data-model="gpt-6.1-sol"]').click();
+    document.querySelector('[data-effort=high]').click();
+  });
+  await page.waitForFunction(()=>
+    document.querySelector('[data-model="gpt-6.1-sol"]').getAttribute('aria-pressed')==='true' &&
+    document.querySelector('[data-effort=high]').getAttribute('aria-pressed')==='true');
+  assert.equal(await page.locator('.pdc-model-menu .selectionInk').count(),2);
+  assert.ok(await page.evaluate(()=>PD.back()));
   await button('历史对话').click();
   await button('草稿 · Ancienne question').click();
   assert.equal(await page.getByRole('textbox',{name:'输入问题'}).inputValue(),'Ancienne question');

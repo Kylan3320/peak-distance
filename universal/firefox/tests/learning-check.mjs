@@ -36,12 +36,14 @@ function launch() {
 const request = launch();
 const before = await request('preferences');
 assert.deepEqual(before.data, {theme: 'classic', translation: true, autoPause: false, targetLang: 'zh-Hans',
-  translationMode: 'regular', selectionTranslationMode: 'regular', markingEnabled: true});
+  translationMode: 'regular', selectionTranslationMode: 'regular', markingEnabled: true, captionSize:15});
 for (const unsafe of [{apiKey: 'bad'}, {aiServices: {}}, {baseUrl: 'https://other.invalid'},
-  {translationMode: 'ai', provider: 'custom'}, {aiLookupFallback: true}, {translation: 'no'}]) {
+  {translationMode: 'ai', provider: 'custom'}, {aiLookupFallback: true}, {translation: 'no'}, {captionSize:26}, {captionSize:11}, {captionSize:14.5}]) {
   assert.equal((await request('setPreferences', unsafe)).status, 'error');
 }
 assert.deepEqual((await request('preferences')).data, before.data);
+assert.equal((await request('setPreferences', {captionSize:12})).data.captionSize, 12);
+assert.equal((await launch()('preferences')).data.captionSize, 12);
 assert.equal((await request('setPreferences', {autoPause: true, theme: 'minimal'})).data.theme, 'minimal');
 assert.equal((await launch()('preferences')).data.autoPause, true);
 assert.equal(calls.length, 0);

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Peak Distance",
   "description": "在 YouTube、文章和 X 原地学习，将词句收藏到手机上的 Peak Distance。",
-  "version": "1.0.0",
+  "version": "0.13",
   "browser_specific_settings": {
     "gecko": {
       "id": "android-learning@peakdistance.local",

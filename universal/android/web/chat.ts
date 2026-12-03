@@ -38,6 +38,7 @@ import type { LibraryItem, MobileChat, mountLibrary } from './library';
 import { fmtClock } from '@/shared/cues';
 import { localize } from '@/shared/i18n';
 import { uiIcon } from '@/shared/uiControls';
+import { captureModelMenu, enableHistorySwipe } from './chat-motion';
 
 export interface ChatItem {
   videoId: string;
@@ -118,6 +119,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
   const call: Call = (method, payload) => context.call(method, payload);
   let services: Services = { active: 'openai', profiles: {} };
   let ready = false;
+  let savingModel = Promise.resolve();
   const serviceReady = call('learning.services', {}).then((state) => {
     services = state;
     ready = true;
@@ -270,6 +272,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
   const pending = new Map<string, { id: string; stopped: boolean }>();
   const unsaved = new Map<string, VaultChatRecord>();
   const current = () => (question.open ? question : page);
+  enableHistorySwipe(history, () => current().querySelector<HTMLElement>('[data-action=history]')?.focus({preventScroll:true}));
   const findSnapshot = (record: VaultChatRecord, version: number | null | undefined) =>
     record.snapshots.find((s) => s.version === version);
   function stamp(item: LibraryItem) {
@@ -375,15 +378,16 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
     return `<div class="pdc-menu pdc-model-menu" aria-label="模型与推理强度"><div class="pdc-model-list">${modelOptions()
       .map(
         ([id, label]) =>
-          `<button type="button" data-model="${escapeHtml(id)}" aria-pressed="${id === p.model}">${escapeHtml(label)}${id === p.model ? uiIcon('check') : ''}</button>`,
+          `<button type="button" data-model="${escapeHtml(id)}" aria-pressed="${id === p.model}">${escapeHtml(label)}${id === p.model ? '<i class="selectionInk" aria-hidden="true"></i>' + uiIcon('check') : ''}</button>`,
       )
       .join('')}
       <details><summary>自定义模型</summary><div><input aria-label="模型 ID" placeholder="模型 ID" maxlength="200" autocapitalize="none" spellcheck="false">${icons('custom-model', 'check', '应用模型')}</div></details></div>
-      ${levels.length ? `<div class="pdc-effort"><span>推理强度</span><div>${(['', ...levels] as const).map((id) => `<button type="button" data-effort="${id}" aria-pressed="${id === (p.reasoningEffort || '')}">${effortNames[id]}</button>`).join('')}</div></div>` : ''}
+      ${levels.length ? `<div class="pdc-effort"><span>推理强度</span><div>${(['', ...levels] as const).map((id) => `<button type="button" data-effort="${id}" aria-pressed="${id === (p.reasoningEffort || '')}">${id === (p.reasoningEffort || '') ? '<i class="selectionInk" aria-hidden="true"></i>' : ''}${effortNames[id]}</button>`).join('')}</div></div>` : ''}
       <div class="pdc-model-error" role="alert"></div></div>`;
   }
   function render() {
     const root = current();
+    const settleMenu = captureModelMenu(root);
     const old = root.querySelector('textarea'),
       editing = old && document.activeElement === old;
     const caret = old?.selectionStart || 0;
@@ -430,6 +434,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
       ${currentRequest ? icons('stop', 'stop', '停止回答') : `<button type="submit" class="pdc-send" aria-label="发送" ${active.draft.trim() && !submitting ? '' : 'disabled'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7m-7-7v15"/></svg></button>`}</div></form>`;
     const log = root.querySelector('.pdc-log')!;
     log.scrollTop = logOffset ?? log.scrollHeight;
+    settleMenu();
     if (editing && !service.open && !history.open) {
       const input = root.querySelector('textarea')!;
       input.focus({ preventScroll: true });
@@ -456,7 +461,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
     menu = null;
     deleting = '';
     history.innerHTML = `<header><label>${uiIcon('search')}<input type="search" aria-label="搜索对话" placeholder="搜索对话"></label>${icons('close-history', 'close', '关闭侧栏')}</header>
-      <button type="button" data-action="new">${uiIcon('new')}新对话</button><div class="pdc-history-rows"></div><button type="button" data-action="service">${uiIcon('settings')}AI 服务</button>`;
+      <button type="button" data-action="new">${uiIcon('new')}新对话</button><h2>历史对话</h2><div class="pdc-history-rows"></div><button type="button" data-action="service">${uiIcon('settings')}AI 服务</button>`;
     history.querySelector('input')!.oninput = drawHistory;
     drawHistory();
     history.showModal();
@@ -648,28 +653,27 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
       d.action === 'custom-model' ||
       d.action === 'fast'
     ) {
-      button.disabled = true;
-      if (!ready) await serviceReady;
-      const next = asConfig(profile());
       const value =
         d.model ??
         (d.action === 'custom-model'
           ? current().querySelector<HTMLInputElement>('.pdc-model-menu input')?.value.trim()
           : undefined);
-      const updated = value !== undefined ? withModel(next, value) : next;
-      if (d.effort !== undefined)
-        updated.reasoningEffort = (d.effort || undefined) as AiReasoningEffort | undefined;
-      if (d.action === 'fast' && supportsAiFast(updated))
-        updated.serviceTier = updated.serviceTier === 'fast' ? 'default' : 'fast';
-      try {
+      // A second tap can arrive while the Android bridge is writing the first.
+      // Derive each edit from the most recently acknowledged profile.
+      savingModel = savingModel.then(async () => {
+        if (!ready) await serviceReady;
+        const next = asConfig(profile());
+        const updated = value !== undefined ? withModel(next, value) : next;
+        if (d.effort !== undefined)
+          updated.reasoningEffort = (d.effort || undefined) as AiReasoningEffort | undefined;
+        if (d.action === 'fast' && supportsAiFast(updated))
+          updated.serviceTier = updated.serviceTier === 'fast' ? 'default' : 'fast';
         await saveProfile(services.active, updated);
-      } catch (e) {
+      }).catch(e => {
         const err = current().querySelector('.pdc-model-error');
         if (err) err.textContent = errorText(e);
         else notify(errorText(e));
-      } finally {
-        button.disabled = false;
-      }
+      });
     } else if (d.cue !== undefined) {
       const item = picker[Number(d.cue)];
       if (item) attach(active, item);

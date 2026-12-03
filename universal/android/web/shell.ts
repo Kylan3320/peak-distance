@@ -9,9 +9,25 @@ export const shell = `
     <button data-page="chat">${icon('chat')}<span>对话</span></button>
     <button data-page="firefox">${icon('compass')}<span>去 Firefox 学习</span></button>
   </nav>
-  <dialog id="settings" aria-labelledby="settings-title"><div class="sheet-grip"></div>
-    <div class="dialog-heading"><h2 id="settings-title">设置</h2>${btn('settings-close', 'close', '关闭设置')}</div>
+  <dialog id="settings" aria-labelledby="settings-title">
+    <div class="dialog-heading">${btn('settings-close', 'back', '返回学习库')}<h2 id="settings-title">设置</h2></div>
     <div class="settings-body">
+      <section class="settings-group" aria-labelledby="preferences-title">
+        <h3 id="preferences-title">学习偏好</h3>
+        <div class="settings-list">
+          <details class="languageSetting" name="settings-disclosure">
+            <summary class="settings-row"><span>释义和译文的默认语言</span><span class="languageValue"></span>${icon('chevron')}</summary>
+            <div class="languageBody">
+              <p>收藏内容没有指定目标语言时使用。</p>
+              <label class="languageSearch">${icon('search')}<input type="search" aria-label="搜索语言" placeholder="搜索语言" autocomplete="off"></label>
+              <div class="languageList" role="group" aria-label="选择语言"></div>
+            </div>
+          </details>
+          <div class="settings-row"><span id="appearance-title">外观</span><div class="theme-options" role="group" aria-labelledby="appearance-title">
+            <button type="button" data-appearance="simple">简约</button><button type="button" data-appearance="classic">经典</button>
+          </div></div>
+        </div>
+      </section>
       <section class="settings-group" aria-labelledby="firefox-title">
         <h3 id="firefox-title">Firefox 扩展</h3>
         <div class="settings-list"><details class="firefox-setting" name="settings-disclosure">
@@ -22,15 +38,6 @@ export const shell = `
             <div class="vault-actions"><button type="button" id="toggle-receiver" data-receiver="stop">停止接收</button><button type="button" data-receiver="revoke">撤销配对</button></div>
           </div>
         </details></div>
-      </section>
-      <section class="settings-group" aria-labelledby="preferences-title">
-        <h3 id="preferences-title">学习库偏好与外观</h3>
-        <div class="settings-list">
-          <label class="settings-row"><span>默认理解语言</span><select id="target-language"></select></label>
-          <div class="settings-row"><span id="appearance-title">外观</span><div class="theme-options" role="group" aria-labelledby="appearance-title">
-            <button type="button" data-appearance="simple">简约</button><button type="button" data-appearance="classic">经典</button>
-          </div></div>
-        </div>
       </section>
       <section class="settings-group" aria-labelledby="services-title">
         <h3 id="services-title">服务与数据</h3>

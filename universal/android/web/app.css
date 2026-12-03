@@ -49,3 +49,102 @@ body dialog {
     width: min(100vw, 600px);
   }
 }
+
+:root{--ease-out:cubic-bezier(.22,.76,.24,1);--hair:color-mix(in srgb,var(--pd-ink) 12%,transparent)}
+:is(.pdc-dialog,.pdc-page,#settings) :is(button,summary){-webkit-tap-highlight-color:transparent}
+:is(.pdc-dialog,.pdc-page,#settings) button{transition:background-color .16s,color .16s,transform .15s}
+:is(.pdc-dialog,.pdc-page,#settings) button:active:not(:disabled){transform:scale(.973)}
+.pdc-history.pdc-dialog{
+  inset:0 auto 0 0;margin:0;width:min(84vw,360px);max-width:100vw;height:100dvh;max-height:100dvh;
+  box-sizing:border-box;padding:14px 12px max(14px,env(safe-area-inset-bottom));touch-action:pan-y;
+  border:0;border-radius:0 18px 18px 0;background:var(--pd-surface);overflow:hidden;
+  transform:translateX(-100%);box-shadow:8px 0 28px #17241d12;
+  transition:transform .24s var(--ease-out),display .24s allow-discrete,overlay .24s allow-discrete;
+}
+.pdc-history.pdc-dialog[open]{transform:translateX(var(--drag-x,0px))}
+.pdc-history.pdc-dialog::backdrop{background:#14211945;opacity:0;transition:opacity .2s,display .24s allow-discrete,overlay .24s allow-discrete}
+.pdc-history.pdc-dialog[open]::backdrop{opacity:var(--shade,1)}
+.pdc-history.pdc-dialog.dragging,.pdc-history.pdc-dialog.dragging::backdrop{transition:none}
+@starting-style{
+  .pdc-history.pdc-dialog[open]{transform:translateX(-100%)}
+  .pdc-history.pdc-dialog[open]::backdrop{opacity:0}
+}
+.pdc-history header{padding:0 1px 10px;gap:4px}
+.pdc-history header label{border-radius:12px}
+.pdc-history>button[data-action=new]{font-weight:600;color:var(--pd-accent);margin-top:3px}
+.pdc-history h2{margin:10px 10px 1px;font-size:12px;font-weight:550;color:var(--pd-muted)}
+.pdc-history-rows{scrollbar-width:none;border-top:1px solid var(--hair);padding-top:5px}
+.pdc-history-row{gap:0;min-height:48px}
+.pdc-history-row>[data-session]{text-align:left}
+.pdc-history-row>[data-action=delete]{color:var(--pd-muted)}
+.pdc-history-row>[data-action=delete] svg{width:15px;height:15px}
+.pdc-history [data-action=service]{color:var(--pd-muted);font-size:13px}
+.pdc-model-menu{transform-origin:left bottom;scrollbar-width:thin}
+.pdc-model-menu .pdc-model-list{max-height:min(32dvh,210px);scrollbar-width:thin}
+.pdc-model-list>button,.pdc-effort button{position:relative;isolation:isolate}
+.pdc-model-list>button[aria-pressed=true],.pdc-effort button[aria-pressed=true]{background:transparent;box-shadow:none}
+.selectionInk{pointer-events:none;position:absolute;inset:0;z-index:-1;border-radius:8px;background:var(--pd-hover)}
+.pdc-effort .selectionInk{background:var(--pd-surface);box-shadow:0 1px 3px #0002}
+.pdc-model-menu .pdc-model-list>button svg{animation:check-in .17s var(--ease-out)}
+@keyframes check-in{from{opacity:0;transform:scale(.75)}to{opacity:1;transform:scale(1)}}
+
+/* A settings page has its own title and scroll area; the language picker
+   expands inside that page and shares the same row metrics and typography. */
+#app #settings{
+  inset:0;margin:0;width:100%;height:100dvh;max-height:100dvh;max-width:none;
+  box-sizing:border-box;border:0;border-radius:0;box-shadow:none;background:var(--pd-surface);
+  opacity:0;transform:translateX(14px);
+  transition:opacity .16s,transform .21s var(--ease-out),display .21s allow-discrete,overlay .21s allow-discrete;
+}
+#app #settings[open]{opacity:1;transform:none}
+@starting-style{#app #settings[open]{opacity:.15;transform:translateX(14px)}}
+#app #settings .sheet-grip{display:none}
+#settings .dialog-heading{justify-content:flex-start;gap:5px;min-height:62px;padding:4px 14px;border-bottom:1px solid var(--hair)}
+#settings .dialog-heading h2{font-size:20px;font-weight:600}
+#settings .dialog-heading button{width:44px;height:44px}
+#settings .dialog-heading svg,.languageSetting svg{fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+#settings .settings-body{padding:18px 20px max(28px,env(safe-area-inset-bottom));scrollbar-width:none}
+#settings .settings-group+.settings-group{margin-top:20px;padding-top:18px;border-top:1px solid var(--hair)}
+#settings .settings-group h3{margin:0 2px 5px;font-size:13px;color:var(--pd-muted);font-weight:600}
+#settings .settings-group:first-child h3{margin-bottom:10px}
+#settings .settings-group:first-child .settings-list{border:1px solid var(--hair);background:color-mix(in srgb,var(--pd-hover) 32%,var(--pd-surface));border-radius:15px;padding-inline:13px}
+#settings .settings-group:first-child .settings-list>.settings-row{border-top:1px solid var(--hair)}
+#settings .settings-list{background:transparent;border-radius:0;overflow:visible}
+#settings .settings-row{padding-inline:2px;min-height:52px;font-size:15px;gap:7px}
+#settings .settings-list>*+*::before{display:none}
+#settings summary .service-state,#settings .languageValue{margin-left:auto;font-size:13px;color:var(--pd-muted);white-space:nowrap}
+#settings #receiver-status{margin-left:auto;font-size:13px}
+#receiver-status::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;margin:0 6px 2px 0;background:var(--pd-muted)}
+#receiver-status[data-running=true]::before{background:var(--pd-success,#396e58)}
+#settings .settings-row>svg{width:15px;height:15px;transition:transform .2s var(--ease-out)}
+#settings .settings-detail{padding:6px 2px 12px}
+#settings details[open]>.settings-detail,#settings details[open]>.languageBody{animation:detail-in .19s var(--ease-out)}
+@keyframes detail-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+#settings .theme-options{position:relative;isolation:isolate;overflow:visible;background:var(--pd-hover);border-radius:9px}
+#settings .theme-options::before{content:'';position:absolute;inset:3px auto 3px 3px;width:calc(50% - 3px);border-radius:7px;background:var(--pd-surface);box-shadow:0 1px 3px #0002;transition:transform .2s var(--ease-out);z-index:-1}
+#settings .theme-options:has([data-appearance=classic][aria-pressed=true])::before{transform:translateX(100%)}
+#settings .theme-options button::before{display:none}
+#settings .theme-options button{min-height:34px;background:transparent;box-shadow:none}
+.languageBody{margin:0 0 12px;padding:0 2px 8px}
+.languageBody>p{font-size:12px;line-height:1.5;color:var(--pd-muted);margin:0 0 10px}
+.languageSearch{display:flex;align-items:center;gap:8px;background:var(--pd-hover);border-radius:10px;padding:0 12px}
+.languageSearch svg{width:16px;color:var(--pd-muted)}
+.languageSearch input{min-height:42px;width:100%;min-width:0;background:transparent;border:0;outline:none;font:inherit;font-size:14px}
+.languageSearch:focus-within{outline:1px solid var(--accent)}
+.languageList{max-height:min(29dvh,224px);min-height:48px;overflow:auto;margin-top:6px;overscroll-behavior:contain;scrollbar-width:thin}
+.languageList button{display:flex;align-items:center;gap:9px;width:100%;min-height:44px;padding:6px 12px;background:none;border:0;border-radius:8px;text-align:left;font:inherit;font-size:14px}
+.languageList button small{color:var(--pd-muted);font-size:12px;overflow-wrap:anywhere}
+.languageList button[aria-pressed=true]{color:var(--accent);background:color-mix(in srgb,var(--accent) 7%,transparent)}
+.languageList button svg{width:16px;height:16px;margin-left:auto;flex:none}
+.languageList>p{padding:2px 12px;color:var(--pd-muted);font-size:13px}
+@supports (interpolate-size:allow-keywords) and selector(details::details-content) {
+  #settings .settings-list>details::details-content {
+    interpolate-size:allow-keywords;block-size:0;opacity:0;overflow:clip;
+    transition:block-size .22s var(--ease-out),opacity .16s,content-visibility .22s allow-discrete;
+  }
+  #settings .settings-list>details[open]::details-content{block-size:auto;opacity:1}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after,*::backdrop{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+  #settings details::details-content{transition:none!important}
+}

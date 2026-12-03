@@ -102,7 +102,11 @@ const extensionHost: AiSettingsHost = {
   }),
 };
 
-export function mountAiSettings(section: HTMLDetailsElement, host = extensionHost) {
+/** A settings page can keep the model header visible while editing inline. */
+export interface InlineAiControls {
+  draw(providerLabel: string, levels: readonly (AiReasoningEffort | '')[], selected: number): void;
+}
+export function mountAiSettings(section: HTMLDetailsElement, host = extensionHost, inline?: InlineAiControls) {
   const get = <T extends HTMLElement = HTMLElement>(id: string) => section.querySelector<T>('#' + id)!;
   const card = get('ai-card');
   const control = get<HTMLButtonElement>('ai-view');
@@ -165,6 +169,7 @@ export function mountAiSettings(section: HTMLDetailsElement, host = extensionHos
     for (const [index, tick] of [...get('ai-ticks').children].entries()) {
       tick.toggleAttribute('data-selected', index <= Number(range.value));
     }
+    if (inline && services) inline.draw(providerLabel(services.active), levels, Number(range.value));
   }
 
   function renderModelOptions(profile: AiProfile) {
@@ -209,14 +214,22 @@ export function mountAiSettings(section: HTMLDetailsElement, host = extensionHos
     const profile = active();
     const configured = !!profile?.apiKey;
     control.disabled = !services || busy;
-    control.innerHTML = uiIcon(view === 'quick' ? 'key' : 'back');
+    const atConnectionEntry = view === 'quick' || (!!inline && view === 'model');
+    control.innerHTML = uiIcon(atConnectionEntry ? 'key' : 'back');
     control.dataset.saved = String(configured);
-    const label = view !== 'quick' ? t('返回') : t(configured ? '编辑 AI 连接' : '配置 AI 服务');
+    const label = atConnectionEntry ? t(configured ? '编辑 AI 连接' : '配置 AI 服务') : t('返回');
     control.title = label;
     control.setAttribute('aria-label', label);
     control.setAttribute('aria-description', t(configured ? '密钥已保存' : '未配置'));
     card.hidden = !configured && view === 'quick' && !get('state').textContent;
     for (const [name, panel] of Object.entries(panels)) panel.hidden = name !== view || (name === 'quick' && !configured);
+    if (inline) {
+      panels.quick.hidden = !configured;
+      panels.model.inert = panels.model.hidden;
+      fields.inert = fields.hidden;
+      control.setAttribute('aria-expanded', String(view === 'connection'));
+      modelEntry.setAttribute('aria-expanded', String(view === 'model'));
+    }
     fields.disabled = busy;
     quickModel.disabled = busy;
     modelSave.disabled = busy;
@@ -312,9 +325,9 @@ export function mountAiSettings(section: HTMLDetailsElement, host = extensionHos
         const row = selectedModel.getBoundingClientRect();
         if (row.bottom > list.bottom) modelOptions.scrollTop = row.top - list.top - (list.height - row.height) / 2;
       }
-      section.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      if (!inline) section.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
-    if (!before || card.hidden || reducedMotion.matches || !section.open) return;
+    if (inline || !before || card.hidden || reducedMotion.matches || !section.open) return;
     if (next !== 'model') {
       animation = card.animate([{ height: before + 'px' }, { height: card.offsetHeight + 'px' }], { duration: 230, easing: 'cubic-bezier(.2,.72,.28,1)' });
     }
@@ -381,8 +394,8 @@ export function mountAiSettings(section: HTMLDetailsElement, host = extensionHos
     });
   }
 
-  control.onclick = () => switchView(view === 'quick' ? 'connection' : 'quick');
-  modelEntry.onclick = () => switchView('model');
+  control.onclick = () => switchView(view === 'quick' || (inline && view === 'model') ? 'connection' : 'quick');
+  modelEntry.onclick = () => switchView(inline && view === 'model' ? 'quick' : 'model');
   section.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || view === 'quick' || busy ||
         (CSS.supports('selector(select:open)') && section.querySelector('select:open'))) return;

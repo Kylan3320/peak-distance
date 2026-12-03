@@ -1,6 +1,6 @@
 # 安卓首版实施与交付
 
-本版交付一份安卓 Firefox 扩展和一份可覆盖升级的 APK。首版包含 YouTube、普通网页和 X。Firefox 中的功能、视觉与交互以[桌面设计](../../docs/DESIGN.md)、[字幕](../../docs/specs/youtube-subtitles.md)、[选区问答](../../docs/specs/selection-chat-actions.md)为参照，APK 的生词本、设置和对话参考[手机原型](../demos/cinema.html)。旧 APK 的内嵌播放器、游客首页和“2A／2B”仅供追溯。
+本版交付一份安卓 Firefox 扩展和一份可覆盖升级的 APK。首版包含 YouTube、普通网页和 X。Firefox 中的功能、视觉与交互以[桌面设计](../../docs/DESIGN.md)、[字幕](../../docs/specs/youtube-subtitles.md)、[选区问答](../../docs/specs/selection-chat-actions.md)为参照，移动端的具体操作以 [Firefox 原型](../demos/firefox.html)和[基于正式界面构建的 APK 原型](../demos/apk/build.mjs)为参照。旧 APK 的内嵌播放器、游客首页和“2A／2B”仅供追溯。
 
 ## 分工与集成
 

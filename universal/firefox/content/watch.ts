@@ -10,7 +10,7 @@ import { clock } from '../../android/web/icons';
 import { command, preferences, type Item, type Preferences, type Reply, type TranslationMode } from './context';
 import { LearningCard } from './card';
 import { layout, predict } from './subtitles';
-import { action, el, pressed } from './ui';
+import { action, css, el, pressed } from './ui';
 
 const watchId = () => location.pathname === '/watch' ? new URL(location.href).searchParams.get('v') || '' : '';
 const player = () => document.querySelector<HTMLElement>('#movie_player, #player-container-id, #player');
@@ -40,8 +40,6 @@ export class Watch {
   private target = 'zh-Hans';
   private bilingual = true;
   private autoPause = false;
-  private autoOverride = false;
-  private autoByVideo = new Map<string, boolean>();
   private visits = new Map<string, {ms: number; paused: boolean; expanded: boolean; displayMs?: number}>();
   private returning = '';
   private restore?: {ms: number; paused: boolean; displayMs?: number};
@@ -68,27 +66,29 @@ export class Watch {
   private frame = 0;
   private resume?: {media: HTMLVideoElement; id: string; t: number};
   private launcher = action('captions', '打开学习字幕', () => this.toggle(), 'launcher');
+  private chrome = el('div','watch-chrome');
+  private size = 15;
+  private resizing = false;
+  private lastInteraction = performance.now();
+  private typeButton = el('button','type-button','Aa');
+  private sizeTray = el('div','size-tray');
+  private sizeText = el('output');
+  private sizeError = el('span','size-error');
+  private minus = el('button','','−');
+  private plus = el('button','','+');
+  private stack = el('div','caption-stack');
   private caption = el('section', 'caption');
+  private inlineHost = document.createElement('peak-distance-transcript');
+  private triggerHost = document.createElement('peak-distance-transcript-button');
+  private triggerRoot = this.triggerHost.attachShadow({mode:'closed'});
+  private inlineApp = el('div','app inline-watch');
   private pane = el('section', 'transcript');
   private rows = el('div', 'rows');
   private status = el('p', 'notice');
   private range = el('div', 'range');
-  private modeSelect = el('select');
-  private step = action('step', '逐句暂停', () => {
-    this.autoOverride = true;
-    this.autoPause = !this.autoPause;
-    this.autoByVideo.set(this.id, this.autoPause);
-    this.armed = -1;
-    pressed(this.step, this.autoPause);
-    this.tick();
-  });
-  private pick = action('selectLines', '选择连续字幕', () => {
-    this.selecting = !this.selecting;
-    this.first = this.last = -1;
-    this.follow = !this.selecting;
-    this.updateRange();
-    this.drawRows(true);
-  });
+  private modeTrigger = action('translate','选择字幕译源',() => this.showModes(true),'source-trigger');
+  private modeText = el('span');
+  private modes = el('div','source-choices');
   private locate = action('locate', '跟随当前句', () => {
     this.follow = true;
     this.selecting = false;
@@ -97,44 +97,95 @@ export class Watch {
     this.drawRows(true);
     this.center();
   });
-  private expand = action('list', '展开字幕列表', () => {
-    this.expanded = !this.expanded;
-    this.surface();
-    if (this.expanded) { this.drawRows(true); this.center(); }
-  }, 'launcher');
+  private expand = action('list', '展开字幕列表', () => this.setExpanded(true), 'open-transcript');
+  private collapse = action('chevron','收起字幕列表',()=>this.setExpanded(false));
   private retry = action('replay', '重新读取字幕', () => {
     if (this.request) this.acquire(); else this.refreshPreferences();
   });
   constructor(private app: HTMLElement, private card: LearningCard, private marks: import('./marks').FirefoxMarks) {
-    this.launcher.hidden = this.caption.hidden = this.pane.hidden = this.expand.hidden = true;
+    this.chrome.hidden = this.caption.hidden = this.pane.hidden = this.inlineHost.hidden = this.sizeTray.hidden = true;
     this.caption.setAttribute('aria-label', '当前字幕');
     this.pane.setAttribute('aria-label', '字幕列表');
-    const tools = el('div', 'tools');
-    this.modeSelect.setAttribute('aria-label','字幕翻译模式');
-    this.modeSelect.add(new Option('本视频 · 常规翻译','regular'));
-    this.modeSelect.add(new Option('本视频 · AI 翻译','ai'));
-    this.modeSelect.onchange = event => {
-      if (!event.isTrusted || !this.active) return;
-      this.videoMode = this.mode = this.modeSelect.value as TranslationMode;
-      this.card.close(false);
-      this.acquire();
-    };
+    this.pane.id='pd-transcript';
+    this.expand.append(el('span','','字幕'));
+    this.expand.setAttribute('aria-controls',this.pane.id);
+    this.modeTrigger.append(this.modeText);
+    this.modes.setAttribute('role','group');
+    this.modes.setAttribute('aria-label','字幕译源');
+    for(const mode of ['regular','ai'] as const){
+      const button=el('button','',mode==='ai'?'AI':'常规');
+      button.dataset.mode=mode;
+      button.onclick=e=>{
+        if(!e.isTrusted)return;
+        this.showModes(false);
+        this.modeTrigger.focus({preventScroll:true});
+        if(mode===this.mode)return;
+        this.videoMode=this.mode=mode;
+        this.syncMode();
+        this.card.close(false);
+        this.acquire();
+      };
+      this.modes.append(button);
+    }
+    this.showModes(false);
+    this.syncMode();
+    this.modes.addEventListener('focusout',e=>{if(!this.modes.contains(e.relatedTarget as Node|null))this.showModes(false);});
+    const header=el('header','transcript-head'), tools=el('footer','tools cue-nav');
+    header.append(el('strong','','字幕'),this.modeTrigger,this.modes,this.collapse);
     tools.append(action('prev', '上一句', () => this.jump(Math.max(0, this.index - 1))),
-      action('replay', '重播当前句', () => this.jump(this.index, true)),
+      action('replay', '重播当前句', () => this.jump(this.index, true),'replay'),
       action('next', '下一句', () => this.jump(Math.min((this.study?.rows.length ?? 1) - 1, this.index + 1))),
-      this.step, this.pick, this.locate,
-      action('expand', '切换学习全屏', () => {
-        if (document.fullscreenElement) void document.exitFullscreen();
-        else {
-          const frame = player() || video()?.parentElement;
-          void frame?.requestFullscreen().catch(() => { this.status.textContent = '播放器无法进入全屏'; });
-        }
-      }), this.retry, this.modeSelect);
+      this.locate);
     this.status.setAttribute('role', 'status');
-    this.rows.addEventListener('wheel', () => { this.follow = false; pressed(this.locate, false); }, {passive:true});
-    this.rows.addEventListener('touchmove', () => { this.follow = false; pressed(this.locate, false); }, {passive:true});
-    this.pane.append(tools, this.range, this.status, this.rows);
-    app.append(this.launcher, this.expand, this.caption, this.pane);
+    this.rows.addEventListener('wheel', () => { this.follow = false; }, {passive:true});
+    this.rows.addEventListener('touchmove', () => { this.follow = false; }, {passive:true});
+    this.rows.addEventListener('scroll',()=>this.syncLocate(),{passive:true});
+    this.retry.hidden = true;
+    const statusRow=el('div','status-row');
+    statusRow.append(this.status,this.retry);
+    this.pane.append(header,this.range,statusRow,this.rows,tools);
+    this.inlineApp.append(this.expand,this.pane);
+    const root=this.inlineHost.attachShadow({mode:'closed'}), style=el('style');
+    style.textContent=css+'\n:host{position:relative!important;inset:auto!important;z-index:auto!important;pointer-events:auto!important}:host([hidden]){display:none!important}';
+    root.append(style,this.inlineApp);
+    const triggerStyle=el('style');
+    triggerStyle.textContent=`
+      :host{display:inline-flex;flex:none;vertical-align:middle;margin-inline:5px}
+      :host([hidden]),[hidden]{display:none!important}
+      button{appearance:none;background:transparent;border:0;cursor:pointer;display:inline-flex;align-items:center;gap:5px;
+        min-height:36px;padding:0 8px;color:inherit;font:500 12px/1.25 system-ui,sans-serif;border-radius:18px;touch-action:manipulation}
+      svg{width:15px;height:15px}button:focus-visible{outline:2px solid currentColor}button:active{background:color-mix(in srgb,currentColor 9%,transparent)}
+    `;
+    this.triggerRoot.append(triggerStyle);
+    for(const surface of [root,this.triggerRoot]){
+      for(const event of ['click','pointerdown','pointerup','touchstart','touchend','keydown'])
+        surface.addEventListener(event,e=>e.stopPropagation());
+    }
+    this.inlineApp.addEventListener('keydown',e=>{
+      if(e.key!=='Escape')return;
+      if(!this.modes.hidden){this.showModes(false);this.modeTrigger.focus();}
+      else this.setExpanded(false);
+    });
+    this.typeButton.setAttribute('aria-label','调整字幕字号');
+    this.typeButton.onclick=e=>{if(e.isTrusted)this.showSize(this.sizeTray.hidden);};
+    this.minus.setAttribute('aria-label','缩小字幕');
+    this.plus.setAttribute('aria-label','放大字幕');
+    this.minus.onclick=e=>{if(e.isTrusted)void this.changeSize(-1);};
+    this.plus.onclick=e=>{if(e.isTrusted)void this.changeSize(1);};
+    this.sizeError.setAttribute('role','status');
+    this.sizeTray.append(this.minus,this.sizeText,this.plus,this.sizeError);
+    this.chrome.append(this.launcher,this.typeButton,this.sizeTray);
+    this.stack.append(this.caption);
+    app.append(this.chrome,this.stack);
+    app.addEventListener('pointerdown',e=>{if(!(e.target instanceof Node) || !this.chrome.contains(e.target))this.showSize(false);});
+    const overlayHost=(app.getRootNode() as ShadowRoot).host;
+    document.addEventListener('pointerdown',e=>{
+      if(e.target!==overlayHost)this.showSize(false);
+      this.wakeChrome(e);
+    },true);
+    document.addEventListener('pointermove',e=>this.wakeChrome(e),{passive:true});
+    this.chrome.addEventListener('keydown',e=>{if(e.key==='Escape'){this.showSize(false);this.typeButton.focus();}});
+    this.applySize(15);
     window.addEventListener('message', e => this.message(e));
     document.addEventListener('peak-distance-track-change', event => {
       let change;
@@ -202,8 +253,6 @@ export class Watch {
       this.stop();
       this.id = id;
       this.videoMode = undefined;
-      this.autoOverride = this.autoByVideo.has(id);
-      this.autoPause = this.autoByVideo.get(id) ?? false;
       if (previous) this.card.reset();
       const visit = this.returning === id ? this.visits.get(id) : undefined;
       this.returning = '';
@@ -215,15 +264,89 @@ export class Watch {
         this.refreshPreferences();
       }
     }
+    this.placeTranscript();
     this.position();
+  }
+  private placeTranscript() {
+    if (!this.id) { this.inlineHost.remove();this.triggerHost.remove();return; }
+    const metadata=[...document.querySelectorAll<HTMLElement>('ytm-slim-video-metadata-section-renderer,ytm-watch-metadata,ytd-watch-metadata')]
+      .find(node=>node.offsetHeight>0);
+    const anchor=metadata ?? document.querySelector('#player-container-id,ytm-player') ?? player();
+    if(anchor && anchor.nextElementSibling!==this.inlineHost) anchor.after(this.inlineHost);
+    // Some mobile layouts put the entire title inside a native disclosure.
+    // In that case use the action row rather than nesting a button inside it.
+    const slot=metadata && [...metadata.querySelectorAll<HTMLElement>('h1,h2,[role="heading"],.slim-video-action-bar-actions,#actions-inner')]
+      .find(node=>node.offsetHeight>0 && !node.closest('button,a,summary,[role="button"],[tabindex="0"]'));
+    if(slot){
+      if(this.triggerHost.parentElement!==slot)slot.append(this.triggerHost);
+      if(this.expand.parentNode!==this.triggerRoot)this.triggerRoot.append(this.expand);
+    } else {
+      this.triggerHost.remove();
+      if(this.expand.parentNode!==this.inlineApp)this.inlineApp.prepend(this.expand);
+    }
+  }
+  private setExpanded(open: boolean) {
+    if(open && !this.active)this.toggle();
+    this.expanded=open;
+    this.follow=true;
+    this.selecting=false;
+    this.first=this.last=-1;
+    this.showModes(false);
+    this.updateRange();
+    this.surface();
+    if(open){this.drawRows(true);this.center();}
+    (open?this.collapse:this.expand).focus({preventScroll:true});
+    const visit=this.visits.get(this.id);
+    if(visit)visit.expanded=open;
+  }
+  private showModes(open: boolean) {
+    this.modeTrigger.hidden=open;this.modes.hidden=!open;
+    this.modeTrigger.setAttribute('aria-expanded',String(open));
+    if(open)this.modes.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({preventScroll:true});
+  }
+  private syncMode() {
+    this.modeText.textContent=this.mode==='ai'?'AI':'常规';
+    for(const b of this.modes.querySelectorAll('button'))pressed(b,b.dataset.mode===this.mode);
+  }
+  private showSize(open: boolean) {
+    this.sizeTray.hidden=!open;
+    this.typeButton.setAttribute('aria-expanded',String(open));
+    if(!open)this.sizeError.textContent='';
+  }
+  private wakeChrome(event: PointerEvent) {
+    if(!this.id || !event.isTrusted || !(event.target instanceof Element) ||
+      (!event.target.closest('#movie_player,#player-container-id,#player,video') && event.target!==(this.app.getRootNode() as ShadowRoot).host))return;
+    this.lastInteraction=performance.now();
+    this.chrome.classList.remove('idle');
+  }
+  private applySize(value: number) {
+    this.size=value;
+    this.app.style.setProperty('--caption-size',value+'px');
+    this.sizeText.textContent=String(value);
+    this.minus.disabled=this.resizing||value<=12;
+    this.plus.disabled=this.resizing||value>=25;
+  }
+  private async changeSize(delta: number) {
+    if(this.resizing)return;
+    const previous=this.size,next=Math.max(12,Math.min(25,previous+delta));
+    if(next===previous)return;
+    this.resizing=true;this.applySize(next);
+    const result=await preferences({captionSize:next});
+    this.resizing=false;
+    this.applySize(result.data?.captionSize??previous);
+    this.sizeError.textContent=result.data?'':result.message||'未能保存字号';
   }
   private position() {
     const rect = (video() ?? player())?.getBoundingClientRect();
     const visible = !!this.id && !!rect && rect.height >= 40 && rect.width >= 80 && rect.bottom > 45 && rect.top < innerHeight;
-    this.launcher.hidden = !visible;
-    this.expand.hidden = !visible || !this.active;
-    this.caption.hidden = !visible || !this.active || !this.caption.childNodes.length || advertising();
-    const native = this.caption.hidden ? null : player()?.querySelector<HTMLElement>('.ytp-caption-window-container,.caption-window');
+    this.chrome.hidden = !visible;
+    this.stack.hidden = !visible;
+    this.inlineHost.hidden = !this.id || !!document.fullscreenElement;
+    this.triggerHost.hidden = this.inlineHost.hidden || this.expanded;
+    this.typeButton.hidden = !this.active;
+    this.caption.hidden = !visible || !this.active || !this.caption.childNodes.length || advertising() ||
+      this.expanded && !!this.caption.querySelector('.caption-error');
+    const native = this.caption.hidden || !this.study ? null : player()?.querySelector<HTMLElement>('.ytp-caption-window-container,.caption-window');
     if (this.nativeLayer && this.nativeLayer.node !== native) {
       const {node,value,priority} = this.nativeLayer;
       if (node.style.visibility === 'hidden') node.style.setProperty('visibility',value,priority);
@@ -234,22 +357,36 @@ export class Watch {
       native.style.setProperty('visibility','hidden','important');
     }
     if (!visible || !rect) return;
-    const top = Math.max(2, rect.top + 4);
-    const right = Math.min(innerWidth - 4, rect.right - 4);
-    this.launcher.style.cssText = 'left:' + right + 'px;top:' + top + 'px';
-    this.expand.style.cssText = 'left:' + (right - 48) + 'px;top:' + top + 'px';
-    this.caption.style.cssText = 'left:' + (rect.left + rect.width / 2) + 'px;top:' +
-      Math.min(innerHeight, rect.bottom - (rect.height < 200 ? 8 : 40)) + 'px;max-width:' + (Math.min(720,rect.width) - 18) + 'px;width:max-content';
+    const media=video(), container=player();
+    const idle=!!media && !media.paused && this.sizeTray.hidden && !this.card.open && performance.now()-this.lastInteraction>2400;
+    this.chrome.classList.toggle('idle',idle);
+    let top = Math.max(4, rect.top + 8);
+    let right = Math.min(innerWidth - 8, rect.right - 8);
+    const controlsVisible=!!media?.paused || !idle && !container?.classList.contains('ytp-autohide');
+    if(!idle && controlsVisible && container){
+      const width=this.chrome.offsetWidth;
+      const initialRight=right;
+      const buttons=[...container.querySelectorAll<HTMLElement>('button[aria-label],.ytp-chrome-top-buttons,.player-controls-top-right')]
+        .map(node=>node.getBoundingClientRect()).filter(b=>b.width>0 && b.height>0 && b.top<top+36 && b.bottom>top)
+        .sort((a,b)=>b.right-a.right);
+      let bottom=top;
+      for(const b of buttons){
+        if(b.right<=right-width-4 || b.left>=right+4)continue;
+        right=b.left-4;bottom=Math.max(bottom,b.bottom+4);
+      }
+      if(right-width<rect.left+4){right=initialRight;top=bottom;}
+    }
+    this.chrome.style.cssText = 'left:' + right + 'px;top:' + top + 'px';
+    this.stack.style.cssText = 'left:' + (rect.left + rect.width / 2) + 'px;top:' +
+      Math.min(innerHeight, rect.bottom - (controlsVisible ? Math.min(48,rect.height*.23) : 12)) + 'px;max-width:' + Math.min(rect.width*.92,760) + 'px';
   }
   private surface() {
     this.pane.hidden = !this.active || !this.expanded;
-    pressed(this.expand, this.expanded);
+    this.expand.hidden = !this.pane.hidden;
+    this.expand.setAttribute('aria-expanded',String(!this.pane.hidden));
     pressed(this.launcher, this.active);
     this.launcher.title = this.active ? '关闭学习字幕' : '打开学习字幕';
     this.launcher.setAttribute('aria-label', this.launcher.title);
-    this.expand.title = this.expanded ? '收起字幕列表' : '展开字幕列表';
-    this.expand.setAttribute('aria-label', this.expand.title);
-    pressed(this.step, this.autoPause);
     this.position();
   }
   private stop() {
@@ -257,6 +394,7 @@ export class Watch {
     this.controller = undefined;
     if (this.active) this.dispatch(true);
     this.active = this.expanded = false;
+    this.showSize(false);
     this.request = '';
     this.resume = undefined;
     this.restore = undefined;
@@ -279,6 +417,7 @@ export class Watch {
     clearTimeout(this.retryTimer);
     this.retryTimer = 0;
     this.translationJob = this.translationError = this.platformNotice = this.revision = '';
+    this.retry.hidden = true;
     this.aligned = [];
     this.sourceLabel = '';
     this.platformPending = this.localPending = false;
@@ -291,32 +430,36 @@ export class Watch {
   }
   private toggle() {
     if (this.active) { this.visits.delete(this.id); this.card.close(); this.stop(); return; }
-    this.active = this.expanded = true;
+    this.active = true;
+    this.expanded = false;
+    this.lastInteraction=performance.now();
     this.surface();
     this.refreshPreferences();
   }
-  refreshPreferences() {
+  refreshPreferences(retryTranslation = true) {
     if (!this.active) return;
     const id = this.id, revision = ++this.settingsRead;
     void preferences().then(({data,message}) => {
       if (!this.active || id !== this.id || revision !== this.settingsRead) return;
       if (!data) { this.status.textContent = message || '无法读取 Firefox 字幕设置'; return; }
-      this.applyPreferences(data);
+      this.applyPreferences(data,retryTranslation);
     });
   }
-  private applyPreferences(data: Preferences) {
+  private applyPreferences(data: Preferences, retryTranslation: boolean) {
     this.app.classList.toggle('classic', data.theme === 'classic');
-    if (!this.autoOverride) this.autoPause = data.autoPause;
-    pressed(this.step, this.autoPause);
+    this.inlineApp.classList.toggle('classic',data.theme==='classic');
+    this.applySize(data.captionSize);
+    this.autoPause = data.autoPause;
     const mode = this.videoMode ?? data.translationMode;
     const changed = data.targetLang !== this.target || data.translation !== this.bilingual || mode !== this.mode;
     this.target = data.targetLang;
     this.bilingual = data.translation;
-    this.mode = this.modeSelect.value = mode;
+    this.mode = mode;
+    this.syncMode();
     if (!this.request || changed) {
       if (changed) this.card.close(false);
       this.acquire();
-    } else {
+    } else if(retryTranslation) {
       if (!this.retryTimer && this.translationError) {
         this.translationError = '';
         this.failures.clear();
@@ -342,7 +485,17 @@ export class Watch {
     const d = e.data;
     if (!this.active || e.source !== window || e.origin !== location.origin || !d?.pdCaptions ||
         d.id !== this.id || d.id !== watchId() || d.request !== this.request) return;
-    if (d.type === 'error') { this.platformPending = false; this.status.textContent = String(d.message); this.drawRows(true); return; }
+    if (d.type === 'error') {
+      this.platformPending = false;
+      this.status.textContent = String(d.message);
+      this.retry.hidden = false;
+      if(!this.study){
+        const message=el('span','caption-error',String(d.message));
+        this.caption.replaceChildren(message);
+        this.position();
+      }
+      this.drawRows(true); return;
+    }
     if (d.type === 'translation' && this.source?.id === d.trackId && Array.isArray(d.aligned)) {
       this.aligned = d.aligned;
       this.platformPending = false;
@@ -573,7 +726,7 @@ export class Watch {
           return base + piece.start >= r.from && base + piece.start < r.to;
         })?.cue ?? index;
         const item = this.item(i);
-        if (item) this.card.inspect({...item, word:piece.text});
+        if (item) this.card.inspect({...item, word:piece.text},false,base!==undefined?this.stack:undefined);
       };
       host.append(b);
       offset = piece.end;
@@ -621,7 +774,11 @@ export class Watch {
         row.append(time, body);
         if (!this.selecting) row.append(action('more', '原句、翻译与收藏', () => {
           const latest = this.item(i);
-          if (latest) this.card.inspect(latest);
+          if (latest) this.card.inspect(latest,false,undefined,()=>{
+            this.selecting=true;this.follow=false;
+            this.first=i;this.last=-1;
+            this.updateRange();this.drawRows(true);
+          });
         }));
         this.rows.append(row);
       }
@@ -633,7 +790,12 @@ export class Watch {
       node.classList.toggle('current', i === this.index);
       node.classList.toggle('selected', this.selecting && i >= Math.min(this.first,end) && i <= Math.max(this.first,end));
     }
-    pressed(this.locate, this.follow);
+    this.syncLocate();
+  }
+  private syncLocate() {
+    const row=this.rows.querySelector<HTMLElement>('[data-row="'+this.index+'"]');
+    const bounds=this.rows.getBoundingClientRect(),active=row?.getBoundingClientRect();
+    this.locate.hidden=this.follow || !!active && active.bottom>bounds.top+8 && active.top<bounds.bottom-8;
   }
   private center() {
     const list = this.rows, row = list.querySelector<HTMLElement>('[data-row="' + this.index + '"]');
@@ -642,11 +804,11 @@ export class Watch {
     if (current.top < box.top || current.bottom > box.bottom) list.scrollTop += current.top - box.top - (box.height - current.height) / 2;
   }
   private updateRange() {
-    pressed(this.pick, this.selecting);
     this.range.replaceChildren();
     this.range.hidden = !this.selecting;
     if (!this.selecting) return;
-    this.range.append(el('span','', this.first < 0 ? '点起始句，再点结束句' : this.last < 0 ? '点结束句，或直接提问' : '已选 ' + (Math.abs(this.last-this.first)+1) + ' 句'));
+    this.range.append(el('span','', this.last < 0 ? '点选结束句' : '已选 ' + (Math.abs(this.last-this.first)+1) + ' 句'),
+      action('close','退出选段',()=>{this.selecting=false;this.first=this.last=-1;this.updateRange();this.drawRows(true);}));
     if (this.first < 0) return;
     const end = this.last < 0 ? this.first : this.last;
     const a = Math.min(this.first,end), b = Math.max(this.first,end);

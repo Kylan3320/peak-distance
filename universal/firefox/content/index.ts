@@ -195,6 +195,10 @@ function applyTheme() {
   void preferences().then(({data}) => { if (data) app.classList.toggle('classic',data.theme === 'classic'); });
 }
 applyTheme();
+browser.storage?.onChanged?.addListener((changes,area)=>{
+  if(area==='local' && ['captionSize','autoPause','bilingualEnabled','translationMode','defaultComprehensionLang','appearanceTheme'].some(key=>key in changes))
+    watch?.refreshPreferences(false);
+});
 function resumed() { navigation(); card.refresh(); refreshPill?.(); applyTheme(); watch?.refreshPreferences(); void marks.refresh(); }
 window.addEventListener('pageshow', resumed);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) resumed(); });

@@ -3,6 +3,7 @@ import { mountChat } from './chat';
 import { createFirefoxHandler, type FirefoxCommand } from './firefox-commands';
 import { shell } from './shell';
 import { TARGET_LANGUAGES } from '@/shared/languages';
+import { uiIcon } from '@/shared/uiControls';
 import './app.css';
 
 declare global {
@@ -73,7 +74,9 @@ function openSource(item: LibraryItem) {
   void call('firefox.open', { url: firefoxSourceUrl(item) }).catch(report);
 }
 function renderReceiver(state: {running: boolean; paired: boolean}) {
-  $('#receiver-status').textContent = state.running ? '正在接收' : state.paired ? '已停止' : '未配对';
+  const status = $('#receiver-status');
+  status.dataset.running = String(state.running);
+  status.textContent = state.running ? '正在接收' : state.paired ? '已停止' : '未配对';
   const toggle = $<HTMLButtonElement>('#toggle-receiver');
   toggle.dataset.receiver = state.running ? 'stop' : 'resume';
   toggle.textContent = state.running ? '停止接收' : '开始接收';
@@ -101,21 +104,66 @@ function syncAppearance() {
   for (const b of settings.querySelectorAll<HTMLElement>('[data-appearance]'))
     b.setAttribute('aria-pressed', String(b.dataset.appearance === appearance.theme));
 }
+const language = $<HTMLDetailsElement>('.languageSetting');
+const languageSearch = $<HTMLInputElement>('.languageSearch input');
+const languageList = $('.languageList');
+const languageNames = new Intl.DisplayNames('zh-Hans', { type: 'language' });
+const languageLabel = (tag: string) => tag === 'zh' ? '中文（不限简繁）' : languageNames.of(tag) || tag;
 function refreshLanguage() {
-  const select = $<HTMLSelectElement>('#target-language');
-  const target = library.preference().defaultComprehensionLang;
-  const names = new Intl.DisplayNames(['zh-Hans'], { type: 'language' });
-  select.replaceChildren(...[...new Set([target, 'zh-Hans', 'zh-Hant', ...TARGET_LANGUAGES])]
-    .map(lang => new Option(names.of(lang), lang, false, lang === target)));
+  const current = library.preference().defaultComprehensionLang;
+  $('.languageValue').textContent = languageLabel(current);
+  if (!language.open) return;
+  const tags = new Set([current, 'zh-Hans', 'zh-Hant', 'en', 'ja', 'ko', 'fr', 'de', ...TARGET_LANGUAGES.filter(tag => tag !== 'zh'), 'zh']);
+  const term = languageSearch.value.trim().toLocaleLowerCase();
+  languageList.replaceChildren();
+  for (const tag of tags) {
+    const label = languageLabel(tag);
+    const localName = new Intl.DisplayNames(tag, {type: 'language'}).of(tag) || tag;
+    if (![tag, label, localName].some(text => text.toLocaleLowerCase().includes(term))) continue;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.lang = tag;
+    button.setAttribute('aria-pressed', String(tag === current));
+    button.textContent = label;
+    if (!tag.startsWith('zh')) {
+      const native = document.createElement('small');
+      native.lang = tag;
+      native.textContent = localName;
+      button.append(native);
+    }
+    if (tag === current) button.insertAdjacentHTML('beforeend', uiIcon('check'));
+    languageList.append(button);
+  }
+  if (!languageList.childElementCount) {
+    const empty = document.createElement('p');
+    empty.textContent = '没有找到匹配的语言';
+    languageList.append(empty);
+  }
 }
-$('#target-language').addEventListener('change', async (event) => {
-  const select = event.target as HTMLSelectElement;
-  select.disabled = true;
-  try {
-    await library.setPreference({ ...library.preference(), defaultComprehensionLang: select.value });
-  } catch (error) { report(error); }
-  finally { refreshLanguage(); select.disabled = false; }
+function closeLanguage() {
+  language.open = false;
+  language.querySelector('summary')!.focus({preventScroll: true});
+}
+language.addEventListener('toggle', () => {
+  languageSearch.value = '';
+  refreshLanguage();
+  languageList.scrollTop = 0;
 });
+languageSearch.oninput = () => { refreshLanguage(); languageList.scrollTop = 0; };
+language.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && language.open) { e.preventDefault(); e.stopPropagation(); closeLanguage(); }
+});
+languageList.onclick = async e => {
+  const tag = (e.target as Element).closest<HTMLButtonElement>('[data-lang]')?.dataset.lang;
+  if (!tag || languageList.getAttribute('aria-busy') === 'true') return;
+  languageList.setAttribute('aria-busy', 'true');
+  try {
+    await library.setPreference({...library.preference(), defaultComprehensionLang: tag});
+    if (settings.open && language.open) closeLanguage();
+    refreshLanguage();
+  } catch (error) { report(error); }
+  finally { languageList.removeAttribute('aria-busy'); }
+};
 function openSettings() {
   if (settings.open) return;
   $('.service-state').textContent = chat.serviceLabel();
@@ -125,12 +173,12 @@ function openSettings() {
 }
 function closeSettings() {
   $('[data-receiver=revoke]').textContent = '撤销配对';
-  serviceRow.open = vaultRow.open = firefoxRow.open = false;
+  language.open = serviceRow.open = vaultRow.open = firefoxRow.open = false;
   settings.close();
 }
 settings.addEventListener('cancel', (e) => {
   e.preventDefault();
-  closeSettings();
+  if (language.open) closeLanguage(); else closeSettings();
 });
 settings.addEventListener('click', async (e) => {
   const b = (e.target as Element).closest<HTMLElement>('button');
@@ -239,7 +287,10 @@ window.PD = {
     else if (type === 'invalidShare') notify(data?.message || '无法打开分享的链接');
   },
   back() {
-    if (settings.open) { closeSettings(); return true; }
+    if (settings.open) {
+      if (language.open) closeLanguage(); else closeSettings();
+      return true;
+    }
     if (chat?.back() || (page === 'book' && library?.back())) return true;
     if (page === 'chat') { setPage('book'); return true; }
     return false;

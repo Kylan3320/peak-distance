@@ -936,15 +936,25 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
   header.append(el('h1', 'visually-hidden', '生词本'));
   tabs.setAttribute('role', 'group');
   tabs.setAttribute('aria-label', '收藏类型');
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  let tabEntrance: Animation | undefined;
   const tabButtons = kinds.map((kind) => {
     const b = el('button', '', labels[kind]);
     b.type = 'button';
     b.onclick = () => {
+      const direction = kinds.indexOf(kind) - kinds.indexOf(tab);
       tab = kind;
       expanded = '';
       refreshHeader();
       draw();
       results.scrollTop = 0;
+      tabEntrance?.cancel();
+      if (direction && !reducedMotion.matches) {
+        tabEntrance = results.animate([
+          { opacity: .65, transform: `translateX(${Math.sign(direction) * 5}px)` },
+          { opacity: 1, transform: 'none' },
+        ], { duration: 170, easing: 'cubic-bezier(.2,.75,.25,1)' });
+      }
     };
     tabs.append(b);
     return b;
@@ -1079,8 +1089,16 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
   surface.setAttribute('aria-label', '生词本');
   if (surface !== host) host.replaceChildren(surface);
   surface.replaceChildren(header, results, review);
+  function alignTabIndicator() {
+    const selected = tabButtons[kinds.indexOf(tab)]!;
+    if (!selected.offsetWidth) return;
+    tabs.style.setProperty('--tab-left', selected.offsetLeft + 'px');
+    tabs.style.setProperty('--tab-width', selected.offsetWidth + 'px');
+  }
+  new ResizeObserver(alignTabIndicator).observe(tabs);
   function refreshHeader() {
     kinds.forEach((k, i) => tabButtons[i]!.setAttribute('aria-pressed', String(k === tab)));
+    alignTabIndicator();
     field.hidden = !searching;
     search.setAttribute('aria-expanded', String(searching));
     search.setAttribute('aria-label', searching ? '收起搜索' : '搜索收藏');

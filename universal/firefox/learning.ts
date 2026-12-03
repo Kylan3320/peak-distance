@@ -21,13 +21,13 @@ const error = (message: string) => ({status: 'error' as const, message});
 // This is the entire page-writable surface. Store independent keys to preserve
 // concurrent edits from the settings page and the subtitle player.
 const preferenceKeys = {
-  theme: 'appearanceTheme', autoPause: 'autoPause', translation: 'bilingualEnabled',
+  theme: 'appearanceTheme', autoPause: 'autoPause', translation: 'bilingualEnabled', captionSize:'captionSize',
   targetLang: 'defaultComprehensionLang', translationMode: 'translationMode',
   selectionTranslationMode: 'selectionTranslationMode', markingEnabled: 'markingEnabled',
 } as const;
 
 async function preferences() {
-  const settings = await browser.storage.local.get([...Object.keys(DEFAULT_SETTINGS), 'autoPause']);
+  const settings = await browser.storage.local.get([...Object.keys(DEFAULT_SETTINGS), 'autoPause', 'captionSize']);
   const checked = Object.fromEntries(Object.entries(DEFAULT_SETTINGS).map(([key, fallback]) =>
     [key, validSetting(key, settings[key]) ? settings[key] : fallback])) as unknown as Settings;
   const publicValues = {
@@ -35,8 +35,13 @@ async function preferences() {
     translation: checked.bilingualEnabled, targetLang: checked.defaultComprehensionLang,
     translationMode: checked.translationMode, selectionTranslationMode: checked.selectionTranslationMode,
     markingEnabled: checked.markingEnabled,
+    captionSize: validCaptionSize(settings.captionSize) ? settings.captionSize : 15,
   };
   return {checked, publicValues};
+}
+
+function validCaptionSize(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 12 && value <= 25;
 }
 
 async function setPreferences(input: object) {
@@ -44,7 +49,7 @@ async function setPreferences(input: object) {
   for (const [key, value] of Object.entries(input)) {
     if (!Object.hasOwn(preferenceKeys, key)) return error('无效的观看设置');
     const stored = preferenceKeys[key as keyof typeof preferenceKeys];
-    if (stored === 'autoPause' ? typeof value !== 'boolean' : !validSetting(stored, value))
+    if (stored === 'autoPause' ? typeof value !== 'boolean' : stored === 'captionSize' ? !validCaptionSize(value) : !validSetting(stored, value))
       return error('无效的观看设置');
     change[stored] = value;
   }

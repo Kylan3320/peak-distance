@@ -18,7 +18,7 @@ ADB 未加入 PATH 时，用 `-Adb '完整的 adb.exe 路径'`。连接多台设
 
 安装后直接打开 Firefox 中的文章或视频。点字幕单词或长按网页选词可查词，常规翻译开箱即用。选区和字幕各有独立的翻译模式。
 
-要使用 AI，在 Firefox「扩展 → Peak Distance → 设置」打开「AI 服务」，选择服务商、填写密钥并保存，再在「翻译与观看」选择要用 AI 的场景。「无词典结果时自动使用 AI 查词」默认关闭。启用 AI 时，扩展将请求发往所选服务商，使用保存的密钥认证。引用问答会发送所选材料、问题及所需的最近对话。只在 APK 填过的密钥需在扩展中另填一次。[Firefox 安装时的数据权限说明](https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/)
+要使用 AI，在 Firefox「扩展 → Peak Distance → 设置」打开「AI 服务」，选择服务商、填写密钥并保存，在「字幕与播放 → 默认译源」选择字幕使用常规或 AI 翻译。选区翻译模式在「更多偏好」中单独选择。「无词典结果时自动使用 AI 查词」默认关闭。启用 AI 时，扩展将请求发往所选服务商，使用保存的密钥认证。引用问答会发送所选材料、问题及所需的最近对话。只在 APK 填过的密钥需在扩展中另填一次。[Firefox 安装时的数据权限说明](https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/)
 
 ## 把收藏和对话同步到手机学习库
 

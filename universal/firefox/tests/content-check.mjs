@@ -26,9 +26,9 @@ try {
     Element.prototype.attachShadow = function(init) { return attach.call(this, {...init, mode:'open'}); };
     window.calls = [];
     window.bookmarks = [];
-    window.prefs = {translation:true, autoPause:false, targetLang:'zh-Hans', theme:'minimal',
+    window.prefs = {translation:true, autoPause:false, captionSize:15, targetLang:'zh-Hans', theme:'minimal',
       markingEnabled:true,translationMode:'regular',selectionTranslationMode:'regular'};
-    window.browser = {runtime:{
+    window.browser = {storage:{onChanged:{addListener:fn=>{window.prefChanged=fn;}}},runtime:{
       onMessage:{addListener:fn => { window.libraryChange = fn; }},
       sendMessage:async m => {
         calls.push(structuredClone(m));
@@ -227,21 +227,37 @@ try {
   });
   await show('https://m.youtube.com/watch?v='+id,
     '<meta name="viewport" content="width=device-width"><title>Fixture - YouTube</title><style>body{margin:0}video{width:100%;height:220px;background:black}</style>' +
-    '<div id="movie_player"><video muted playsinline src="/clip.mp4"></video><div class="ytp-caption-window-container"></div><button class="ytp-subtitles-button" aria-pressed="false">CC</button></div><script>window.ytInitialPlayerResponse={videoDetails:{videoId:"'+id+'",title:"Fixture"},' +
+    '<div id="movie_player"><video muted playsinline src="/clip.mp4"></video><div class="ytp-caption-window-container"></div><button class="ytp-subtitles-button" aria-pressed="false">CC</button><button class="ytp-fullscreen-button" aria-label="YouTube 全屏">全屏</button></div><ytm-slim-video-metadata-section-renderer style="display:block"><h1>Video title</h1></ytm-slim-video-metadata-section-renderer><section id="recommendations">Recommended videos</section><script>window.ytInitialPlayerResponse={videoDetails:{videoId:"'+id+'",title:"Fixture"},' +
     'playabilityStatus:{status:"OK"},captions:{playerCaptionsTracklistRenderer:{captionTracks:[{languageCode:"en",baseUrl:"https://m.youtube.com/api/timedtext?v='+id+'&lang=en"}]}}};</script>',true);
   await page.evaluate(()=>{window.unpaired=true;});
   await btn('打开学习字幕').tap();
   const caption = page.getByLabel('当前字幕'), list = page.getByLabel('字幕列表',{exact:true});
   async function setVideoMode(key) {
-    await page.getByLabel('字幕翻译模式').focus();
-    await page.keyboard.press(key);
-    await page.keyboard.press('Enter');
+    await btn('选择字幕译源').tap();
+    await list.getByRole('button',{name:key==='End'?'AI':'常规',exact:true}).tap();
   }
   await caption.getByText('第一句。',{exact:true}).waitFor();
+  assert.ok(await list.isHidden());
+  assert.ok(await page.locator('h1 peak-distance-transcript-button').count());
+  const browseTop=await page.locator('#recommendations').evaluate(n=>n.offsetTop);
+  await btn('展开字幕列表').tap();
+  assert.ok(await page.locator('#recommendations').evaluate((n,top)=>n.offsetTop>top,browseTop));
+  await btn('收起字幕列表').tap();
+  assert.equal(await page.locator('#recommendations').evaluate(n=>n.offsetTop),browseTop);
+  assert.ok(await caption.isVisible());
+  await page.locator('h1').evaluate(n=>{n.setAttribute('role','button');});
+  await page.waitForFunction(()=>!document.querySelector('peak-distance-transcript-button'));
+  assert.ok(await btn('展开字幕列表').isVisible());
+  await btn('展开字幕列表').tap();
   const platformBeforeAi = platformRequests;
   await page.evaluate(()=>{window.missingKey=true;});
   await setVideoMode('End');
   await caption.getByText('请先在 Firefox 扩展设置中配置 AI 服务').waitFor();
+  const paidRequests=await page.evaluate(()=>calls.filter(c=>c.kind==='lookup'&&c.item.translationMode==='ai').length);
+  await page.evaluate(()=>{prefs.captionSize=17;prefChanged({captionSize:{newValue:17}},'local');});
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('peak-distance-learning').shadowRoot.querySelector('.caption')).fontSize==='17px');
+  assert.equal(await page.evaluate(()=>calls.filter(c=>c.kind==='lookup'&&c.item.translationMode==='ai').length),paidRequests);
+  await page.evaluate(()=>{prefs.captionSize=15;prefChanged({captionSize:{newValue:15}},'local');});
   assert.equal(platformRequests,platformBeforeAi);
   assert.equal(await caption.getByText('第一句。',{exact:true}).count(),0);
   await page.evaluate(()=>{window.missingKey=false;});
@@ -262,14 +278,14 @@ try {
   await caption.getByRole('button',{name:'sentence',exact:true}).tap();
   await btn('关闭').tap();
   assert.equal(await page.locator('video').evaluate(v=>v.paused),true);
-  await btn('逐句暂停').tap();
+  await page.evaluate(()=>{prefs.autoPause=true;window.dispatchEvent(new Event('pageshow'));});
   await page.locator('video').evaluate(async v=>{v.currentTime=1.6;await v.play();});
   await page.waitForFunction(()=>{const v=document.querySelector('video'); return v.paused&&v.currentTime>=1.95&&v.currentTime<2.4;});
   await btn('重播当前句').tap();
   assert.ok(await page.locator('video').evaluate(v=>v.currentTime<.55));
   await page.locator('video').evaluate(v=>v.pause());
-  await btn('选择连续字幕').tap();
-  await list.getByRole('button',{name:'First sentence.',exact:true}).tap();
+  await list.locator('[data-row="0"]').getByRole('button',{name:'原句、翻译与收藏'}).tap();
+  await btn('从这句开始选段').tap();
   await list.getByRole('button',{name:'Third sentence.',exact:true}).tap();
   await btn('就所选字幕提问').tap();
   await page.getByRole('textbox',{name:'问题'}).fill('比较三句');
@@ -280,15 +296,21 @@ try {
   assert.equal(segment.startMs,0);assert.equal(segment.endMs,6000);
   assert.equal(segment.cueCount,3);
   await btn('关闭').tap();
-  await btn('切换学习全屏').tap();
+  await btn('YouTube 全屏').tap();
   await page.waitForFunction(()=>document.fullscreenElement?.contains(document.querySelector('peak-distance-learning')));
   await page.setViewportSize({width:844,height:390});
   assert.equal(await btn('关闭学习字幕').isVisible(),true);
   assert.equal(await page.locator('video').evaluate(v=>v.paused),true);
+  await btn('调整字幕字号').tap();
+  await btn('缩小字幕').tap();
+  await page.waitForFunction(()=>prefs.captionSize===14);
+  assert.equal(await caption.evaluate(c=>getComputedStyle(c).fontSize),'14px');
+  await btn('调整字幕字号').tap();
   await page.evaluate(()=>document.exitFullscreen());
+  await page.setViewportSize({width:390,height:844});
   const pausedAt = await page.locator('video').evaluate(v=>v.currentTime);
   await page.evaluate(()=>history.pushState({},'', '/'));
-  await page.waitForFunction(()=>document.querySelector('peak-distance-learning').shadowRoot.querySelector('.launcher').hidden);
+  await page.waitForFunction(()=>document.querySelector('peak-distance-learning').shadowRoot.querySelector('.watch-chrome').hidden);
   await page.locator('video').evaluate(v=>{v.currentTime=4;});
   await page.goBack();
   await btn('关闭学习字幕').waitFor();
@@ -317,6 +339,7 @@ try {
   });
   // Empty direct URL triggers a native CC probe. Its original off state survives success.
   await btn('打开学习字幕').tap();
+  await btn('展开字幕列表').tap();
   await caption.getByText('第一句。',{exact:true}).waitFor();
   await page.waitForFunction(()=>!userTrack && ccWrites.at(-1)==='off');
   assert.equal(await page.locator('.ytp-caption-window-container').evaluate(n=>n.style.visibility),'hidden');
@@ -346,6 +369,7 @@ try {
   await page.getByText('在屋里。',{exact:true}).first().waitFor();
   await btn('关闭').tap();
   await page.waitForFunction(()=>calls.some(c=>c.kind==='lookup' && c.item.trackLang==='fr' && c.item.items?.some(r=>r.parts.some(p=>p.text==='maison.')) && c.item.targetLang==='zh-Hans'));
+  await page.locator('video').scrollIntoViewIfNeeded();
   await caption.getByText('是。是。',{exact:true}).waitFor();
   await page.locator('video').evaluate(v=>{v.currentTime=2.1;});
   await caption.getByText('在',{exact:true}).waitFor().catch(async error => {
@@ -378,14 +402,19 @@ try {
     window.ytInitialPlayerResponse.playabilityStatus={status:'LOGIN_REQUIRED',reason:'请登录后观看'};
   });
   await btn('打开学习字幕').tap();
-  await page.getByText('请登录后观看',{exact:true}).waitFor();
+  await caption.getByText('请登录后观看',{exact:true}).waitFor();
 
   // Open the same settings page and packaged entry points that Firefox presents.
+  const settingsStyles = await readFile(new URL('../options.css',import.meta.url),'utf8');
+  const brandIcon = await readFile(new URL('../../../public/brand/peak-icon.png',import.meta.url));
+  const sharedStyles = (await build({entryPoints:[fileURLToPath(new URL('../../../shared/theme.css',import.meta.url))],
+    bundle:true,write:false,external:['/brand/*']})).outputFiles[0].text;
   await page.route('https://settings.example/**', route => {
     const path = new URL(route.request().url()).pathname;
     const scripts = {'/options-entry.js':settings,'/options.js':pairing};
+    if (path==='/icon.png') return route.fulfill({contentType:'image/png',body:brandIcon});
     if (path.endsWith('.js')) return route.fulfill({contentType:'application/javascript',body:scripts[path]});
-    if (path.endsWith('.css')) return route.fulfill({contentType:'text/css',body:''});
+    if (path.endsWith('.css')) return route.fulfill({contentType:'text/css',body:path==='/options.css'?settingsStyles:sharedStyles});
     return route.fulfill({contentType:'text/html;charset=utf-8',body:optionsHtml});
   });
   await page.addInitScript(()=> {
@@ -398,9 +427,22 @@ try {
       remove:async key=>{delete config[key];}
     },onChanged:{addListener:fn=>listeners.push(fn)}};
     browser.permissions = {request:async()=>true};
+    prefs.captionSize=15;
+    window.libraryOps=[];
+    const libraryReply={paired:true,pending:1,failed:[{id:'failed-test',text:'actual',message:'未能保存'}]};
     const runtime = browser.runtime.sendMessage;
-    browser.runtime.sendMessage = message => message.type === 'info' ?
-      Promise.resolve({status:'ok',data:{paired:false,pending:0,failed:[]}}) : runtime(message);
+    browser.runtime.sendMessage = async message => {
+      if (!['info','pair','disconnect','sync','discard'].includes(message.type)) return runtime(message);
+      libraryOps.push(message.type);
+      if (message.type==='pair') {
+        if(message.token!=='p'.repeat(43)) return {status:'error',message:'配对码已失效'};
+        libraryReply.paired=true;
+      }
+      if (message.type==='disconnect') libraryReply.paired=false;
+      if (message.type==='sync') libraryReply.pending=0;
+      if (message.type==='discard') libraryReply.failed=libraryReply.failed.filter(r=>r.id!==message.id);
+      return {status:'ok',data:structuredClone(libraryReply)};
+    };
   });
   await page.goto('https://settings.example/options.html');
   await page.getByLabel('服务商',{exact:true}).selectOption('openai');
@@ -420,9 +462,17 @@ try {
   assert.equal(profile.reasoningEffort,'max');
   assert.equal(profile.apiKey,'fixture-only');
   assert.equal(profile.model,'gpt-6.1-sol');
-  await page.getByRole('combobox',{name:/默认字幕翻译/}).selectOption('ai');
+  await page.locator('#ai-model-entry').click();
+  await page.locator('#ai-model-options button[value="gpt-6.1-terra"]').click();
+  await page.waitForFunction(()=>config.aiServices.profiles.openai.model==='gpt-6.1-terra');
+  assert.equal(await page.locator('.effort-slots span').count(),5);
+  assert.equal(await page.locator('#ai-model-entry').getAttribute('aria-expanded'),'false');
+  await page.getByRole('radiogroup',{name:'默认字幕翻译'}).getByRole('radio',{name:'AI'}).check();
+  await btn('放大字幕').click();
+  assert.equal(await page.locator('#caption-size').textContent(),'16');
+  await page.locator('#extra summary').click();
   await page.getByLabel('理解语言').selectOption('fr');
-  await page.getByLabel('默认逐句暂停').check();
+  await page.getByLabel('逐句暂停',{exact:true}).check();
   await page.waitForFunction(()=>prefs.translationMode==='ai' && prefs.targetLang==='fr' && prefs.autoPause);
   assert.equal(await page.evaluate(()=>JSON.stringify(calls).includes('fixture-only')),false);
   const fallback = page.getByRole('checkbox',{name:'无词典结果时自动使用 AI 查词'});
@@ -432,8 +482,27 @@ try {
   assert.equal(await page.evaluate(()=>calls.some(m=>m.kind==='setPreferences' && 'aiLookupFallback' in m.item)),false);
   await page.reload();
   await page.waitForFunction(()=>document.querySelector('#aiLookupFallback').checked);
+  await page.locator('#extra summary').click();
   await fallback.uncheck();
   await page.waitForFunction(()=>config.aiLookupFallback===false);
+  await btn('解除与 Peak Distance 的配对').click();
+  assert.equal(await page.locator('#pair-state').textContent(),'解除后将暂停同步');
+  await page.locator('#cancel-disconnect').click();
+  assert.equal(await page.evaluate(()=>libraryOps.includes('disconnect')),false);
+  await btn('解除与 Peak Distance 的配对').click();
+  await page.locator('#confirm-disconnect').click();
+  await page.getByText('未配对',{exact:true}).waitFor();
+  await btn('配对').click();
+  await page.getByLabel('配对码',{exact:true}).fill('old');
+  await btn('连接学习库').click();
+  await page.getByText('配对码已失效').waitFor();
+  await page.getByLabel('配对码',{exact:true}).fill('p'.repeat(43));
+  await btn('连接学习库').click();
+  await page.getByText('已配对',{exact:true}).waitFor();
+  assert.equal(await page.locator('#token').inputValue(),'');
+  await btn('立即同步').click();
+  await btn('移除此条').click();
+  assert.equal(await page.locator('#outbox').isHidden(),true);
   assert.deepEqual(errors,[]);
   console.log('Firefox content fixtures passed: disconnected learning, mode switching, timed subtitle batches, platform 429 cooldown, chat history, playback, and local AI settings.');
 } finally { await browser.close(); }

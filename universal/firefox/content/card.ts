@@ -30,6 +30,7 @@ export class LearningCard {
     this.redrawChat = undefined;
     this.sheet.replaceChildren();
     this.sheet.hidden = true;
+    this.releaseAnchor();
     this.stopSound();
     this.onClose(resume);
   }
@@ -48,6 +49,7 @@ export class LearningCard {
   }
   private head(item: Item, name: string) {
     if (!this.owner) this.onOpen();
+    this.releaseAnchor();
     this.stopSound();
     this.owner = item;
     this.refreshState = undefined;
@@ -60,6 +62,11 @@ export class LearningCard {
     header.append(el('h2', '', name), close);
     this.sheet.append(header);
     return { header, close };
+  }
+  private releaseAnchor() {
+    if (!this.sheet.classList.contains('compact-word')) return;
+    this.sheet.classList.remove('compact-word');
+    this.app.append(this.sheet);
   }
   private bookmark(item: Item, word: boolean, note: HTMLElement, toolbar: HTMLElement) {
     let revision = 0, busy = false, queued = false, saved = false, exists = false, known = false;
@@ -117,10 +124,20 @@ export class LearningCard {
     this.refresh();
     return glyph;
   }
-  inspect(item: Item, translate = false) {
+  inspect(item: Item, translate = false, anchor?: HTMLElement, selectRange?: () => void) {
     if (this.owner?.word && item.word && this.owner.word === item.word && this.owner.text === item.text &&
         this.owner.url === item.url && this.owner.from === item.from && !this.redrawChat) { this.close(); return; }
     const {header, close} = this.head(item, item.word || '选区');
+    if (anchor && item.word) {
+      this.sheet.classList.add('compact-word');
+      anchor.append(this.sheet);
+      const more=action('more','展开词条详情',()=>{
+        this.releaseAnchor();more.remove();
+        const details=this.sheet.querySelector('details');if(details) details.open=true;
+        close.focus({preventScroll:true});
+      },'more-word');
+      header.insertBefore(more,close);
+    }
     const notice = el('p', 'notice');
     notice.setAttribute('role', 'status');
     const meaning = el('p', 'meaning', item.definition || item.translation || '');
@@ -205,6 +222,10 @@ export class LearningCard {
       };
     }
     toolbar.append(retry, action('chat', '结合原文提问', () => this.ask(item)));
+    if(selectRange){
+      const range=action('selectLines','从这句开始选段',()=>{this.close(false);selectRange();});
+      range.append(el('span','','选段'));toolbar.append(range);
+    }
     if (!item.word) this.sheet.append(el('blockquote', '', item.text));
     this.sheet.append(meaning, meta, toolbar, notice);
     if (item.word) this.sheet.append(details);
