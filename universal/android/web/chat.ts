@@ -45,6 +45,7 @@ import type { LibraryItem, MobileChat, mountLibrary } from './library';
 import { fmtClock } from '@/shared/cues';
 import { uiIcon } from '@/shared/uiControls';
 import { captureModelMenu, enableHistorySwipe } from './chat-motion';
+import { controlFeedback } from './control-motion';
 
 export interface ChatItem {
   videoId: string;
@@ -1089,6 +1090,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
                 ),
               );
             render();
+            controlFeedback(current().querySelector('[data-action="point"][data-id="' + CSS.escape(answer.id) + '"] svg'));
           } finally {
             button.disabled = false;
           }

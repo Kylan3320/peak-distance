@@ -62,6 +62,8 @@ import {
 import { parseKnowledge, serializeKnowledge } from '@/lib/vault/knowledgeFormat';
 import { decodeProse } from '@/lib/vault/prose';
 import { icon as glyph } from './icons';
+import { uiIcon } from '@/shared/uiControls';
+import { controlFeedback } from './control-motion';
 import { localMatches } from './local-search';
 import './library.css';
 
@@ -1012,10 +1014,12 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
   tabs.setAttribute('role', 'group');
   tabs.setAttribute('aria-label', '收藏类型');
   const tabButtons = kinds.map((kind) => {
-    const b = el('button', '', labels[kind]);
+    const b = el('button'), caption = el('span', 'book-tab-label', labels[kind]);
+    b.append(caption);
     b.type = 'button';
     b.onclick = () => {
       if (tab === kind) return;
+      controlFeedback(caption);
       tab = kind;
       expanded = '';
       refreshHeader();
@@ -1230,15 +1234,21 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
   function appendNote(row: HTMLElement, note?: string) {
     if (note?.trim()) row.append(paragraph('book-note', '我的笔记\n' + note));
   }
-  function wordRow(lib: Library, r: VaultVocabRecord) {
+  function wordRow(lib: Library, r: VaultVocabRecord, editing: boolean) {
     const row = el('article', 'book-entry'),
       head = el('div', 'book-word-head');
     const open = expanded === r.id,
       word = el('button', 'book-expression', r.expression);
     row.dataset.entry = r.id;
     const toggle = () => {
+      const focused = document.activeElement;
       expanded = open ? '' : r.id;
       draw();
+      const updated = results.querySelector('[data-entry="' + CSS.escape(r.id) + '"]');
+      const expand = updated?.querySelector<HTMLButtonElement>('.book-expand');
+      controlFeedback(expand?.querySelector('svg') ?? null);
+      if (focused === word) updated?.querySelector<HTMLButtonElement>('.book-expression')?.focus({preventScroll:true});
+      else if (focused === chevron) expand?.focus({preventScroll:true});
     };
     word.setAttribute('aria-expanded', String(open));
     word.onclick = toggle;
@@ -1275,29 +1285,51 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
     if (meaning) row.append(paragraph('book-meaning', meaning));
     if (open) {
       const editor = el('details', 'book-edit');
-      editor.append(el('summary', '', '笔记与复习'));
-      const note = el('textarea'), label = el('label', '', '我的笔记');
-      note.value = r.note ?? '';
-      label.append(note);
+      editor.open = editing;
+      const summary = el('summary');
+      summary.innerHTML = glyph('compose');
+      summary.append(el('span', '', '笔记与复习'));
+      summary.insertAdjacentHTML('beforeend', glyph('chevron'));
+      editor.append(summary);
+      const note = el('textarea');
+      note.setAttribute('aria-label', '我的笔记');
+      note.placeholder = '写下你的笔记…';
+      note.defaultValue = r.note ?? '';
       const review = el('input'), reviewLabel = el('label', 'book-review-choice', '参与原句复习');
       review.type = 'checkbox';
-      review.checked = r.status !== 'known';
+      review.className = 'settings-switch';
+      review.setAttribute('role', 'switch');
+      review.defaultChecked = r.status !== 'known';
       reviewLabel.prepend(review);
-      const save = el('button', 'soft-button', '保存修改');
+      const save = el('button', 'book-note-save', '保存');
+      save.setAttribute('aria-label', '保存修改');
+      const syncSave = () => { save.disabled = note.value.trim() === note.defaultValue.trim() && review.checked === review.defaultChecked; };
+      note.oninput = review.onchange = syncSave;
+      syncSave();
       save.onclick = () => {
+        editor.toggleAttribute('data-save-focused', document.activeElement === save);
+        review.disabled = note.readOnly = true;
         save.disabled = true;
+        const savedNote = note.value.trim(), included = review.checked;
         void db.editBooks((lib) => {
           const record = lib.vocab.get(r.id);
           if (!record) throw Error('词条已删除');
-          record.status = review.checked ? record.status === 'known' ? 'saved' : record.status : 'known';
-          record.note = note.value.trim();
+          record.status = included ? record.status === 'known' ? 'saved' : record.status : 'known';
+          record.note = savedNote;
           record.updatedAt = Date.now();
-        }).then(() => context.notify('词条已更新')).catch(report).finally(() => { save.disabled = false; });
+        }).then(() => context.notify('词条已更新')).catch(error => {
+          editor.removeAttribute('data-save-focused');
+          review.disabled = note.readOnly = false;
+          syncSave();
+          report(error);
+        });
       };
-      editor.append(label, reviewLabel, save);
+      const footer = el('div', 'book-edit-footer');
+      footer.append(reviewLabel, save);
+      editor.append(note, footer);
+      row.append(editor);
       appendNote(row, r.note);
       if (r.status === 'known') row.append(paragraph('book-meaning', '暂不复习'));
-      row.append(editor);
       for (const c of contexts) {
         const item = wordItem(lib, r, c),
           body = el('div', 'book-context');
@@ -1311,13 +1343,19 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
         );
         row.append(body);
       }
-      const actions = el('div', 'book-entry-actions'),
-        remove = el('button', '', '删除词条');
+      const actions = el('div', 'book-entry-actions'), remove = el('button', 'book-icon book-remove');
+      actions.hidden = true;
+      remove.type = 'button';
+      remove.setAttribute('aria-label', '删除词条');
+      remove.title = '删除词条';
+      remove.innerHTML = uiIcon('trash');
       remove.onclick = () => {
+        controlFeedback(remove.querySelector('svg'), 'remove');
+        actions.hidden = false;
         const keep = el('button', '', '保留'),
           confirm = el('button', 'book-danger', '确认删除');
         keep.onclick = () => {
-          actions.replaceChildren(remove);
+          actions.hidden = true;
           remove.focus();
         };
         confirm.onclick = () => {
@@ -1330,8 +1368,8 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
         actions.replaceChildren(el('span', '', '删除词条及其原句和笔记？'), keep, confirm);
         keep.focus({ preventScroll: true });
       };
-      actions.append(remove);
-      row.append(actions);
+      head.insertBefore(remove, chevron);
+      head.after(actions);
     }
     return row;
   }
@@ -1342,6 +1380,9 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
     const matches = (...values: Array<string | undefined | null>) =>
       !q || values.some((v) => v?.toLocaleLowerCase().includes(q));
     const fragment = document.createDocumentFragment();
+    const previousEditor = results.querySelector<HTMLDetailsElement>('.book-edit[open]');
+    const editing = previousEditor?.closest<HTMLElement>('[data-entry]')?.dataset.entry;
+    const wasSaving = previousEditor?.hasAttribute('data-save-focused');
     if (tab === 'vocab') {
       for (const r of [...lib.vocab.values()].sort((a, b) => b.updatedAt - a.updatedAt)) {
         if (
@@ -1356,7 +1397,7 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
             ),
           )
         )
-          fragment.append(wordRow(lib, r));
+          fragment.append(wordRow(lib, r, editing === r.id));
       }
     } else if (tab === 'sentence') {
       for (const r of [...lib.sentence.values()].sort((a, b) => b.createdAt - a.createdAt)) {
@@ -1427,6 +1468,7 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
       fragment.append(empty);
     }
     results.replaceChildren(fragment);
+    if (wasSaving) results.querySelector<HTMLElement>('.book-edit[open] summary')?.focus({preventScroll:true});
   }
   const ready = db.ready.then(async () => {
     if (shown) draw();
@@ -1657,6 +1699,9 @@ function iconButton(name: string, label: string, action: () => void, className =
   b.setAttribute('aria-label', label);
   b.title = label;
   b.innerHTML = glyph(name);
-  b.onclick = action;
+  b.onclick = () => {
+    action();
+    controlFeedback(b.querySelector('svg'));
+  };
   return b;
 }

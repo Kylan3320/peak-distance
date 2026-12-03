@@ -74,10 +74,34 @@ body dialog {
 .pdc-history>button[data-action=new]{font-weight:600;color:var(--pd-accent);margin-top:3px}
 .pdc-history h2{margin:10px 10px 1px;font-size:12px;font-weight:550;color:var(--pd-muted)}
 .pdc-history-rows{scrollbar-width:none;border-top:1px solid var(--hair);padding-top:5px}
-.pdc-history-row{gap:0;min-height:48px}
-.pdc-history-row>[data-session]{text-align:left}
-.pdc-history-row>[data-action=delete]{color:var(--pd-muted)}
-.pdc-history-row>[data-action=delete] svg{width:15px;height:15px}
+.pdc-history .pdc-history-row {
+  display: grid; grid-template-columns: minmax(0,1fr) 44px; gap: 10px; align-items: center; min-height: 48px;
+}
+.pdc-history .pdc-history-row > button:first-child { text-align: start; min-width: 0; border-radius: 12px; }
+.pdc-history .pdc-history-row > :is(.history-remove,[data-action=delete]) {
+  display: grid; place-items: center; position: relative; isolation: isolate; justify-self: end;
+  width: 44px; height: 44px; min-width: 0; padding: 0; border-radius: 50%;
+  color: var(--pd-muted); background: transparent;
+}
+.pdc-history-row > :is(.history-remove,[data-action=delete])::before {
+  content: ''; position: absolute; inset: 6px; z-index: -1; border-radius: 50%; background: transparent;
+  transition: background-color .16s ease-out;
+}
+.pdc-history-row > :is(.history-remove,[data-action=delete]) svg { width: 16px; height: 16px; }
+.pdc-history-row > :is(.history-remove,[data-action=delete]):is(:focus-visible,:active) { color: var(--pd-danger); }
+.pdc-history-row > :is(.history-remove,[data-action=delete]):is(:focus-visible,:active)::before { background: color-mix(in srgb,var(--pd-danger) 10%,var(--pd-surface)); }
+@media (hover:hover) and (pointer:fine) {
+  .pdc-history-row > :is(.history-remove,[data-action=delete]):hover { color: var(--pd-danger); }
+  .pdc-history-row > :is(.history-remove,[data-action=delete]):hover::before { background: color-mix(in srgb,var(--pd-danger) 10%,var(--pd-surface)); }
+}
+@media (prefers-reduced-motion:no-preference) {
+  :is(.answer-tools,.call-buttons,.notebook-bar,.book-word-head,.book-meta,.pdc-history-row,.pdc-shell) button > svg {
+    transition: scale .22s cubic-bezier(.2,.9,.3,1.35);
+  }
+  :is(.answer-tools,.call-buttons,.notebook-bar,.book-word-head,.book-meta,.pdc-history-row,.pdc-shell) button:active > svg {
+    scale: .84; transition: scale .075s ease-out;
+  }
+}
 .pdc-history [data-action=service]{color:var(--pd-muted);font-size:13px}
 .pdc-model-menu{transform-origin:left bottom;scrollbar-width:thin}
 .pdc-model-menu .pdc-model-list{max-height:min(32dvh,210px);scrollbar-width:thin}
@@ -117,7 +141,9 @@ body dialog {
   display: inline-flex; align-items: center; justify-content: center;
   flex: none; margin-inline-start: auto; width: 20px; height: 20px; color: var(--pd-muted);
 }
-#receiver-status svg { width: 16px; height: 16px; }
+#receiver-status[data-signal]::before {
+  content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor;
+}
 #settings #receiver-status[data-signal=receiving] { color: var(--pd-success, #396e58); }
 #settings .settings-row>svg{width:15px;height:15px;transition:transform .2s var(--ease-out)}
 #settings .settings-detail{padding:6px 2px 12px}
@@ -163,18 +189,18 @@ body dialog {
 #settings .provider-heading strong { font-size: 15px; }
 /* One track per switch. The full settings row remains the touch target. */
 #settings .access-choice { min-height: 45px; padding-inline: 2px; justify-content: space-between; cursor: pointer; font-size: 14px; }
-#settings .settings-switch {
+:is(#settings,.mobile-notebook) .settings-switch {
   display: inline-block; appearance: none; position: relative; flex: none; box-sizing: border-box;
   width: 36px; height: 22px; margin: 0; padding: 0; border: 0; border-radius: 20px;
   background: #d1d0ce; background: color-mix(in srgb, var(--pd-ink) 22%, var(--pd-surface));
-  transition: background-color 170ms ease; cursor: pointer;
+  transition: background-color 170ms ease-out; cursor: pointer;
 }
-#settings .settings-switch::before {
+:is(#settings,.mobile-notebook) .settings-switch::before {
   position: absolute; content: ''; inset: 3px auto auto 3px; width: 16px; height: 16px;
-  border-radius: 50%; background: var(--pd-surface); transition: transform 180ms var(--ease-out);
+  border-radius: 50%; background: var(--pd-surface); transition: transform 210ms cubic-bezier(.22,.86,.27,1.22);
 }
-#settings .settings-switch:checked, #settings [aria-checked=true] > .settings-switch { background: var(--pd-ink); }
-#settings .settings-switch:checked::before, #settings [aria-checked=true] > .settings-switch::before { transform: translateX(14px); }
+:is(#settings,.mobile-notebook) .settings-switch:checked, #settings [aria-checked=true] > .settings-switch { background: var(--pd-ink); }
+:is(#settings,.mobile-notebook) .settings-switch:checked::before, #settings [aria-checked=true] > .settings-switch::before { transform: translateX(14px); }
 #settings :is(.service-settings,.pairing-settings) .settings-list {
   background: var(--pd-surface); border: 1px solid var(--hair); border-radius: 16px; padding-inline: 13px;
 }
@@ -198,7 +224,7 @@ body dialog {
 #settings .backup-actions svg { width: 17px; height: 17px; }
 #settings .backup-actions button:active { background: var(--pd-hover); }
 @media (prefers-reduced-motion: reduce) {
-  #settings .settings-switch, #settings .settings-switch::before { transition: none; }
+  :is(#settings,.mobile-notebook) .settings-switch, :is(#settings,.mobile-notebook) .settings-switch::before { transition: none; }
 }
 #settings .access-review button { color: var(--accent); min-height: 44px; }
 #settings .settings-detail p { margin: 4px 0 8px; color: var(--pd-muted); font-size: 13px; line-height: 1.55; }

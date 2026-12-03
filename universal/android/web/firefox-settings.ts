@@ -1,5 +1,3 @@
-import { icon } from './icons';
-
 type ReceiverState = { running: boolean; paired: boolean; copied: boolean; connected: boolean };
 const statusLabels = {receiving:'正在接收', pause:'已暂停', waiting:'等待 Firefox 连通', unpaired:'未配对'};
 
@@ -20,7 +18,7 @@ export function mountFirefoxSettings(row: HTMLDetailsElement, call: (method: str
     if (status.dataset.signal !== signal) {
       status.dataset.signal = signal;
       status.title = statusLabels[signal];
-      status.innerHTML = icon(signal) + '<span class="visually-hidden">' + statusLabels[signal] + '</span>';
+      status.querySelector('span')!.textContent = statusLabels[signal];
     }
     get('#pair-daily').hidden = !state.connected || managing;
     get('#pair-setup').hidden = state.connected && !managing;

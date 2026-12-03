@@ -140,6 +140,13 @@ try {
   const receive = page.getByRole('switch',{name:'接收收藏'});
   await receive.waitFor();
   assert.equal(await page.locator('#receiver-status').getAttribute('data-signal'),'receiving');
+  const readDot = () => page.locator('#receiver-status').evaluate(el => {
+    const dot = getComputedStyle(el,'::before');
+    return { size:[dot.width,dot.height], color:dot.backgroundColor, icons:el.querySelectorAll('svg').length };
+  });
+  const runningDot = await readDot();
+  assert.deepEqual(runningDot.size,['7px','7px']);
+  assert.equal(runningDot.icons,0);
   assert.equal(await receive.locator('.settings-switch').count(),1);
   assert.equal(await receive.evaluate(el=>getComputedStyle(el,'::after').content),'none');
   assert.equal(await button('复制配对码').isVisible(),false);
@@ -150,6 +157,9 @@ try {
   await page.locator('.firefox-setting summary').click();
   assert.equal(await receive.getAttribute('aria-checked'),'false');
   assert.equal(await page.locator('#receiver-status').getAttribute('data-signal'),'pause');
+  const pausedDot = await readDot();
+  assert.deepEqual(pausedDot.size,runningDot.size);
+  assert.notEqual(pausedDot.color,runningDot.color);
   await receive.click();
   await page.waitForFunction(()=>document.querySelector('#toggle-receiver').getAttribute('aria-checked')==='true');
   await button('管理配对').click();
@@ -214,10 +224,13 @@ try {
   await button('Article').click();
   assert.match(await page.evaluate(()=>calls.filter(c=>c.method==='firefox.open').at(-1).url),/#part:~:text=Le%20chat%20dort\./);
   await page.getByText('笔记与复习',{exact:true}).click();
+  assert.equal(await button('保存修改').isDisabled(),true);
   await page.getByLabel('我的笔记',{exact:true}).fill('这句的主语');
   await page.getByLabel('参与原句复习').uncheck();
   await button('保存修改').click();
   await page.getByText('词条已更新', {exact:true}).waitFor();
+  assert.equal(await page.locator('.book-edit[open] textarea').inputValue(),'这句的主语');
+  assert.equal(await button('保存修改').isDisabled(),true);
   assert.equal((await command('state',article)).data.note,'这句的主语');
   assert.equal((await command('state',article)).data.status,'known');
   const index = (await command('vocabIndex',{})).data;

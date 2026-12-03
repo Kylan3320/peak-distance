@@ -1,3 +1,5 @@
+import { controlFeedback } from './control-motion';
+
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const easing = 'cubic-bezier(.2,.75,.25,1)';
 
@@ -27,7 +29,7 @@ export function captureModelMenu(root: HTMLElement) {
   return () => {
     const nextFast = root.querySelector<HTMLElement>(fast);
     if (nextFast && oldFast !== null && oldFast !== undefined && nextFast.getAttribute('aria-pressed') !== oldFast)
-      move(nextFast.querySelector('svg'), [{transform:'scale(.78) rotate(-9deg)'},{transform:'scale(1.1)'},{transform:'none'}],205);
+      controlFeedback(nextFast.querySelector('svg'), 'bolt');
     const menu = root.querySelector<HTMLElement>('.pdc-model-menu');
     if (menu) {
       const list = menu.querySelector<HTMLElement>('.pdc-model-list')!;

@@ -3,6 +3,7 @@ import './agent-chat.css';
 import { esc } from '../../android/web/icons';
 import { answerPoint } from '../../android/web/chat-record';
 import { captureModelMenu, enableHistorySwipe } from '../../android/web/chat-motion';
+import { controlFeedback } from '../../android/web/control-motion';
 import {
   glyph as icon,
   modelMenu,
@@ -85,13 +86,12 @@ export function mountChat(host, context) {
     inspected = null;
   }
   function history() {
-    const recent = state.threads.slice().reverse();
     dialog.innerHTML = `<header><label>${icon('search')}<input type="search" aria-label="搜索历史对话" placeholder="搜索对话"></label>${button('close', '关闭', 'close')}</header>
       <button class="agent-new" data-do="new">${icon('compose')}新对话</button>
       <div class="agent-recent"></div><footer><button data-do="settings">${icon('settings')}设置</button></footer>`;
     const list = dialog.querySelector('.agent-recent');
     function filter(value = '') {
-      const rows = recent.filter((t) =>
+      const rows = state.threads.slice().reverse().filter((t) =>
         [t.title || '', ...t.messages.map((m) => m.text)].some((line) => line.toLowerCase().includes(value.trim().toLowerCase())),
       );
       list.innerHTML = rows.length
@@ -99,7 +99,7 @@ export function mountChat(host, context) {
           rows
             .map(
               (t) =>
-                `<div class="agent-history-row"><button data-thread="${esc(t.id)}" aria-current="${t.id === state.active}">${esc(t.title || t.messages[0]?.text || '新对话')}</button><button data-delete="${esc(t.id)}" aria-label="删除这段对话">${icon('trash')}</button></div>`,
+                `<div class="pdc-history-row"><button data-thread="${esc(t.id)}" aria-current="${t.id === state.active}">${esc(t.title || t.messages[0]?.text || '新对话')}</button><button data-delete="${esc(t.id)}" class="history-remove" aria-label="删除这段对话">${icon('trash')}</button></div>`,
             )
             .join('')
         : '<p>' + (value ? '没有匹配的对话' : '还没有历史对话') + '</p>';
@@ -290,8 +290,7 @@ export function mountChat(host, context) {
     page.querySelector('[data-do=fast]').setAttribute('aria-pressed', String(!!state.fast[state.current]));
   }
   function render() {
-    const rows = messages(),
-      showingHistory = dialog.open;
+    const rows = messages();
     const oldLog = page.querySelector('.pdc-log');
     const scrollTop =
       oldLog && oldLog.scrollHeight - oldLog.scrollTop - oldLog.clientHeight > 60 ? oldLog.scrollTop : null;
@@ -315,7 +314,6 @@ export function mountChat(host, context) {
     syncComposer();
     const log = page.querySelector('.pdc-log');
     log.scrollTop = scrollTop ?? log.scrollHeight;
-    if (showingHistory) history();
     for (const tile of page.querySelectorAll('canvas')) {
       const m = rows[Number(tile.closest('article').dataset.message)];
       picture(m.alternate)
@@ -495,7 +493,9 @@ export function mountChat(host, context) {
     messages()[index] = { ...fresh, versions: alternatives, version: alternatives.length - 1 };
     saveDemo(state);
     render();
-    page.querySelector('[data-message="' + index + '"] [data-do=regenerate]')?.focus({ preventScroll: true });
+    const retry = page.querySelector('[data-message="' + index + '"] [data-do=regenerate]');
+    retry?.focus({ preventScroll: true });
+    controlFeedback(retry?.querySelector('svg'), 'retry');
   }
   function recover(m, index) {
     const task = m.request || { kind: 'search', text: prompts.search };
@@ -630,14 +630,24 @@ export function mountChat(host, context) {
       return;
     }
     if (b.dataset.delete) {
+      const row = b.closest('.pdc-history-row');
+      row.inert = true;
       state.threads = state.threads.filter((t) => t.id !== b.dataset.delete);
       if (!current()) {
         state.active = '';
         clearTask();
       }
       saveDemo(state);
-      history();
       render();
+      const beat = controlFeedback(b.querySelector('svg'), 'remove');
+      if (beat) await beat.finished.catch(() => {});
+      if (row.isConnected && dialog.open) {
+        const search = dialog.querySelector('input');
+        const next = row.nextElementSibling || row.previousElementSibling;
+        const nextId = next?.querySelector('[data-thread]')?.dataset.thread;
+        search.dispatchEvent(new Event('input'));
+        if (e.detail === 0) (dialog.querySelector('[data-thread="' + CSS.escape(nextId || '') + '"]') || search).focus();
+      }
       return;
     }
     const index = Number(b.closest('[data-message]')?.dataset.message);
@@ -702,24 +712,32 @@ export function mountChat(host, context) {
         keyRepair = { thread: state.active, index };
         configure(m.provider || state.current);
         break;
-      case 'copy':
+      case 'copy': {
+        let copied = false;
         try {
           await navigator.clipboard.writeText(richAnswer(m.text, m.sources).copyText);
-          b.innerHTML = icon('check');
-          setTimeout(() => { if (b.isConnected) b.innerHTML = icon('copy'); }, 1200);
-          notify('已复制回答');
+          copied = true;
         } catch {
           const range = document.createRange(), selection = getSelection();
           range.selectNodeContents(b.closest('article').querySelector('p'));
           selection.removeAllRanges();
           selection.addRange(range);
-          if (document.execCommand('copy')) { selection.removeAllRanges(); notify('已复制回答'); }
+          if (document.execCommand('copy')) { selection.removeAllRanges(); copied = true; }
           else notify('已选中回答，可使用系统复制');
         }
+        if (copied) {
+          b.innerHTML = icon('check');
+          const check = b.firstElementChild;
+          controlFeedback(check);
+          setTimeout(() => { if (check.isConnected) b.innerHTML = icon('copy'); }, 1200);
+          notify('已复制回答');
+        }
         break;
+      }
       case 'bookmark':
         await bookmark(m, index);
         b.setAttribute('aria-pressed', String(library.hasPoint('answer-' + state.active + '-' + bookmarkId(m, index))));
+        controlFeedback(b.querySelector('svg'));
         notify(b.getAttribute('aria-pressed') === 'true' ? '已收藏到学习库' : '已取消收藏');
         break;
       case 'regenerate':

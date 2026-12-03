@@ -20,42 +20,71 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.mobile-notebook .book-entry-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 8px;
-  color: var(--muted);
-  font: 400 12px/1.5 var(--pd-font-ui);
+.mobile-notebook .book-remove {
+  width: 44px; height: 44px; border-radius: 50%; color: var(--pd-danger);
 }
-.mobile-notebook .book-entry-actions button {
-  min-height: 40px;
-  padding-inline: 6px;
+.book-remove svg {
+  fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linejoin: round; stroke-linecap: round;
 }
-.mobile-notebook .book-entry-actions .book-danger {
-  color: var(--pd-danger);
+.mobile-notebook .book-entry-actions:not([hidden]) {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+  padding: 4px 10px; margin-block: 6px; border-radius: 12px; background: var(--pd-hover);
+  color: var(--pd-ink); font: 400 13px/1.5 var(--pd-font-ui);
 }
-.book-edit {
-  margin-block: 8px;
-  color: var(--muted);
+.book-entry-actions span { flex: 1 1 145px; }
+.book-entry-actions button { min-height: 44px; padding-inline: 6px; }
+.book-entry-actions .book-danger { color: var(--pd-danger); }
+.mobile-notebook .book-edit {
+  margin: 12px 0 8px;
+  border: 1px solid var(--pd-line);
+  border-radius: 16px;
+  padding-inline: 14px;
+  background: var(--pd-surface);
+  color: var(--pd-ink);
   font: 400 14px/1.5 var(--pd-font-ui);
 }
-.book-edit summary { cursor: pointer; padding-block: 8px; }
-.book-edit label { display: block; margin-block: 8px; }
-.book-edit textarea {
-  display: block;
-  width: 100%;
-  box-sizing: border-box;
-  min-height: 70px;
-  padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  color: var(--ink);
-  background: var(--paper);
-  font: inherit;
+.book-edit summary {
+  display: flex; align-items: center; min-height: 46px; gap: 9px;
+  cursor: pointer; list-style: none; font-weight: 550;
 }
-.book-review-choice input { margin-inline-end: 8px; }
+.book-edit summary::-webkit-details-marker { display: none; }
+.book-edit summary svg { width: 16px; height: 16px; flex: none; color: var(--pd-muted); }
+.book-edit summary svg:last-child {
+  width: 14px; margin-inline-start: auto; transition: transform .2s cubic-bezier(.2,.75,.25,1);
+}
+.book-edit[open] summary svg:last-child { transform: rotate(180deg); }
+.book-edit[open] ~ .book-note, .book-edit[open] ~ .book-meaning { display: none; }
+.mobile-notebook .book-edit textarea {
+  display: block; box-sizing: border-box; width: 100%; min-height: 78px; max-height: 28dvh;
+  field-sizing: content; resize: none;
+  padding: 10px 12px; border: 1px solid transparent; border-radius: 11px;
+  background: var(--pd-hover); color: var(--pd-ink); font: inherit;
+}
+.book-edit textarea::placeholder { color: var(--pd-muted); }
+.mobile-notebook .book-edit textarea:focus-visible { outline: 2px solid var(--pd-control-line); outline-offset: -2px; }
+.book-edit-footer {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  flex-wrap: wrap; padding-block: 5px 6px;
+}
+.book-review-choice {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer;
+  font-size: 13px; color: var(--pd-ink);
+}
+.mobile-notebook .book-note-save {
+  position: relative; min-width: 57px; min-height: 34px;
+  padding: 5px 13px; border: 0; border-radius: 20px;
+  background: var(--pd-ink); color: var(--pd-surface); font: 550 13px/1.4 var(--pd-font-ui);
+  transition: color .16s ease-out, background-color .16s ease-out;
+}
+.book-note-save::before { content: ''; position: absolute; inset: -5px 0; }
+.mobile-notebook .book-note-save:disabled { background: var(--pd-hover); color: var(--pd-muted); opacity: 1; }
+.book-tab-label { display: inline-block; }
+@media (hover:hover) and (pointer:fine) {
+  .mobile-notebook .book-remove:hover { background: color-mix(in srgb, var(--pd-danger) 9%, transparent); }
+}
+@media (prefers-reduced-motion:reduce) {
+  .book-edit summary svg:last-child, .mobile-notebook .book-note-save { transition: none; }
+}
 #app .book-review {
   margin: auto;
   inset: 0;

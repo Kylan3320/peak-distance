@@ -1,7 +1,4 @@
 const icons: Record<string, string> = {
-  receiving: '<circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/><path d="M7.7 7.7a6 6 0 0 0 0 8.6m8.6-8.6a6 6 0 0 1 0 8.6M4.7 4.7a10 10 0 0 0 0 14.6m14.6-14.6a10 10 0 0 1 0 14.6"/>',
-  waiting: '<circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/>',
-  unpaired: '<path d="m5 19 14-14M6 8l2-2a4 4 0 0 1 6 0m4 10-2 2a4 4 0 0 1-6 0"/>',
   shield: '<path d="m12 3 8 3v5c0 5-4 8-8 10-4-2-8-5-8-10V6Z"/><path d="m8.5 11.5 2.5 2.5 4.5-5"/>',
   box: '<path d="m3 7 9-4 9 4v10l-9 4-9-4V7Zm0 0 9 4 9-4m-9 4v10"/>',
   home: '<path d="m2.5 10 9.5-7.5 9.5 7.5-1.5 0v11h-6v-7h-4v7H4V10z"/>',

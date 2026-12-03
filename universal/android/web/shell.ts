@@ -33,7 +33,7 @@ export const shell = `
       <section class="settings-group pairing-settings" aria-labelledby="firefox-title">
         <h3 id="firefox-title">Firefox 扩展</h3>
         <div class="settings-list"><details class="firefox-setting" name="settings-disclosure">
-          <summary class="settings-row"><span>连接与配对</span><span id="receiver-status" role="status"></span>${icon('chevron')}</summary>
+          <summary class="settings-row"><span>连接与配对</span><span id="receiver-status" role="status"><span class="visually-hidden"></span></span>${icon('chevron')}</summary>
           <div class="settings-detail pair-panel">
             <div id="pair-daily" hidden>
               <button type="button" class="settings-row switch-row" id="toggle-receiver" data-receiver="toggle" role="switch" aria-checked="false">接收收藏<span class="settings-switch" aria-hidden="true"></span></button>

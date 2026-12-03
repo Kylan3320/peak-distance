@@ -26,8 +26,17 @@ async function launch() {
   const scene=new URLSearchParams(location.search).get('scene')||'history';
   installBackNavigation();
   if (scene === 'agent') {
+    const example = new URLSearchParams(location.search).get('example');
+    if (example === 'notebook') {
+      $('.app-nav [data-page="book"]').click();
+      const word = [...document.querySelectorAll('.book-expression')].find(b => b.textContent === 'crater');
+      if (word && word.getAttribute('aria-expanded') !== 'true') word.click();
+      const editor = $('.book-edit');
+      if (editor) editor.open = true;
+      return;
+    }
     $('.app-nav [data-page="chat"]').click();
-    if (new URLSearchParams(location.search).get('example') === 'services') {
+    if (example === 'services') {
       $('#book-page [aria-label="设置"]').click();
       $('[data-film=service]').closest('details').open = true;
     }

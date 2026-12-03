@@ -467,27 +467,6 @@
   color: var(--pd-muted);
   padding: 8px 12px;
 }
-.agent-history-row {
-  display: flex;
-  align-items: center;
-  padding: 2px 0;
-}
-.agent-history-row > button:first-child {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-height: 44px;
-  padding: 7px 12px;
-}
-.agent-history-row [aria-current='true'] {
-  background: var(--pd-hover);
-}
-.agent-history-row [data-delete] {
-  width: 40px;
-  height: 40px;
-  color: var(--pd-muted);
-}
 .agent-history footer {
   border-top: 1px solid var(--pd-line);
   padding-top: 5px;
@@ -547,7 +526,7 @@
     background: var(--pd-hover);
   }
 }
-.agent-page button:active:not(:disabled),
+.agent-page button:active:not(:disabled):not(:has(svg)),
 #settings .agent-connection button:active {
   transform: scale(0.94);
 }
