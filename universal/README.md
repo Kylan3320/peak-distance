@@ -5,7 +5,7 @@
 | 你想了解什么 | 从这里开始 |
 | --- | --- |
 | 如何安装 Firefox 扩展并与 APK 配对？ | [安卓 Firefox 安装与配对](firefox/README.md) |
-| 手机上的最终界面和操作是什么样？ | [Firefox 手机原型](demos/firefox.html) · [APK 原型构建入口](demos/apk/build.mjs) · [竞品与设计取舍](demos/RESEARCH.md) |
+| 手机版的操作到哪里看？ | [最新 APK 对话与设置 demo](android/README.md#下一版对话原型) · [0.13 已交付界面](android/README.md#013-已交付界面) · [Firefox 手机原型](demos/firefox.html) · [竞品与设计取舍](demos/RESEARCH.md) |
 | 开发安卓扩展和 APK，哪些能复用，还缺哪些安卓能力？ | [安卓首版交接](specs/android-v1-handoff.md) |
 | 先交付什么，各阶段完成后能做什么？ | [路线图](ROADMAP.md) |
 | 视频、选区和扫描页的操作应当怎样表现？ | [学习场景与验收示例](specs/learning-flows.md) |

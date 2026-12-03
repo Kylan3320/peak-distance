@@ -6,7 +6,13 @@
 
 ## 下一版对话原型
 
-[对话与权限规格](../specs/android-agent-chat.md)和[分类备份规格](../specs/learning-flows.md#安卓-app-的学习库与导出)描述新版目标。运行 `node universal/demos/apk/build.mjs --agent` 可在 `.output/apk-agent-demo/index.html` 打开固定示例；省略 `--agent` 构建原版。两个浏览器演示均与签名 APK 分开交付。新版使用固定网页和讲义示例，支持选择本机的小型 CSV 或文本文件，生图和语音用样图及转写模拟。接入真实服务后的文件类型、音频延迟和用量需另行验收。
+[对话与权限规格](../specs/android-agent-chat.md)和[分类备份规格](../specs/learning-flows.md#安卓-app-的学习库与导出)描述新版目标。在仓库根目录运行 `node universal/demos/apk/build.mjs --agent`，打开 `.output/apk-agent-demo/index.html` 评审对话、设置与操作反馈。正式交付物是安卓 APK，数据、服务调用和升级行为以规格及真机验收为准。新版使用固定网页和讲义示例，支持选择本机的小型 CSV 或文本文件，生图和语音用样图及转写模拟。接入真实服务后的文件类型、音频延迟和用量需另行验收。
+
+提交 `7555d02` 的 demo 仍复用旧生词本的分类横线，配对由本地模拟状态驱动。这两处以[安卓选中样式](../../docs/DESIGN.md#安卓-apk-的选中与焦点)和[首次连通规格](../specs/learning-flows.md#apk-的首次配对与日常接收)为准。
+
+### 0.13 已交付界面
+
+在仓库根目录运行 `node universal/demos/apk/build.mjs`，打开 `.output/apk-interface-demo/index.html` 对照 0.13 界面。实际安装与验收记录见[0.13 交接](../specs/android-v1-handoff.md)。
 
 ## 本地构建
 
