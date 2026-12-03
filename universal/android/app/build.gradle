@@ -15,7 +15,6 @@ android {
     sourceSets {
         main {
             assets.setSrcDirs([layout.buildDirectory.dir('generated/libraryAssets').get().asFile])
-            java.exclude '**/YouTubePlayer.java'
         }
     }
 }

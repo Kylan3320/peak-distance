@@ -7,7 +7,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-666?style=flat-square" alt="PolyForm Noncommercial 1.0.0"></a>
 </p>
 
-<p align="center"><a href="https://github.com/Kylan3320/peak-distance/releases/latest">下载安装包</a> · <a href="#快速开始">快速开始</a> · <a href="#文档">文档</a> · <a href="README.en.md">English</a></p>
+<p align="center"><a href="https://github.com/Kylan3320/peak-distance/releases/latest">下载安装包</a> · <a href="#快速开始">快速开始</a> · <a href="universal/README.md">安卓</a> · <a href="#文档">文档</a> · <a href="README.en.md">English</a></p>
 
 ![Peak Distance 封面。方格纸上的标题下方，生词本从底边露出一条收藏句。](assets/readme/hero.jpg)
 
@@ -22,6 +22,8 @@ Peak Distance 是一个用来查词和复习的浏览器扩展。读网页、刷
 看 YouTube 时，也可以开双语字幕、收藏整句或按句回听。不同语言的记录放在同一个生词本里，可以按语言筛选，也能搜原句和译文。
 
 ## 快速开始
+
+以下步骤适用于桌面 Chrome 和 Edge。
 
 桌面 Chrome 需要 142 或更新版本。
 

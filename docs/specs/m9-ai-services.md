@@ -1,8 +1,8 @@
-# M9：AI 服务配置
+# 桌面 AI 服务配置
 
-本文维护 AI 服务的协议、授权和配置行为。
+本文定义桌面扩展的 AI 协议、授权和配置行为。手机的工具与权限见[APK 对话规格](../../universal/specs/android-agent-chat.md)。
 
-## 交付边界
+## 配置与权限
 
 - 服务商预设：DeepSeek、OpenAI、Anthropic、Gemini、GLM、Kimi。预设选择后填写 Key，手动保存后启用；协议、Base URL、模型按需展开修改，自定义服务使用相同表单。
 - 文本请求支持 OpenAI Chat Completions、Anthropic Messages、Gemini generateContent / streamGenerateContent。

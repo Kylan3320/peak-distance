@@ -6,18 +6,7 @@
 
 [AnkiConnect Android](https://github.com/KamWithK/AnkiconnectAndroid) 的 Yomitan → Firefox → AnkiDroid 路径可作为本机通信的对照。Peak Distance 的授权、断线补送、数据模型与确认规则由自己的[架构](ARCHITECTURE.md)定义。
 
-## 安卓视频 · DualSub Replay（旧宿主参考）
-
-**核对版本**为 [`e7f250a`](https://github.com/hoangkien1703/dual-sub-replay/tree/e7f250af08d33bdb932cc965b9b3da5ead235fda)，主项目为 [MIT](https://github.com/hoangkien1703/dual-sub-replay/blob/e7f250af08d33bdb932cc965b9b3da5ead235fda/LICENSE)。
-
-| 原文件 | 值得复用或验证的部分 |
-| --- | --- |
-| [YouTubeWebScripts.kt](https://github.com/hoangkien1703/dual-sub-replay/blob/e7f250af08d33bdb932cc965b9b3da5ead235fda/app/src/main/java/com/kienhoang/dualsubreplay/ui/YouTubeWebScripts.kt) | 在移动网页里请求字幕、读取播放状态、执行暂停与区间回放。脚本依赖上游的请求参数和返回解析，移植需包含两端约定。 |
-| [PageFirstCaptionProvider.kt](https://github.com/hoangkien1703/dual-sub-replay/blob/e7f250af08d33bdb932cc965b9b3da5ead235fda/app/src/main/java/com/kienhoang/dualsubreplay/data/PageFirstCaptionProvider.kt) | 上游并行尝试网页字幕与独立获取路径。只移植网页一侧时，能覆盖哪些常看视频仍待确认。 |
-| [YouTubeUrlParser.kt](https://github.com/hoangkien1703/dual-sub-replay/blob/e7f250af08d33bdb932cc965b9b3da5ead235fda/app/src/main/java/com/kienhoang/dualsubreplay/data/YouTubeUrlParser.kt) | 可移植的独立逻辑。解析分享链接中的视频标识和起始时间。 |
-| [StudyPlayback.kt](https://github.com/hoangkien1703/dual-sub-replay/blob/e7f250af08d33bdb932cc965b9b3da5ead235fda/app/src/main/java/com/kienhoang/dualsubreplay/ui/StudyPlayback.kt) | 参考移动播放命令的延迟、用户拖动和回放处理。学习句的边界及关闭词卡后的播放行为以 Peak Distance 现有规格为准。 |
-
-上游可直接搜索，也能接收官方 App 的分享链接。其现成应用可用作真机播放对照。作者将内嵌 Google 登录列为实验能力，登录可能被拒绝。[该版本使用说明](https://github.com/hoangkien1703/dual-sub-replay/blob/e7f250af08d33bdb932cc965b9b3da5ead235fda/README.md)
+[早期 APK 内嵌播放器的选型](https://github.com/Kylan3320/peak-distance/blob/ba3071e9ee29a7c336e62c6e3e0974df2c2fbfe5/universal/REUSE.md#L9)保留 DualSub Replay 的版本、入口及许可。
 
 ## Windows 取词 · Translay
 

@@ -7,7 +7,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-666?style=flat-square" alt="PolyForm Noncommercial 1.0.0"></a>
 </p>
 
-<p align="center"><a href="https://github.com/Kylan3320/peak-distance/releases/latest">Download</a> · <a href="#quick-start">Quick start</a> · <a href="#docs">Docs</a> · <a href="README.md">简体中文</a></p>
+<p align="center"><a href="https://github.com/Kylan3320/peak-distance/releases/latest">Download</a> · <a href="#quick-start">Quick start</a> · <a href="universal/README.md">Android (Chinese)</a> · <a href="#docs">Docs</a> · <a href="README.md">简体中文</a></p>
 
 ![Peak Distance cover on graph paper. The browser extension rises from the bottom edge with one saved sentence in view.](assets/readme/hero-en.jpg)
 
@@ -22,6 +22,8 @@ Select **slow down** on a webpage, look it up, and click the bookmark icon to sa
 On YouTube, you can also read bilingual captions, save a whole sentence, and replay it. The vocabulary list keeps your languages together, with filters for language and search for original sentences and translations.
 
 ## Quick start
+
+These steps are for desktop Chrome and Edge.
 
 Desktop Chrome requires version 142 or newer.
 

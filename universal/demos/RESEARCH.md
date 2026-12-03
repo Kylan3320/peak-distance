@@ -22,17 +22,9 @@
 - **DualSub Replay** 把应用内搜索与系统分享接到同一个移动 YouTube 播放器。播放控制器结合视频身份、时间、播放状态和用户跳转处理跟随与重播。保存一条词汇可带原句、视频和片段时间。[固定版本说明](https://github.com/hoangkien1703/dual-sub-replay/blob/e7f250af08d33bdb932cc965b9b3da5ead235fda/README.md) · [播放控制源码](https://github.com/hoangkien1703/dual-sub-replay/blob/e7f250af08d33bdb932cc965b9b3da5ead235fda/app/src/main/java/com/kienhoang/dualsubreplay/ui/StudyPlayback.kt)
 - **asbplayer** 支持流媒体页面与本地视频。字幕集合按播放器时间查找当前及相邻字幕；其采集流程可将字幕、媒体片段和来源送到 Anki。Peak Distance 的演示把相同定位机制接到自己的生词本。[字幕集合源码](https://github.com/asbplayer/asbplayer/blob/d568c0f25a87a0a5a307a438b5693d903a8e9a3a/common/subtitle-collection/subtitle-collection.ts) · [官方采集指南](https://docs.asbplayer.dev/docs/guides/mining-in-depth/)
 
-## 定稿原型
+## 演示入口
 
-[画面优先](cinema.html)记录早期探索。当前的触屏交互见 [Firefox 原型](firefox.html)和[APK 原型](apk/build.mjs)。在仓库根目录运行 `node universal/demos/apk/build.mjs`，以 `.output/apk-interface-demo/` 为静态站点根目录即可预览 0.13 界面。下一版对话另有[独立演示入口](../android/README.md#下一版对话原型)，其中的月面词卡样图取自下文所列的《Reading the Moon》。视频页保留深色双语字幕条，点词就地查义，点字幕或选段可以直接提问。收起问答后回到提问前的位置；以后从生词本打开来源，能回到收藏时的那一句。
-
-画面优先版从视频封面进入播放或续看，搜索提交到移动 YouTube，内置影片建议可体验从结果回到学习页。对话按 ChatGPT 移动端的方式组织：左上角打开可搜索的历史，点输入框下方的模型名称，在同一个菜单选择模型和推理强度，闪电键切换受支持模型的 Fast 速度，加号用于选字幕。在观看页点「问这句」直接带入字幕。[ChatGPT 移动端交互](https://help.openai.com/en/articles/20001723-using-the-new-experience-in-the-chatgpt-mobile-app)
-
-HTML 演示将收藏和配置保存在当前演示网址的浏览器本地存储中。正式安卓 App 的数据归属和导出要求见[安卓 App 的学习库与导出](../specs/learning-flows.md#安卓-app-的学习库与导出)。
-
-此原型演示了服务商、模型与密钥的设置交互，复用桌面扩展的[设置组件](../../shared/aiSettingsView.ts)。正式 Firefox 版在扩展设置中提供该入口，浏览时的查词、常规翻译、AI 翻译和问答都由扩展处理。APK 的职责见[正式架构](../ARCHITECTURE.md)。
-
-画面优先版的生词本沿用插件的词头、原句、释义和来源层级。带发音资源的词可以试听，句子的喇叭只播放对应的原声片段，视频来源链接负责跳回观看。带字幕引用的回答可以收藏到知识点。
+[画面优先](cinema.html)记录早期视频学习探索。当前移动界面见 [Firefox 原型](firefox.html)和 [APK 演示](../android/README.md#界面演示)。APK 对话演示的月面样图来自《Reading the Moon》。
 
 ## 样片素材
 
