@@ -5,7 +5,7 @@ import {installBackNavigation} from './interactions.js';
 const $=s=>document.querySelector(s);
 const profiles={openai:{protocol:'openai',baseUrl:'https://api.openai.com/v1',model:'gpt-6.1-terra',reasoningEffort:'low',configured:true}};
 const services={active:'openai',profiles};
-let receiver={running:true,paired:true};
+let receiver={running:true,paired:true,copied:true,connected:true};
 const pending=new Map();
 const examples=[
   ['before 和 ago 怎么区分？','Please call me before you leave.','before 可以接一个事件，表示「在这件事之前」。ago 通常跟在一段时间之后，从现在往回数，例如 two days ago。'],
@@ -86,10 +86,10 @@ async function dispatch(method,p) {
     case 'learning.cancel':return null;
     case 'firefox.status':return receiver;
     case 'firefox.stop':receiver.running=false;return receiver;
-    case 'firefox.pairing':receiver={running:true,paired:true};return receiver;
-    case 'firefox.copy':await navigator.clipboard.writeText('D'.repeat(43));return receiver;
-    case 'firefox.revoke':receiver={running:false,paired:false};return receiver;
-    case 'firefox.start':window.open('https://m.youtube.com','_blank','noopener');return receiver;
+    case 'firefox.pairing':Object.assign(receiver,{running:true,paired:true});return receiver;
+    case 'firefox.copy':await navigator.clipboard.writeText('D'.repeat(43));receiver.copied=true;return receiver;
+    case 'firefox.revoke':receiver={running:false,paired:false,copied:false,connected:false};return receiver;
+    case 'firefox.start':Object.assign(receiver,{running:true,connected:receiver.paired});window.open('https://m.youtube.com','_blank','noopener');return receiver;
     case 'firefox.open':window.open(p.url,'_blank','noopener');return null;
     case 'library.export': {
       if(new URLSearchParams(location.search).get('scene')!=='agent')return exportFolder(p.files);
@@ -99,6 +99,7 @@ async function dispatch(method,p) {
       return exportFolder(learning);
     }
     case 'library.restore':return importFolder();
+    case 'library.file.prune':return true;
     default:throw Error('未知操作 '+method);
   }
 }

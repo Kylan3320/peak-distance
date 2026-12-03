@@ -1,4 +1,6 @@
 import { icon } from './icons';
+import { permissionNames } from './agent-settings';
+import { uiIcon } from '@/shared/uiControls';
 const btn = (action: string, glyph: string, label: string) =>
   `<button type="button" class="icon-btn" data-act="${action}" aria-label="${label}" title="${label}">${icon(glyph)}</button>`;
 export const shell = `
@@ -32,25 +34,45 @@ export const shell = `
         <h3 id="firefox-title">Firefox 扩展</h3>
         <div class="settings-list"><details class="firefox-setting" name="settings-disclosure">
           <summary class="settings-row"><span>连接与配对</span><span id="receiver-status" role="status"></span>${icon('chevron')}</summary>
-          <div class="settings-detail">
-            <p id="pair-guide" role="status">在安卓 Firefox 打开 Peak Distance 扩展，将配对码粘贴到扩展的配对框中。</p>
-            <div class="vault-actions"><button type="button" data-receiver="copy">复制配对码</button><button type="button" data-receiver="open">去 Firefox 学习</button></div>
-            <div class="vault-actions"><button type="button" id="toggle-receiver" data-receiver="stop">停止接收</button><button type="button" data-receiver="revoke">撤销配对</button></div>
+          <div class="settings-detail pair-panel">
+            <div id="pair-daily" hidden>
+              <button type="button" class="settings-row switch-row" id="toggle-receiver" data-receiver="toggle" role="switch" aria-checked="false">接收收藏<span class="switch" aria-hidden="true"></span></button>
+              <button type="button" class="settings-row" data-receiver="manage">管理配对${icon('chevron')}</button>
+            </div>
+            <div id="pair-setup">
+              <button type="button" data-receiver="back" hidden>${icon('back')}返回连接设置</button>
+              <p id="pair-guide">将配对码粘贴到 Firefox 的 Peak Distance 扩展。</p>
+              <div class="vault-actions"><button type="button" data-receiver="copy">${uiIcon('copy')}复制配对码</button>
+                <button type="button" data-receiver="open" hidden>打开 Firefox 完成配对${uiIcon('external')}</button></div>
+              <div class="vault-actions" id="pair-revoke" hidden><button type="button" class="danger" data-receiver="revoke">撤销配对</button><button type="button" data-receiver="cancel" hidden>取消</button></div>
+            </div>
+            <p id="pair-feedback" role="status"></p>
           </div>
         </details></div>
       </section>
       <section class="settings-group" aria-labelledby="services-title">
         <h3 id="services-title">服务与数据</h3>
+        <div id="preference-retry" hidden><p role="alert"></p><button type="button">重试应用偏好</button></div>
         <div class="settings-list">
           <details name="settings-disclosure">
-            <summary class="settings-row" data-film="service"><span>应用内对话 AI</span><span class="service-state"></span>${icon('chevron')}</summary>
+            <summary class="settings-row" data-film="service"><span>AI 服务</span><span class="service-state"></span>${icon('chevron')}</summary>
             <div class="settings-detail inset-detail"><div id="settings-connection"></div></div>
           </details>
-          <details name="settings-disclosure" class="vault-setting">
-            <summary class="settings-row"><span>学习库</span>${icon('chevron')}</summary>
-            <div class="settings-detail inset-detail"><div class="vault-actions"><button type="button" data-vault="export">${icon('export')}导出整库</button><button type="button" data-vault="restore">${icon('restore')}从文件夹恢复</button></div>
-              <p class="vault-status" role="status" hidden></p></div>
+          <details name="settings-disclosure" class="access-setting">
+            <summary class="settings-row"><span>AI 访问权限</span>${icon('chevron')}</summary>
+            <div class="settings-detail inset-detail">
+              ${Object.entries(permissionNames).map(([id,label]) =>
+                `<label class="access-choice"><span>${label}</span><input type="checkbox" name="${id}" role="switch"></label>`).join('')}
+              <div class="access-review" hidden><p>请确认允许 AI 在这台设备上使用哪些内容。</p><button type="button">确认此设备的权限</button></div>
+            </div>
           </details>
+          ${([['learning','学习数据','词语、句子、知识点与学习笔记'],['usage','使用数据','对话、附件、生成结果与普通偏好']] as const).map(([kind,label,description]) =>
+            `<details name="settings-disclosure" class="vault-setting" data-kind="${kind}">
+            <summary class="settings-row"><span>${label}</span>${icon('chevron')}</summary>
+            <div class="settings-detail inset-detail"><p>${description}</p>
+              <div class="vault-actions"><button type="button" data-vault="export">${icon('export')}导出${label}</button><button type="button" data-vault="restore">${icon('restore')}恢复${label}</button></div>
+              <p class="vault-status" role="status" hidden></p></div>
+          </details>`).join('')}
         </div>
       </section>
     </div></dialog>

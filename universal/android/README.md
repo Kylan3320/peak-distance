@@ -1,8 +1,8 @@
 # Peak Distance 安卓
 
-当前 0.13 APK 负责接收收藏与已完成的问答、复习、回源、Obsidian 格式导出与恢复。Firefox 里的查词、常规和 AI 翻译、引用提问由扩展直接处理。APK 里已有的服务配置仅用于在 APK 内主动发起的对话。[双端交付与验收](../specs/android-v1-handoff.md) · [数据归属](../ARCHITECTURE.md)
+正式 APK 保存手机学习库与使用数据，并提供可调用工具的独立对话。Firefox 网页内的查词、翻译和引用提问由扩展处理。配置连接、使用模型和本机权限的规则见[安卓对话规格](../specs/android-agent-chat.md)，收藏与对话的导出界限见[分类备份](../specs/learning-flows.md#安卓-app-的学习库与导出)。
 
-安装扩展及首次配对见[安卓 Firefox 安装指南](../firefox/README.md)。在设置中复制配对码后，接收服务仅在本机运行，每次最长两小时，可从通知或设置停止。重新进入「去 Firefox 学习」可再次启动。
+打开「设置 → Firefox 扩展 → 连接与配对」完成首次连接。复制配对码后，首次认证成功前会保留指引。停止接收保留配对，撤销会使旧配对码失效。安装扩展及首次配对见[安卓 Firefox 安装指南](../firefox/README.md)。在设置中复制配对码后，接收服务仅在本机运行，每次最长两小时，可从通知或设置停止。重新进入「去 Firefox 学习」可再次启动。
 
 ## 下一版对话原型
 
@@ -33,8 +33,15 @@
 ```powershell
 node universal/android/tests/watch-check.mjs
 node universal/android/tests/library-check.mjs
+npx tsx universal/android/tests/agent-provider-check.ts
 node universal/android/tests/firefox-receiver-check.mjs
 ```
+
+### 本次手机安装与验证
+
+2026-12-03 的签名 APK 已在已授权的 2211133C 上覆盖原安装。手机与本地产物的 SHA-256 均为 `2b4f85f12e3d1c7404b680ad110b9abb492b3423b9a9023e623acd189960377d`。冷启动进入学习库，首次安装时间保留。正式界面受控回归验证了引用、取消、单次切换和历史重开；库检查验证了分类恢复、旧库迁移及附件读写。Android 模拟器另验了首次连通和系统录音权限的拒绝路径。
+
+真机用已配置的 OpenAI 发送公开搜索时连接超时。同机独立 HTTPS 检查在 TCP 连接阶段超时。此安装尚缺可用网络上的真实搜索引用及可打断语音通话验收，三家服务商的受控协议检查与真机账号实测分别记录。
 
 ### 历史 · 内嵌播放候选包
 

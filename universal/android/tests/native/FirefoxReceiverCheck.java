@@ -107,7 +107,8 @@ public final class FirefoxReceiverCheck {
         byte[] key = random(32);
         String token = URL64.encodeToString(key);
         AtomicInteger calls = new AtomicInteger();
-        CountDownLatch delivered = new CountDownLatch(1), commit = new CountDownLatch(1);
+        CountDownLatch delivered = new CountDownLatch(1), commit = new CountDownLatch(1),
+                confirmed = new CountDownLatch(1);
         FirefoxCommandServer server =
                 new FirefoxCommandServer(
                         token,
@@ -119,7 +120,7 @@ public final class FirefoxReceiverCheck {
                             if (!commit.await(3, TimeUnit.SECONDS))
                                 throw new AssertionError("no commit");
                             return FirefoxCommandServer.Answer.message(200, "saved", "已入库");
-                        });
+                        }, confirmed::countDown);
         CountDownLatch bound = new CountDownLatch(1);
         Thread listener =
                 new Thread(
@@ -161,7 +162,8 @@ public final class FirefoxReceiverCheck {
             char[] over = new char[256 * 1024 + 1];
             Arrays.fill(over, 'a');
             body(send(request, host, encrypt(key, new String(over)).toString()), 413);
-            if (calls.get() != 0) throw new AssertionError("unexpected dispatch");
+            if (calls.get() != 0 || confirmed.getCount() == 0)
+                throw new AssertionError("invalid requests must not confirm pairing");
             FutureTask<String> save =
                     new FutureTask<>(
                             () ->
@@ -178,6 +180,7 @@ public final class FirefoxReceiverCheck {
             commit.countDown();
             JSONObject envelope = body(save.get(3, TimeUnit.SECONDS), 200);
             JSONObject receipt = decrypt(key, envelope, valid.getString("iv"));
+            if (!confirmed.await(1, TimeUnit.SECONDS)) throw new AssertionError("unconfirmed receipt");
             if (!"saved".equals(receipt.getString("status"))
                     || !"已入库".equals(receipt.getString("message")))
                 throw new AssertionError("reply mismatch");

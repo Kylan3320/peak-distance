@@ -10,7 +10,7 @@ export interface KnowledgeRecord {
   title: string;
   body: string;
   language: string;
-  source: SourceDescriptor;
+  source: SourceDescriptor | { sourceType: 'chat'; sourceKey: string; title: string; url: ''; video?: never };
   quotes: MaterialBlock[];
   origin: { type?: 'answer'; chatId: string; messageId: string } | TranslationOrigin;
   createdAt: number;

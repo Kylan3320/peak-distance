@@ -11,7 +11,7 @@ const root = fileURLToPath(new URL('../../../', import.meta.url));
 const { outputFiles } = await build({
   stdin: {
     contents:
-      "import * as mobile from './universal/android/web/library'; import { createFirefoxHandler } from './universal/android/web/firefox-commands'; import * as desktop from './lib/vault/fs'; Object.assign(window,{mobile,desktop,createFirefoxHandler});",
+      "import * as mobile from './universal/android/web/library'; import { answerPoint } from './universal/android/web/chat-record'; import { createFirefoxHandler } from './universal/android/web/firefox-commands'; import * as desktop from './lib/vault/fs'; Object.assign(window,{mobile,desktop,createFirefoxHandler,answerPoint});",
     resolveDir: root,
   },
   bundle: true,
@@ -74,6 +74,16 @@ try {
         ask() {},
         notify() {},
         async call(method, payload) {
+          if (method === 'library.file.prune') return {};
+          if (method === 'library.file.store') {
+            const bytes = Uint8Array.from(atob(payload.base64), char => char.charCodeAt(0));
+            const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+            const id = Array.from(hash, b => b.toString(16).padStart(2,'0')).join('');
+            (window.assets ??= {})[id] = payload.base64;
+            return {id,name:payload.name,mime:payload.mime,size:bytes.length};
+          }
+          if (method === 'library.file.read') return {base64:window.assets[payload.id]};
+          if (method === 'library.file.save') return {saved:!!window.assets[payload.id]};
           if (method === 'library.export') {
             window.files = payload.files;
             return { folder: 'test' };
@@ -593,9 +603,111 @@ try {
   });
   assert.deepEqual(detected,{idMatches:true,count:2,mode:'auto',service:'ai:openai',language:'en',
     translation:'天气会变。',legacy:'zh-Hans',skipped:true,post:'帖子译文'});
-  console.log(
-    'Android library: IDB upgrade, desktop exchange, ordered archive, duplicate receipts, immutable citations and deletion replay after restore passed.',
-  );
+  const origin = await start(files);
+  const pair = await origin.evaluate(async () => {
+    const file = await lib.storeFile({name:'sales.csv',mime:'text/csv',base64:btoa('name,amount\nA,41')});
+    const plot = await lib.storeFile({name:'plot.png',mime:'image/png',base64:'iVBORw0KGgo='});
+    const chat = {id:'plain', title:'实际计算', source:null, sourceKey:null, activeSnapshotVersion:null,
+      snapshots:[], updatedAt:444, messages:[
+        {id:'question',role:'user',turnId:'t',at:443,text:'Compare figures.',files:[file],agent:{mode:'analysis',provider:'openai',fileIds:[file.id]}},
+        {id:'answer',role:'assistant',state:'done',turnId:'t',at:444,text:'A rose by 41. Private rest of the conversation.',
+          files:[plot],sources:[{kind:'file',id:file.id,title:file.name,location:'A2'}],
+          searchSuggestions:'<style>li{display:block}</style>\n<a href="https://example.org/search">Search</a>'},
+      ]};
+    await lib.saveChat(chat);
+    const point = answerPoint(chat,'answer','A rose by 41.');
+    await lib.savePoint(point);
+    const words = await lib.lookup('library', '外部词条笔记', 'plain');
+    const hits = await lib.lookup('chats', 'figures', 'chat1');
+    const own = await lib.lookup('chats', 'figures', 'plain');
+    const opened = lib.openLearning(words[0].source.id) && document.querySelector('.book-expression[aria-expanded=true]')?.textContent === 'word';
+    await lib.exportLibrary('usage', {active:'openai', theme:'classic', uiLanguage:'ja',apiKey:'key-PRIVATE',
+      grants:{web:true},pairingCode:'pair-PRIVATE',profiles:{openai:{model:'chosen',apiKey:'key-PRIVATE',baseUrl:'https://private.test',reasoningEffort:'high'},custom:{model:'bad?value'}}});
+    const usage = window.files;
+    await lib.removeChat('plain');
+    await lib.exportLibrary('learning');
+    return {learning:window.files,usage,pointId:point.id,assets:window.assets,file,plot,opened,own,hits};
+  });
+  assert.equal(pair.opened,true);
+  assert.deepEqual(pair.own,[]);
+  assert.deepEqual(pair.hits[0].source,{kind:'chat',id:'question',title:'实际计算',location:'plain',quote:'Compare figures.'});
+  assert.match(pair.learning['知识点.md'],/A rose by 41\./);
+  assert.match(pair.learning['知识点.md'],/Compare figures\./);
+  assert.match(pair.learning['知识点.md'],/sales\.csv · A2/);
+  assert.doesNotMatch(JSON.stringify(pair.learning),/Private rest|对话\/|材料\/|iVBOR|偏好\.md/);
+  assert.doesNotMatch(JSON.stringify(pair.usage),/key-PRIVATE|pair-PRIVATE|private\.test|grants|bad\?value|生词本\.md|知识点\.md|外部词条笔记/);
+  const desktopLearning = await origin.evaluate(async files => {
+    const root = await navigator.storage.getDirectory();
+    for (const [path,text] of Object.entries(files)) {
+      const parts = path.split('/');
+      let dir = root;
+      for (const name of parts.slice(0,-1)) dir = await dir.getDirectoryHandle(name,{create:true});
+      const handle = await dir.getFileHandle(parts.at(-1),{create:true});
+      const out = await handle.createWritable(); await out.write(text); await out.close();
+    }
+    const scan = await desktop.scanVault(root);
+    return {broken:scan.broken, points:scan.knowledge.map(k => k.record), chats:scan.chats.length};
+  },pair.learning);
+  assert.deepEqual(desktopLearning.broken,[]);
+  assert.equal(desktopLearning.chats,0);
+  assert.equal(desktopLearning.points.find(k => k.id === pair.pointId).source.sourceType,'chat');
+  const apply = (p,kind,backup) => p.evaluate(async ([kind,backup]) => {
+    window.files = backup;
+    try { return await lib.restoreLibrary(kind); } catch (error) { return error.message; }
+  }, [kind,backup]);
+  const target = await start();
+  assert.match(await apply(target,'usage',pair.learning),/使用数据备份/);
+  const before = await target.evaluate(async item => {await lib.saveSentence(item); return lib.identity();},other);
+  const corrupted = structuredClone(pair.usage);
+  delete corrupted[Object.keys(corrupted).find(path => path.startsWith('对话/') && corrupted[path].includes('id: plain'))];
+  assert.match(await apply(target,'usage',corrupted),/缺少对话/);
+  assert.equal(await target.evaluate(() => lib.pendingPreferences()),null);
+  assert.equal(await target.evaluate(() => lib.listChats().length),0);
+  assert.equal(await apply(target,'usage',pair.usage),'使用数据已恢复');
+  assert.match(await apply(target,'usage',pair.usage),/现有记录已保留/);
+  const recovered = await target.evaluate(async ({assets,file,item}) => {
+    window.assets = assets;
+    const chat = lib.listChats().find(c => c.id === 'plain');
+    const copy = await lib.readFile(chat.messages[0].files[0].id);
+    const saved = await lib.saveFile(chat.messages[1].files[0].id);
+    return {copy, saved, file, refs:chat.messages[1].sources, widget:chat.messages[1].searchSuggestions, op:chat.messages[0].agent,
+      prefs:lib.pendingPreferences(), learned:lib.hasSentence(item),vault:lib.identity()};
+  },{assets:pair.assets,file:pair.file,item:other});
+  assert.equal(recovered.copy.base64,pair.assets[pair.file.id]);
+  assert.equal(recovered.saved,true);
+  assert.equal(recovered.refs[0].id,pair.file.id);
+  assert.equal(recovered.widget,'<style>li{display:block}</style>\n<a href="https://example.org/search">Search</a>');
+  assert.deepEqual(recovered.op.fileIds,[pair.file.id]);
+  assert.equal(recovered.learned,true);
+  assert.equal(recovered.vault,before);
+  assert.deepEqual(recovered.prefs,{active:'openai',theme:'classic',uiLanguage:'ja',profiles:{openai:{model:'chosen',reasoningEffort:'high'}}});
+  // Recover a committed but not yet applied preference update after web process interruption.
+  await target.reload(); await mount(target);
+  assert.deepEqual(await target.evaluate(() => lib.pendingPreferences()),recovered.prefs);
+  await target.evaluate(() => lib.confirmPreferencesApplied());
+  assert.equal(await target.evaluate(() => lib.pendingPreferences()),null);
+
+  const split = await start();
+  // Choose one category of the real pre-split exchange folder, including renamed conversation and notes.
+  assert.equal(await apply(split,'usage',files),'使用数据已恢复');
+  const oldChats = await split.evaluate(() => lib.listChats());
+  assert.equal(oldChats.length,1);
+  assert.equal(await split.evaluate(item => lib.hasWord(item),first),false);
+  assert.equal(await apply(split,'learning',pair.learning),'学习数据已恢复');
+  assert.deepEqual(await split.evaluate(() => lib.listChats()),oldChats);
+  assert.equal(await split.evaluate(id => lib.hasPoint(id),pair.pointId),true);
+  assert.match(await apply(split,'learning',files),/现有记录已保留/);
+  assert.equal(await split.evaluate(() => lib.preference().defaultComprehensionLang),'fr');
+  const racing = await start();
+  await racing.evaluate(item => { window.newSave = item; },other);
+  assert.match(await apply(racing,'learning',files),/现有记录已保留/);
+  assert.equal(await racing.evaluate(item => lib.hasSentence(item),other),true);
+  assert.equal(await racing.evaluate(item => lib.hasWord(item),first),false);
+  const learnOnly = await start();
+  assert.equal(await apply(learnOnly,'learning',files),'学习数据已恢复');
+  assert.equal(await learnOnly.evaluate(item => lib.hasWordContext(item),first),true);
+  assert.equal(await learnOnly.evaluate(() => lib.listChats().length),0);
+  console.log('Android library: desktop exchange, old database migration, independent backups, interrupted restores, scoped lookups, message files, excerpts and Firefox replay passed.');
 } finally {
   await browser?.close();
   server.close();

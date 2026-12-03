@@ -9,16 +9,22 @@ import {
   type AiProfile,
   type AiProvider,
   type AiReasoningEffort,
-  type AiServices,
 } from '@/shared/aiConfig';
+import { openAiModels, sameEndpoint, withModel } from '@/shared/aiSettingsView';
+import { runAgentTurn, agentCapabilities, type AgentMode } from './agent-provider';
+import { readAgentPermissions, type SettingsTarget } from './agent-settings';
+import { isSearchSuggestions } from '@/shared/chat';
+import { mountSearchSuggestions } from './search-suggestions';
+import { voiceSession, readDeepSeekAnswer, type Transcript, type VoiceProvider } from './voice';
 import {
-  aiSettingsMarkup,
-  mountAiSettings,
-  openAiModels,
-  sameEndpoint,
-  withModel,
-} from '@/shared/aiSettingsView';
-import { buildAiRequest, parseAiResponse } from '@/lib/aiTransport';
+  inferMode,
+  linkedBody,
+  modeLabels,
+  namedProvider,
+  offerText,
+  resultsMarkup,
+  type Mode,
+} from './chat-agent-ui';
 import {
   buildChatMessages,
   buildSegments,
@@ -27,6 +33,7 @@ import {
   historyForTurn,
   parseAnswerCitations,
   refreshChatHistory,
+  type ChatFileRef,
   type ChatMessageRecord,
   type ChatRecord,
   type MaterialSnapshotRecord,
@@ -36,7 +43,6 @@ import { chatToVaultRecord, type VaultChatRecord } from '@/shared/vault';
 import { appendTurn, answerPoint, attach } from './chat-record';
 import type { LibraryItem, MobileChat, mountLibrary } from './library';
 import { fmtClock } from '@/shared/cues';
-import { localize } from '@/shared/i18n';
 import { uiIcon } from '@/shared/uiControls';
 import { captureModelMenu, enableHistorySwipe } from './chat-motion';
 
@@ -59,11 +65,11 @@ interface ChatContext {
   call: Call;
   notify(message: string): void;
   openSource(item: LibraryItem): void;
-  openSettings(): void;
+  openSettings(target?: SettingsTarget): Promise<boolean>;
+  openLearning?(id: string): boolean;
   currentCue?(): ChatItem | null;
   cues?(): ChatItem[];
-  library: Pick<ReturnType<typeof mountLibrary>, 'ready' | 'listChats' | 'saveChat' | 'finishAnswer' |
-    'removeChat' | 'hasPoint' | 'savePoint' | 'removePoint' | 'chatNotes'>;
+  library: ReturnType<typeof mountLibrary>;
 }
 
 type Profile = Omit<AiProfile, 'apiKey'> & { configured?: boolean };
@@ -78,13 +84,16 @@ const escapeHtml = (s: unknown) =>
   );
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const uid = () => crypto.randomUUID();
+const waveform =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4m4-8v12m4-15v18m4-15v12m4-8v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 const effortNames = { '': '默认', off: '关闭', low: '低', high: '高', max: '最高' };
 const icons = (action: string, glyph: Parameters<typeof uiIcon>[0], label: string, extra = '') =>
   `<button type="button" class="pdc-icon" data-action="${action}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}" ${extra}>${uiIcon(glyph)}</button>`;
 function profileFor(state: Services, id: AiProvider): Profile {
-  if (state.profiles[id]) return state.profiles[id]!;
   const base = defaultAiProfile(id);
-  return id === 'openai' ? { ...base, model: 'gpt-6.1-sol', reasoningEffort: 'high' } : base;
+  return state.profiles[id]
+    ? { ...base, ...state.profiles[id] }
+    : { ...base, ...(id === 'openai' ? { model: 'gpt-6.1-sol', reasoningEffort: 'high' as const } : {}) };
 }
 function asConfig(profile: Profile): AiProfile {
   return { ...profile, apiKey: '' };
@@ -132,7 +141,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
   }
   const updateState = (state: Services) => {
     services = state;
-    document.dispatchEvent(new Event('learningserviceschange'));
+    document.dispatchEvent(new CustomEvent('learningserviceschange', { detail: state }));
     render();
   };
   async function saveProfile(provider: AiProvider, next: Profile, newKey = '', requireKey = false) {
@@ -141,102 +150,13 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
     if (error) throw Error(error);
     updateState(await call('learning.save', { provider, profile: next, newKey, requireKey }));
   }
-  // The extension editor only needs a presence marker for a key already held by Android.
-  // The native layer resolves it against the saved provider, protocol and endpoint.
-  const savedKey = 'stored-' + uid();
-  function editorServices(): AiServices {
-    const profiles: AiServices['profiles'] = {};
-    for (const provider of Object.keys(AI_PRESETS) as AiProvider[]) {
-      if (provider !== services.active && !services.profiles[provider]) continue;
-      const profile = profileFor(services, provider);
-      profiles[provider] = { ...asConfig(profile), apiKey: profile.configured ? savedKey : '' };
+  document.addEventListener('learningserviceschange', (event) => {
+    const state = (event as CustomEvent<Services>).detail;
+    if (state) {
+      services = state;
+      if (ready) render();
     }
-    return { active: services.active, profiles };
-  }
-  function mountSettings(container: HTMLElement, onSaved?: () => void) {
-    const editor = document.createElement('div');
-    editor.className = 'plugin-ai-settings';
-    editor.dataset.pdTheme = document.documentElement.dataset.pdTheme || '';
-    container.replaceChildren(editor);
-    const root = editor.attachShadow({ mode: 'open' });
-    root.innerHTML =
-      '<link rel="stylesheet" href="styles/theme.css"><link rel="stylesheet" href="styles/connection.css">' +
-      aiSettingsMarkup;
-    localize(root);
-    const fields = root.getElementById('ai-fields')!;
-    const key = root.getElementById('key') as HTMLInputElement;
-    const provider = root.getElementById('ai-provider') as HTMLSelectElement;
-    const url = root.getElementById('ai-url') as HTMLInputElement;
-    const protocol = root.getElementById('ai-protocol') as HTMLSelectElement;
-    fields.append(root.getElementById('save')!);
-    key.autocapitalize = 'none';
-    let saved = false;
-    const controls = mountAiSettings(root.getElementById('ai-settings') as HTMLDetailsElement, {
-      read: async () => ({ aiServices: editorServices() }),
-      // Android makes the HTTPS request in the native service; no browser host grant is needed.
-      authorize: async () => true,
-      write: async (next) => {
-        const cleared = (Object.keys(next.profiles) as AiProvider[]).find(
-          (id) => services.profiles[id]?.configured && !next.profiles[id]?.apiKey,
-        );
-        if (cleared) updateState(await call('learning.clear', { provider: cleared }));
-        else {
-          const { apiKey, ...profile } = next.profiles[next.active]!;
-          await saveProfile(next.active, profile, apiKey === savedKey ? '' : apiKey, true);
-          saved = true;
-        }
-        // Return only presence markers to the shared component once the new secret has been stored.
-        next.profiles = editorServices().profiles;
-      },
-    });
-    function updateHint() {
-      const previous = services.profiles[provider.value as AiProvider];
-      key.placeholder =
-        previous?.configured &&
-        sameEndpoint(previous, { protocol: protocol.value as AiProfile['protocol'], baseUrl: url.value })
-          ? '已保存，可替换'
-          : '粘贴 API Key';
-    }
-    root.addEventListener('change', updateHint);
-    url.addEventListener('input', updateHint);
-    root.addEventListener(
-      'keydown',
-      (event) => {
-        if (
-          !(event instanceof KeyboardEvent) ||
-          event.key !== 'Escape' ||
-          (CSS.supports('selector(select:open)') && root.querySelector('select:open'))
-        )
-          return;
-        event.preventDefault();
-        event.stopPropagation();
-        container.closest('dialog')?.dispatchEvent(new Event('cancel', { cancelable: true }));
-      },
-      true,
-    );
-    new MutationObserver(() => {
-      if (!editor.isConnected) return;
-      updateHint();
-      if (saved && fields.hidden) {
-        saved = false;
-        if (onSaved) onSaved();
-        else notify('AI 配置已保存');
-      }
-    }).observe(root.getElementById('ai-card')!, {
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['hidden'],
-    });
-    const load = () => {
-      if (!editor.isConnected) return;
-      controls.load({ aiServices: editorServices() });
-      controls.show(true);
-      if (fields.hidden) root.getElementById('ai-view')!.click();
-      updateHint();
-    };
-    if (ready) load();
-    else void serviceReady.then(load).catch(() => controls.report('设置读取失败，请重新打开设置重试'));
-  }
+  });
   function makeDialog(label: string, className: string) {
     const dialog = document.createElement('dialog');
     dialog.setAttribute('aria-label', label);
@@ -255,8 +175,6 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
   }
   const question = makeDialog('字幕提问', 'pdc-dialog pdc-question');
   const history = makeDialog('历史对话', 'pdc-dialog pdc-history');
-  const service = makeDialog('AI 服务', 'pdc-dialog pdc-service');
-  service.id = 'cinema-service';
   const page = document.createElement('div');
   page.className = 'pdc-page';
   host.append(page);
@@ -269,10 +187,57 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
   let preview = false,
     deleting = '';
   let submitting = false;
-  const pending = new Map<string, { id: string; stopped: boolean }>();
+  interface Operation {
+    id: string;
+    stopped: boolean;
+    controller: AbortController;
+    status: string;
+    liveText: string;
+    voice?: ReturnType<typeof voiceSession>;
+  }
+  const pending = new Map<string, Operation>();
+  const drafts = new WeakMap<ChatRecord, { files: ChatFileRef[]; mode: Mode }>();
+  function draftFor(record = active) {
+    let d = drafts.get(record);
+    if (!d) {
+      d = { files: [], mode: 'auto' };
+      drafts.set(record, d);
+    }
+    return d;
+  }
+  let expanded = false;
+  let reading: AbortController | undefined;
+  const imageUrls = new Map<string, string>();
+  let imageOwner = '';
+  async function previewImages(root: HTMLElement) {
+    if (imageOwner !== active.id) {
+      for (const url of imageUrls.values()) URL.revokeObjectURL(url);
+      imageUrls.clear();
+      imageOwner = active.id;
+    }
+    for (const img of root.querySelectorAll<HTMLImageElement>('img[data-image-id]')) {
+      const id = img.dataset.imageId!;
+      let url = imageUrls.get(id);
+      if (!url) {
+        try {
+          const f = await library.readFile(id);
+          if (!img.isConnected) continue;
+          const bytes = Uint8Array.from(atob(f.base64), (ch) => ch.charCodeAt(0));
+          url = imageUrls.get(id) || URL.createObjectURL(new Blob([bytes], { type: f.mime }));
+          imageUrls.set(id, url);
+        } catch {
+          img.alt = '图片暂时无法读取';
+          continue;
+        }
+      }
+      img.src = url;
+    }
+  }
   const unsaved = new Map<string, VaultChatRecord>();
   const current = () => (question.open ? question : page);
-  enableHistorySwipe(history, () => current().querySelector<HTMLElement>('[data-action=history]')?.focus({preventScroll:true}));
+  enableHistorySwipe(history, () =>
+    current().querySelector<HTMLElement>('[data-action=history]')?.focus({ preventScroll: true }),
+  );
   const findSnapshot = (record: VaultChatRecord, version: number | null | undefined) =>
     record.snapshots.find((s) => s.version === version);
   function stamp(item: LibraryItem) {
@@ -285,21 +250,19 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
   function pointId(messageId: string) {
     return 'answer-' + active.id + '-' + messageId;
   }
-  function revealService() {
+  async function revealService(provider?: AiProvider) {
     menu = null;
-    if (service.open) return;
-    service.innerHTML = `<div class="sheet-grip"></div><header class="service-bar"><h2>AI 服务</h2>${icons('close-service', 'close', '关闭 AI 服务')}</header><section></section>`;
-    service.showModal();
-    mountSettings(service.querySelector('section')!, () => closeService());
-  }
-  function closeService() {
-    service.close();
-    service.replaceChildren();
-    render();
+    if (history.open) history.close();
+    const saved = await context.openSettings({ section: 'service', provider });
+    if (saved) {
+      services = await call('learning.services', {});
+      render();
+    }
+    return saved;
   }
   function editableChat(stored?: MobileChat): ChatRecord {
     if (!stored) return emptyChat();
-    const {localDraft, ...record} = structuredClone(stored);
+    const { localDraft, ...record } = structuredClone(stored);
     const edit: ChatRecord = { ...record, draft: localDraft?.question || '', pendingQuote: null };
     if (localDraft) attach(edit, localDraft.item);
     return edit;
@@ -329,33 +292,37 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
     const record = active;
     if (m.role === 'user') {
       const snapshot = findSnapshot(record, m.snapshotVersion);
-      return `<article class="pdc-user"><p>${escapeHtml(m.text)}</p>${snapshot ? citation(snapshot, m.quote, m.id) : ''}</article>`;
+      return `<article class="pdc-user" data-message-id="${escapeHtml(m.id)}"><p>${escapeHtml(m.text)}</p>${snapshot ? citation(snapshot, m.quote, m.id) : ''}${resultsMarkup(m)}</article>`;
     }
     const busy = pending.get(record.id)?.id === m.requestId;
     const stopped = pending.get(record.id)?.stopped;
     const state = m.state === 'streaming' && !busy ? 'interrupted' : m.state;
     const q = record.messages.find((u) => u.role === 'user' && u.turnId === m.turnId);
     const mat = findSnapshot(record, q?.snapshotVersion);
-    const text = m.text
-      ? parseAnswerCitations(m.text)
-          .map((t) => {
-            if (t.type === 'text') return escapeHtml(t.text);
-            return toItem(mat, undefined, t.id) && mat?.blocks.some((b) => b.id === t.id)
-              ? `<button class="pdc-cite-btn" type="button" data-block="${escapeHtml(t.id)}" data-origin="${escapeHtml(q?.id)}">[${escapeHtml(t.id)}]</button>`
-              : '[' + escapeHtml(t.id) + ']';
-          })
-          .join('')
-      : '';
+    const text = linkedBody(m, (slice) =>
+      parseAnswerCitations(slice)
+        .map((t) => {
+          if (t.type === 'text') return escapeHtml(t.text);
+          return toItem(mat, undefined, t.id) && mat?.blocks.some((b) => b.id === t.id)
+            ? `<button class="pdc-cite-btn" type="button" data-block="${escapeHtml(t.id)}" data-origin="${escapeHtml(q?.id)}">[${escapeHtml(t.id)}]</button>`
+            : '[' + escapeHtml(t.id) + ']';
+        })
+        .join(''),
+    );
     let status = '';
-    if (state === 'streaming') status = stopped ? '正在停止…' : '正在回答…';
+    if (state === 'streaming')
+      status = stopped ? '正在停止…' : pending.get(record.id)?.status || '正在回答…';
     if (state === 'interrupted') status = '回答已中断。';
     if (state === 'stopped') status = '已停止。';
     if (state === 'error') status = m.errorKind || '请求失败，请重试。';
     const retry = ['interrupted', 'stopped', 'error'].includes(state || '') && !busy;
     const saved = library.hasPoint(pointId(m.id));
-    return `<article class="pdc-answer"><p>${text}</p>${status ? `<span role="status">${escapeHtml(status)}</span>` : ''}
-      ${retry ? `<div><button type="button" data-retry="${escapeHtml(m.id)}">重试</button><button type="button" data-action="service">服务设置</button></div>` : ''}
-      ${m.state === 'done' && mat ? icons('point', saved ? 'saved' : 'bookmark', saved ? '移除知识点' : '收藏知识点', `data-id="${escapeHtml(m.id)}" aria-pressed="${saved}"`) : ''}</article>`;
+    return `<article class="pdc-answer" data-message-id="${escapeHtml(m.id)}" data-answer="${escapeHtml(m.id)}"><p>${text || (busy ? escapeHtml(pending.get(record.id)?.liveText || '') : '')}</p>${resultsMarkup(m)}${m.searchSuggestions ? '<div class="pd-search-suggestions"></div>' : ''}${status ? `<span role="status">${escapeHtml(status)}</span>` : ''}
+      ${m.text.includes('访问权限中开启') || m.text.includes('读取学习库已关闭') ? '<button type="button" data-action="permissions">AI 访问权限</button>' : ''}
+      ${retry ? `<div><button type="button" data-retry="${escapeHtml(m.id)}">${m.agent?.provider && !profileFor(services, m.agent.provider as AiProvider).configured ? '配置并继续' : '重试'}</button>${m.errorKind?.includes('麦克风')?'':'<button type="button" data-action="service">服务设置</button>'}</div>` : ''}
+      ${m.agent?.handoff === 'live' && m.id === record.messages.at(-1)?.id && services.active === 'deepseek' ? '<button type="button" data-action="dictate">录音转文字</button>' : ''}
+      ${m.agent?.provider === 'deepseek' && m.state === 'done' && !m.agent.handoff ? icons('read-answer', 'speaker', '朗读回答', `data-id="${escapeHtml(m.id)}"`) : ''}
+      ${m.state === 'done' && !m.agent?.handoff ? icons('point', saved ? 'saved' : 'bookmark', saved ? '移除知识点' : '收藏知识点', `data-id="${escapeHtml(m.id)}" aria-pressed="${saved}"`) : ''}</article>`;
   }
   function modelOptions() {
     const p = profile(),
@@ -369,8 +336,8 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
   function menuHtml() {
     if (!menu) return '';
     if (menu === 'tools')
-      return `<div class="pdc-menu pdc-tools">${context.currentCue?.() ? '<button type="button" data-action="attach-current">引用当前字幕</button>' : ''}
-      ${context.cues?.().length ? '<button type="button" data-action="choose-cue">选择字幕</button>' : '<span>观看有字幕的视频后可在此引用。</span>'}</div>`;
+      return `<div class="pdc-menu pdc-tools pd-tool-menu"><button type="button" data-action="pick-files">${uiIcon('folder')}添加文件</button>${(['image', 'search', 'library'] as const).map((id) => `<button type="button" data-mode="${id}">${uiIcon(id === 'search' ? 'globe' : id === 'library' ? 'library' : 'article')}${modeLabels[id]}</button>`).join('')}${context.currentCue?.() ? '<button type="button" data-action="attach-current">引用当前字幕</button>' : ''}
+      ${context.cues?.().length ? '<button type="button" data-action="choose-cue">选择字幕</button>' : ''}</div>`;
     if (menu === 'cues')
       return `<div class="pdc-menu pdc-tools">${picker.map((item, i) => `<button type="button" data-cue="${i}"><time>${fmtClock(item.startMs)}</time>${escapeHtml(item.text)}</button>`).join('')}</div>`;
     const p = profile();
@@ -393,9 +360,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
     const caret = old?.selectionStart || 0;
     const oldLog = root.querySelector('.pdc-log');
     const logOffset =
-      oldLog && oldLog.scrollHeight - oldLog.clientHeight - oldLog.scrollTop > 40
-        ? oldLog.scrollTop
-        : null;
+      oldLog && oldLog.scrollHeight - oldLog.clientHeight - oldLog.scrollTop > 40 ? oldLog.scrollTop : null;
     const p = profile(),
       mat = findSnapshot(active, active.activeSnapshotVersion);
     const ref = mat ? toItem(mat, active.pendingQuote || undefined) : null;
@@ -412,30 +377,43 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
         : mat.label === '跨字幕选段'
           ? '想问这段什么？'
           : '想问这句什么？';
-    const currentRequest = pending.get(active.id);
+    const currentRequest = pending.get(active.id),
+      draft = draftFor();
+    const hasInput = !!active.draft.trim() || !!draft.files.length;
+    const isExpanded = expanded || hasInput || !!menu || draft.mode !== 'auto' || !!mat;
     const label = modelOptions().find(([id]) => id === p.model)?.[1] || p.model;
     const note = active.id && library.chatNotes?.(active.id);
     root.innerHTML = `<header class="pdc-head">${question.open ? icons('return', 'back', '返回') : icons('history', 'paragraph', '历史对话')}
-      <h1>${active.messages.length ? escapeHtml(active.title) : ''}</h1>${question.open ? icons('history', 'paragraph', '历史对话') : ''}${active.messages.length ? icons('new', 'new', '新对话') : ''}</header>
+      <h1>${active.messages.length ? escapeHtml(active.title) : ''}</h1>${!question.open && !active.messages.length ? icons('settings', 'settings', '设置') : ''}${question.open ? icons('history', 'paragraph', '历史对话') : ''}${active.messages.length ? icons('new', 'new', '新对话') : ''}</header>
       <div class="pdc-log ${active.messages.length ? '' : 'pdc-empty'}" role="log" aria-label="对话记录">
       ${active.messages.length ? active.messages.map(messageHtml).join('') : `<div><h2>${prompt}</h2>${suggestions.map((q) => `<button type="button" data-suggestion="${q}">${q}</button>`).join('')}</div>`}
       ${note ? `<details class="pdc-citation"><summary>我的笔记</summary><p>${escapeHtml(note)}</p></details>` : ''}
       ${unsaved.has(active.id) ? '<button type="button" data-action="persist">回答尚未写入本机，重新保存</button>' : ''}</div>
-      <form class="pdc-composer">${menuHtml()}${
+      <form class="pdc-composer pd-agent-composer ${isExpanded ? 'expanded' : ''}">${menuHtml()}${draft.files.length || draft.mode !== 'auto' ? `<div class="pd-drafts">${draft.files.map((f) => `<button type="button" data-drop="${escapeHtml(f.id)}" aria-label="移除 ${escapeHtml(f.name)}">${uiIcon('article')}${escapeHtml(f.name)}${uiIcon('close')}</button>`).join('')}${draft.mode !== 'auto' ? `<button type="button" data-mode="auto">${modeLabels[draft.mode]}${uiIcon('close')}</button>` : ''}</div>` : ''}${
         mat
           ? `<div class="pdc-attachment"><button type="button" data-action="preview" aria-expanded="${preview}">${uiIcon('paragraph')}<span>${escapeHtml(ref?.word || ref?.text || mat.label)}</span>${ref?.startMs !== undefined ? '<time>' + fmtClock(ref.startMs) + '</time>' : ''}${uiIcon('expand')}</button>${icons('detach', 'close', '移除引用')}</div>
         ${preview ? `<div class="pdc-preview"><p>${escapeHtml(ref?.text || mat.blocks.map((b) => b.text).join('\n'))}</p>${ref ? `<button type="button" data-origin="">${ref.videoId ? '回到原句' : '打开原文'}</button>` : ''}</div>` : ''}`
           : ''
       }
       <div class="pdc-shell"><textarea rows="1" maxlength="4000" aria-label="输入问题" placeholder="发消息">${escapeHtml(active.draft)}</textarea>
-      ${context.cues ? icons('tools', 'add', '添加引用', `aria-expanded="${menu === 'tools' || menu === 'cues'}"`) : ''}
+      ${icons('tools', 'add', '附件与工具', `aria-expanded="${menu === 'tools' || menu === 'cues'}"`)}
       <button type="button" class="pdc-model-button" data-action="models" aria-label="调整模型与推理强度" aria-expanded="${menu === 'models'}"><span>${escapeHtml(label)}</span>${p.reasoningEffort ? `<small>· ${effortNames[p.reasoningEffort]}</small>` : ''}${uiIcon('expand')}</button>
       ${supportsAiFast(p) ? icons('fast', 'bolt', 'Fast 按更高费率计费', `aria-pressed="${p.serviceTier === 'fast'}"`) : ''}
-      ${currentRequest ? icons('stop', 'stop', '停止回答') : `<button type="submit" class="pdc-send" aria-label="发送" ${active.draft.trim() && !submitting ? '' : 'disabled'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7m-7-7v15"/></svg></button>`}</div></form>`;
+       ${currentRequest?.voice ? `<button type="button" data-action="end-voice" aria-label="${currentRequest.status === '正在录音' ? '完成录音' : '结束通话'}">${uiIcon('stop')}</button>` : currentRequest ? icons('stop', 'stop', '停止回答') : `<button type="button" data-action="voice" class="pdc-icon" aria-label="开始语音" ${hasInput ? 'hidden' : ''}>${waveform}</button><button type="submit" class="pdc-send" aria-label="发送" ${hasInput ? '' : 'hidden'} ${!submitting ? '' : 'disabled'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7m-7-7v15"/></svg></button>`}</div></form>`;
     const log = root.querySelector('.pdc-log')!;
     log.scrollTop = logOffset ?? log.scrollHeight;
     settleMenu();
-    if (editing && !service.open && !history.open) {
+    void previewImages(root);
+    for (const target of root.querySelectorAll<HTMLElement>('.pd-search-suggestions')) {
+      const message = active.messages.find(
+        (m) => m.id === target.closest<HTMLElement>('[data-answer]')?.dataset.answer,
+      );
+      if (message?.searchSuggestions)
+        mountSearchSuggestions(target, message.searchSuggestions, (url) => {
+          void call('open.link', { url }).catch((e) => notify(errorText(e)));
+        });
+    }
+    if (editing && !history.open) {
       const input = root.querySelector('textarea')!;
       input.focus({ preventScroll: true });
       input.setSelectionRange(caret, caret);
@@ -480,8 +458,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
     callback?.(resume);
   }
   function back() {
-    if (service.open) closeService();
-    else if (history.open) history.close();
+    if (history.open) history.close();
     else if (menu && (question.open || page.getClientRects().length)) {
       menu = null;
       render();
@@ -509,96 +486,345 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
       throw Error('保存回答失败：' + errorText(e));
     }
   }
-  async function request(record: VaultChatRecord, answerId: string, p: Profile, provider: AiProvider) {
+  function quoteExcerpt(q: ChatMessageRecord, record: VaultChatRecord) {
+    const mat = q.snapshotVersion ? findSnapshot(record, q.snapshotVersion) : undefined;
+    const block = mat?.blocks.find((b) => q.quote?.blockIds.includes(b.id));
+    return (block?.text || q.quote?.expression || '').trim().slice(0, 360);
+  }
+  function supported(mode: Mode, provider: AiProvider) {
+    const capability = agentCapabilities(provider, profileFor(services, provider));
+    if (mode === 'search') return capability.web;
+    if (mode === 'dictation') return provider === 'deepseek' && capability.voice;
+    if (mode === 'live' || mode === 'image' || mode === 'analysis' || mode === 'library')
+      return capability[mode];
+    return true;
+  }
+  function destinations(mode: Mode) {
+    return (['openai', 'gemini', 'deepseek'] as AiProvider[]).filter((p) => supported(mode, p));
+  }
+  async function request(record: VaultChatRecord, answerId: string) {
     const a = record.messages.find((m) => m.id === answerId)!;
     const q = record.messages.find((m) => m.role === 'user' && m.turnId === a.turnId)!;
-    const mat = findSnapshot(record, q.snapshotVersion);
-    const segment = mat
-      ? buildSegments(mat.blocks, mat.source.sourceType)[q.segmentIndex || 0] || null
-      : null;
-    const messages = buildChatMessages({
-      responseLanguage: 'zh-Hans',
-      snapshot: mat || null,
-      segment,
-      question: q.text,
-      quote: q.quote || null,
-      history: historyForTurn(record.messages, q.turnId, q.snapshotVersion || 0),
-    });
-    const op = { id: a.requestId!, stopped: false };
+    const plan = q.agent || {},
+      provider = (plan.provider as AiProvider) || services.active;
+    const mode = plan.mode || 'auto',
+      prompt = plan.operationText || q.text,
+      p = profileFor(services, provider);
+    const files = q.files || [],
+      op: Operation = {
+        id: a.requestId!,
+        stopped: false,
+        controller: new AbortController(),
+        status: '正在准备',
+        liveText: '',
+      };
     pending.set(record.id, op);
     syncRecord(record);
+    const update = (field: 'status' | 'liveText', value: string) => {
+      if (op[field] === value || op.stopped) return;
+      op[field] = value;
+      if (active.id !== record.id) return;
+      const el = current().querySelector<HTMLElement>('[data-answer="' + CSS.escape(a.id) + '"]');
+      const target = el?.querySelector(field === 'status' ? '[role=status]' : 'p');
+      if (target) target.textContent = value;
+      if (field === 'status' && value === '正在录音') render();
+    };
+    const askSwitch = (operation: 'image' | 'analysis' | 'live') => {
+      a.agent = {
+        ...plan,
+        handoff: operation,
+        provider,
+        operationText: prompt,
+        fileIds: files.map((f) => f.id),
+      };
+      const fragment = quoteExcerpt(q, record);
+      if (fragment) a.agent.operationText = prompt + '\n用户选中的原文节选：' + fragment;
+      a.text =
+        offerText(operation, provider, destinations(operation), files) +
+        (fragment ? ' 本次还会附上这段原文：“' + fragment + '”。' : '');
+    };
+    a.agent = { ...plan, provider };
+    a.files = [];
+    a.sources = [];
+    delete a.searchSuggestions;
     try {
-      const { body } = buildAiRequest({ ...asConfig(p), provider }, messages, false, 2048);
-      const json = await call('learning.ask', { id: op.id, provider, profile: p, body });
-      const reply = parseAiResponse(p.protocol, json).content;
-      if (!reply) throw Error('服务商未返回可显示的回答');
-      a.text = reply;
+      const perms = readAgentPermissions();
+      if ((mode === 'search' && !perms.web) || (mode === 'library' && !perms.library)) {
+        a.text =
+          mode === 'search'
+            ? '联网搜索已关闭。可以在 AI 访问权限中开启，或直接附上材料。'
+            : '读取学习库已关闭。可以开启权限，或主动附上原句。';
+      } else if (
+        (mode === 'image' || mode === 'analysis' || mode === 'live') &&
+        !supported(mode, provider)
+      ) {
+        askSwitch(mode);
+      } else if (!p.configured) {
+        throw Error('请先配置 ' + AI_PRESETS[provider].label + ' 的 API Key');
+      } else if (mode === 'live' || mode === 'dictation') {
+        if (!supported(mode, provider)) throw Error('当前服务商不支持这项语音操作');
+        a.agent.voice = true;
+        const format = (lines: Transcript[]) =>
+          lines.map((l) => (l.role === 'user' ? '你：' : '助手：') + l.text).join('\n');
+        const same = provider === services.active && !plan.sendTo;
+        const here = same
+          ? historyForTurn(
+              record.messages.filter((m) => m.agent?.provider === provider),
+              q.turnId,
+              q.snapshotVersion || 0,
+            )
+              .slice(-2)
+              .map((h) => h.question + '\n' + h.answer)
+              .join('\n')
+              .slice(-3000)
+          : '';
+        let dictation = '';
+        const lines = await new Promise<Transcript[]>((resolve, reject) => {
+          op.voice = voiceSession(
+            provider as VoiceProvider,
+            [here, prompt].filter(Boolean).join('\n'),
+            call,
+            {
+              status: (value) => update('status', value),
+              transcript: (items) => update('liveText', format(items)),
+              dictation: (text) => {
+                dictation = text;
+              },
+              closed: (items, error) => (error ? reject(Error(error)) : resolve(items)),
+            },
+          );
+          op.controller.signal.addEventListener('abort', () => op.voice?.close(), { once: true });
+          render();
+          void op.voice.start();
+        });
+        a.text = dictation ? '录音转写：' + dictation : format(lines) || '通话已结束。';
+        if (dictation && active.id === record.id) {
+          active.draft = dictation;
+          expanded = true;
+        }
+      } else {
+        const same = provider === services.active && !plan.sendTo;
+        const mat = same && q.snapshotVersion ? findSnapshot(record, q.snapshotVersion) : undefined;
+        const segment = mat
+          ? buildSegments(mat.blocks, mat.source.sourceType)[q.segmentIndex || 0] || null
+          : null;
+        const messages = buildChatMessages({
+          responseLanguage: 'zh-Hans',
+          snapshot: mat || null,
+          segment,
+          question: prompt,
+          quote: same ? q.quote || null : null,
+          history: same
+            ? historyForTurn(
+                record.messages.filter((m) => m.agent?.provider === provider),
+                q.turnId,
+                q.snapshotVersion || 0,
+              )
+            : [],
+        });
+        messages[0]!.content +=
+          '\n你是手机上的学习助手。仅按真实可用工具回答。联网搜索' +
+          (perms.web ? '已开启' : '已关闭') +
+          '，学习库' +
+          (perms.library ? '可读' : '禁止检索') +
+          '，其他对话' +
+          (perms.chats ? '可读' : '禁止检索') +
+          '。权限关闭且任务需要时请说明。';
+        if (mode === 'library')
+          messages[0]!.content += ' 本轮请调用 search_library 查找真实收藏并标注出处。';
+        if (mode === 'materials') messages[0]!.content += ' 本轮只使用用户附入的材料。';
+        const inputFiles = [];
+        for (const ref of files) {
+          op.controller.signal.throwIfAborted();
+          inputFiles.push(await library.readFile(ref.id));
+        }
+        const permitted = { ...perms, ...(!same ? { library: false, chats: false } : {}) };
+        const result = await runAgentTurn(
+          {
+            id: op.id,
+            provider,
+            profile: p,
+            messages,
+            files: inputFiles,
+            mode: mode === 'library' ? 'auto' : (mode as AgentMode),
+            permissions: permitted,
+          },
+          {
+            call,
+            signal: op.controller.signal,
+            onStatus: (v) => update('status', v),
+            onText: (v) => update('liveText', v),
+            lookup: async (scope, query) => {
+              if (!permitted[scope] || !readAgentPermissions()[scope]) throw Error('此项访问权限已关闭');
+              return library.lookup(scope, query, record.id);
+            },
+          },
+        );
+        op.controller.signal.throwIfAborted();
+        if (result.handoff) askSwitch(result.handoff.mode);
+        else {
+          a.text = result.text;
+          const ids = new Map<string, string>();
+          for (const artifact of result.artifacts) {
+            const ref = await library.storeFile(artifact);
+            ids.set(artifact.id, ref.id);
+            a.files.push(ref);
+          }
+          a.sources = result.sources.map((src) => ({ ...src, id: ids.get(src.id) || src.id }));
+          if (isSearchSuggestions(result.searchSuggestions)) a.searchSuggestions = result.searchSuggestions;
+          if (!a.text && !a.files.length) throw Error('服务商没有返回可显示的结果');
+        }
+      }
       a.state = 'done';
-    } catch (e) {
+    } catch (error) {
       a.state = 'error';
-      a.errorKind = errorText(e);
+      a.errorKind = errorText(error);
+      a.text = op.liveText;
     }
     if (op.stopped) {
       a.state = 'stopped';
-      a.text = '';
+      a.text = op.liveText;
       delete a.errorKind;
     }
     if (pending.get(record.id) !== op) return;
+    pending.delete(record.id);
     record.updatedAt = Date.now();
-    try {
-      return await storeResult(record, answerId);
-    } finally {
-      pending.delete(record.id);
-      if (active.id === record.id) render();
-    }
+    return storeResult(record, a.id);
   }
-  async function submit(retryId?: string) {
-    if (submitting || pending.has(active.id) || (!retryId && !active.draft.trim())) return;
+  async function submit(retryId?: string, override?: Mode) {
+    if (submitting || pending.has(active.id)) return;
     if (unsaved.has(active.id)) {
       notify('请先重新保存上一条回答');
       return;
     }
     if (!ready) await serviceReady;
-    if (!profile().configured) {
-      revealService();
-      return;
-    }
     const edit = active,
-      p = { ...profile() },
-      provider = services.active;
-    const record = structuredClone(chatToVaultRecord(edit)),
-      now = Date.now();
-    let a: ChatMessageRecord;
+      draft = draftFor(edit),
+      record = structuredClone(chatToVaultRecord(edit));
+    let a: ChatMessageRecord,
+      localReply = '';
     if (retryId) {
-      a = record.messages.find((m) => m.id === retryId && m.role === 'assistant')!;
-      if (!a || a.state === 'done') return;
-      // A retry uses the question's committed material, independent of a new draft or attachment.
-      const committed = library.listChats().find((r) => r.id === record.id);
-      if (committed) {
-        record.source = committed.source;
-        record.sourceKey = committed.sourceKey;
-        record.activeSnapshotVersion = committed.activeSnapshotVersion;
-        record.snapshots = committed.snapshots;
-      }
+      const prior = record.messages.find((m) => m.id === retryId && m.role === 'assistant');
+      if (!prior || prior.state === 'done') return;
+      a = prior;
       a.state = 'streaming';
-      a.requestId = uid();
       a.text = '';
+      a.requestId = uid();
       delete a.errorKind;
-    } else a = appendTurn(record, edit);
-    record.updatedAt = now;
+    } else {
+      let text =
+        edit.draft.trim() ||
+        (override === 'live'
+          ? '开始实时语音练习'
+          : override === 'dictation'
+            ? '录音转文字'
+            : draft.files.length
+              ? '请阅读这些文件'
+              : '');
+      if (!text) return;
+      const last = record.messages.at(-1),
+        awaiting = last?.role === 'assistant' && last.agent?.handoff;
+      const prev =
+        last?.role === 'assistant'
+          ? record.messages.find((m) => m.turnId === last.turnId && m.role === 'user')
+          : undefined;
+      const named = namedProvider(text, !!awaiting || last?.state === 'error');
+      let target = named || services.active,
+        mode = inferMode(text, override || draft.mode),
+        operationText = text;
+      let refs = [...draft.files],
+        oneTime = !!named && target !== services.active;
+      const lastResult =
+        last?.role === 'assistant' && last.state === 'done' && (last.files?.length || prev?.files?.length)
+          ? last
+          : undefined;
+      if (awaiting && last?.agent && !override) {
+        if (/^(?:取消|算了|不用了|不用|不需要)[。！]?$/u.test(text)) localReply = '好，已取消这次操作。';
+        else if (!named) {
+          localReply = offerText(awaiting, services.active, destinations(awaiting), prev?.files || []);
+        } else {
+          mode = awaiting;
+          operationText = last.agent.operationText || prev?.text || text;
+          refs = prev?.files || [];
+          oneTime = true;
+        }
+      } else if (last?.state === 'error' && named && prev && !draft.files.length) {
+        mode = prev.agent?.mode || 'auto';
+        operationText = prev.agent?.operationText || prev.text;
+        refs = prev.files || [];
+        oneTime = true;
+      } else if (
+        !refs.length &&
+        lastResult &&
+        /(?:编辑|重画|修改|换掉|调亮|改成|换成).{0,12}(?:这[张幅]|上[张幅一]|图片|色调|背景)|(?:这[张幅]|上一张|刚才的)(?:图片?|词卡)|(?:这份|这个|上一份|刚才的)(?:表格?|文件|附件|文档|统计)|^(?:请)?(?:只看|只算|只统计|去掉|排除|只计算).{0,18}(?:年|月|行|列|组|周|季度)|^(?:重新统计|换成浅色|换成深色)/.test(
+          text,
+        )
+      ) {
+        const oldQuestion = record.messages.find(
+          (m) => m.turnId === lastResult.turnId && m.role === 'user',
+        );
+        const editImage = mode === 'image' || /图.{0,8}(?:改|换)|换成浅色|换成深色/.test(text);
+        const priorFiles = editImage
+          ? (lastResult.files || []).filter((f) => f.mime.startsWith('image/'))
+          : oldQuestion?.files || [];
+        if (!editImage && priorFiles.length && /统计|计算|只算|只看|排除|去掉/.test(text))
+          mode = 'analysis';
+        refs = [...priorFiles];
+        if (refs.some((f) => f.mime.startsWith('image/')) && /改|画|编辑/.test(text)) mode = 'image';
+        if (refs.length && lastResult.agent?.provider && lastResult.agent.provider !== target) {
+          localReply =
+            '参考文件来自 ' +
+            AI_PRESETS[lastResult.agent.provider as AiProvider]?.label +
+            '。修改需要发送 ' +
+            refs.map((f) => '「' + f.name + '」').join('、') +
+            ' 和本次要求。你想用哪家？';
+          mode = mode === 'image' ? 'image' : 'analysis';
+        }
+      }
+      a = appendTurn(record, { ...edit, draft: text });
+      const q = record.messages.find((m) => m.role === 'user' && m.turnId === a.turnId)!;
+      q.agent = { provider: target, mode, operationText, ...(oneTime ? { sendTo: target } : {}) };
+      q.files = refs;
+      if (oneTime) {
+        const excerpt = quoteExcerpt(q, record);
+        if (!awaiting && excerpt)
+          q.agent.operationText = operationText + '\n本轮手动引用的原文节选：' + excerpt;
+        delete q.snapshotVersion;
+        delete q.quote;
+        delete q.segmentIndex;
+      }
+      if (localReply) {
+        a.text = localReply;
+        a.state = 'done';
+        if (awaiting && !named && !localReply.startsWith('好，')) {
+          a.agent = { ...last!.agent };
+          q.files = prev?.files || [];
+          q.agent.operationText = last!.agent?.operationText || prev?.text;
+        } else if (!awaiting) a.agent = { ...q.agent, handoff: mode as 'image' | 'analysis' };
+      }
+    }
+    record.updatedAt = Date.now();
     submitting = true;
     try {
       await library.saveChat(record);
       edit.id = record.id;
       edit.title = record.title;
       edit.messages = structuredClone(record.messages);
-      edit.updatedAt = now;
+      edit.updatedAt = record.updatedAt;
       if (!retryId) {
         edit.draft = '';
         edit.pendingQuote = null;
+        draft.files = [];
+        draft.mode = 'auto';
       }
+      expanded = false;
       preview = false;
-      void request(record, a.id, p, provider).catch((e) => notify(errorText(e)));
+      menu = null;
+      if (a.state === 'done') {
+        syncRecord(record);
+        return;
+      }
+      void request(record, a.id).catch((e) => notify(errorText(e)));
     } finally {
       submitting = false;
     }
@@ -607,6 +833,50 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
     const button = (event.target as Element).closest<HTMLButtonElement>('button');
     if (!button || !button.closest('.pdc-page,.pdc-question,.pdc-history,.pdc-service')) return;
     const d = button.dataset;
+    const item = active.messages.find((m) => m.id === d.mid);
+    if (d.drop) {
+      const draft = draftFor();
+      draft.files = draft.files.filter((f) => f.id !== d.drop);
+      render();
+      return;
+    }
+    if (d.mode) {
+      draftFor().mode = d.mode as Mode;
+      expanded = true;
+      menu = null;
+      render();
+      current().querySelector('textarea')?.focus();
+      return;
+    }
+    if (item && (d.fileIndex !== undefined || d.saveIndex !== undefined)) {
+      const ref = item.files?.[Number(d.fileIndex ?? d.saveIndex)];
+      if (ref) {
+        if (d.saveIndex !== undefined) await library.saveFile(ref.id);
+        else await library.openFile(ref.id);
+      }
+      return;
+    }
+    if (item && d.sourceIndex !== undefined) {
+      const src = item.sources?.[Number(d.sourceIndex)];
+      if (!src) return;
+      if (src.kind === 'web' && src.url) await call('open.link', { url: src.url });
+      else if (src.kind === 'file') await library.openFile(src.id, src.location);
+      else if (src.kind === 'library') {
+        closeSheet(false);
+        if (!context.openLearning?.(src.id)) notify('原收藏已移除');
+      } else if (src.kind === 'chat') {
+        const chat = library.listChats().find((c) => c.id === src.location);
+        if (!chat) {
+          notify('引用的对话已删除');
+          return;
+        }
+        switchChat(chat);
+        current()
+          .querySelector('[data-message-id="' + CSS.escape(src.id) + '"]')
+          ?.scrollIntoView({ block: 'center' });
+      }
+      return;
+    }
     if (d.session !== undefined) {
       const record = library.listChats().find((r) => r.id === d.session);
       if (record) {
@@ -620,7 +890,8 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
       if (request) {
         pending.delete(id);
         request.stopped = true;
-        void call('learning.cancel', { id: request.id }).catch((e) => notify(errorText(e)));
+        request.controller.abort();
+        request.voice?.close();
       }
       await library.removeChat(id);
       unsaved.delete(id);
@@ -642,6 +913,10 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
         context.openSource(item);
       }
     } else if (d.retry !== undefined) {
+      const answer = active.messages.find((m) => m.id === d.retry);
+      const provider = answer?.agent?.provider as AiProvider | undefined;
+      if (provider && !profileFor(services, provider).configured && !(await revealService(provider)))
+        return;
       await submit(d.retry);
     } else if (d.suggestion !== undefined) {
       active.draft = d.suggestion;
@@ -660,20 +935,22 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
           : undefined);
       // A second tap can arrive while the Android bridge is writing the first.
       // Derive each edit from the most recently acknowledged profile.
-      savingModel = savingModel.then(async () => {
-        if (!ready) await serviceReady;
-        const next = asConfig(profile());
-        const updated = value !== undefined ? withModel(next, value) : next;
-        if (d.effort !== undefined)
-          updated.reasoningEffort = (d.effort || undefined) as AiReasoningEffort | undefined;
-        if (d.action === 'fast' && supportsAiFast(updated))
-          updated.serviceTier = updated.serviceTier === 'fast' ? 'default' : 'fast';
-        await saveProfile(services.active, updated);
-      }).catch(e => {
-        const err = current().querySelector('.pdc-model-error');
-        if (err) err.textContent = errorText(e);
-        else notify(errorText(e));
-      });
+      savingModel = savingModel
+        .then(async () => {
+          if (!ready) await serviceReady;
+          const next = asConfig(profile());
+          const updated = value !== undefined ? withModel(next, value) : next;
+          if (d.effort !== undefined)
+            updated.reasoningEffort = (d.effort || undefined) as AiReasoningEffort | undefined;
+          if (d.action === 'fast' && supportsAiFast(updated))
+            updated.serviceTier = updated.serviceTier === 'fast' ? 'default' : 'fast';
+          await saveProfile(services.active, updated);
+        })
+        .catch((e) => {
+          const err = current().querySelector('.pdc-model-error');
+          if (err) err.textContent = errorText(e);
+          else notify(errorText(e));
+        });
     } else if (d.cue !== undefined) {
       const item = picker[Number(d.cue)];
       if (item) attach(active, item);
@@ -682,6 +959,54 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
       render();
     } else
       switch (d.action) {
+        case 'pick-files': {
+          const edit = active;
+          menu = null;
+          render();
+          const files = await library.pickFiles();
+          if (active !== edit) return;
+          const data = draftFor(edit);
+          for (const f of files) if (!data.files.some((x) => x.id === f.id)) data.files.push(f);
+          expanded = true;
+          render();
+          current().querySelector('textarea')?.focus();
+          break;
+        }
+        case 'settings':
+          await context.openSettings();
+          break;
+        case 'voice':
+          await submit(undefined, 'live');
+          break;
+        case 'dictate':
+          await submit(undefined, 'dictation');
+          break;
+        case 'end-voice': {
+          const op = pending.get(active.id);
+          if (op?.status === '正在录音') await op.voice?.finishRecording();
+          else op?.voice?.close();
+          break;
+        }
+        case 'read-answer': {
+          const answer = active.messages.find((m) => m.id === d.id);
+          if (!answer) return;
+          if (reading) {
+            reading.abort();
+            reading = undefined;
+            return;
+          }
+          const abort = new AbortController();
+          reading = abort;
+          try {
+            await readDeepSeekAnswer(answer.text, call, abort.signal);
+          } finally {
+            if (reading === abort) reading = undefined;
+          }
+          break;
+        }
+        case 'permissions':
+          await context.openSettings({ section: 'permissions' });
+          break;
         case 'return':
           closeSheet();
           break;
@@ -707,9 +1032,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
           if (history.open) history.close();
           revealService();
           break;
-        case 'close-service':
-          closeService();
-          break;
+
         case 'models':
           menu = menu === 'models' ? null : 'models';
           render();
@@ -745,20 +1068,26 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
           if (op) {
             op.stopped = true;
             render();
-            await call('learning.cancel', { id: op.id });
+            op.controller.abort();
+            op.voice?.close();
           }
           break;
         }
         case 'point': {
           const answer = active.messages.find((m) => m.id === d.id)!;
-          const q = active.messages.find((m) => m.role === 'user' && m.turnId === answer.turnId)!;
-          const mat = findSnapshot(active, q.snapshotVersion);
-          if (!mat) return;
+          const selected = window.getSelection()?.toString().trim();
           const id = pointId(answer.id);
           button.disabled = true;
           try {
             if (library.hasPoint(id)) await library.removePoint(id);
-            else await library.savePoint(answerPoint(active, answer.id));
+            else
+              await library.savePoint(
+                answerPoint(
+                  active,
+                  answer.id,
+                  selected && answer.text.includes(selected) ? selected : undefined,
+                ),
+              );
             render();
           } finally {
             button.disabled = false;
@@ -772,16 +1101,28 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
         }
       }
   }
-  for (const el of [page, question, history, service])
+  for (const el of [page, question, history])
     el.addEventListener('click', (e) => {
       void click(e).catch((e) => notify(errorText(e)));
     });
   for (const el of [page, question]) {
+    el.addEventListener('focusin', (e) => {
+      if (e.target instanceof HTMLTextAreaElement) {
+        expanded = true;
+        el.querySelector('.pd-agent-composer')?.classList.add('expanded');
+      }
+    });
     el.addEventListener('input', (e) => {
       if (!(e.target instanceof HTMLTextAreaElement)) return;
       active.draft = e.target.value;
       const send = el.querySelector<HTMLButtonElement>('.pdc-send');
-      if (send) send.disabled = !active.draft.trim() || submitting;
+      const hasInput = !!active.draft.trim() || !!draftFor().files.length;
+      if (send) {
+        send.disabled = !hasInput || submitting;
+        send.hidden = !hasInput;
+      }
+      const mic = el.querySelector<HTMLButtonElement>('[data-action=voice]');
+      if (mic) mic.hidden = hasInput;
     });
     el.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -789,12 +1130,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
     });
     el.addEventListener('keydown', (e) => {
       if (!(e instanceof KeyboardEvent)) return;
-      if (
-        e.key === 'Enter' &&
-        e.target instanceof HTMLTextAreaElement &&
-        !e.shiftKey &&
-        !e.isComposing
-      ) {
+      if (e.key === 'Enter' && e.target instanceof HTMLTextAreaElement && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         void submit().catch((e) => notify(errorText(e)));
       } else if (
@@ -825,10 +1161,18 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
     },
     true,
   );
+  function endAudio() {
+    reading?.abort();
+    for (const op of pending.values()) op.voice?.close();
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) endAudio();
+  });
+  document.addEventListener('agentVoice', endAudio);
   document.addEventListener('librarychange', (event) => {
     const archivedId = (event as CustomEvent).detail?.archivedChatId;
     if (archivedId && (archivedId === pageEdit.id || archivedId === sheetEdit.id)) {
-      const chat = library.listChats().find(record => record.id === archivedId);
+      const chat = library.listChats().find((record) => record.id === archivedId);
       if (chat) syncRecord(chat);
     }
     if (history.open) drawHistory();
@@ -864,10 +1208,7 @@ export function mountChat(host: HTMLElement, context: ChatContext) {
     },
     back,
     dismiss: closeSheet,
-    mountSettings,
-    unmountSettings(container: HTMLElement) {
-      container.replaceChildren();
-    },
+
     get open() {
       return question.open;
     },

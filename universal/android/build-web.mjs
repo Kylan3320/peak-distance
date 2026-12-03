@@ -10,6 +10,7 @@ await mkdir(join(ui, 'styles'), { recursive: true });
 await mkdir(join(ui, 'brand'), { recursive: true });
 for (const [from, to] of [
   ['universal/android/web/index.html', 'index.html'],
+  ['universal/android/web/pcm-capture.js', 'pcm-capture.js'],
   ['shared/tokens.css', 'styles/tokens.css'],
   ['shared/theme.css', 'styles/theme.css'],
   ['shared/controls.css', 'styles/controls.css'],

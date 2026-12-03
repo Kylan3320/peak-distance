@@ -1,7 +1,11 @@
-import { firefoxSourceUrl, mountLibrary, type LibraryItem } from './library';
+import { firefoxSourceUrl, mountLibrary, type LibraryItem, type PortablePreferences } from './library';
 import { mountChat } from './chat';
 import { createFirefoxHandler, type FirefoxCommand } from './firefox-commands';
 import { shell } from './shell';
+import { announceServices, mountPermissions, mountServices, readAgentPermissions, requireAccessReview, type PublicServices, type SettingsTarget } from './agent-settings';
+import { mountFirefoxSettings } from './firefox-settings';
+import { AI_PRESETS, type AiProvider } from '@/shared/aiConfig';
+import { isDisplayLanguage, setDisplayLanguage } from '@/shared/i18n';
 import { TARGET_LANGUAGES } from '@/shared/languages';
 import { uiIcon } from '@/shared/uiControls';
 import './app.css';
@@ -49,13 +53,17 @@ function read<T>(key: string, fallback: T): T {
     return fallback;
   }
 }
-const appearance = read('appearance-playback', { theme: 'simple' });
+const appearance = read<{theme: string; uiLanguage?:string}>('appearance-playback', { theme: 'simple' });
 let page: 'book' | 'chat' = 'book';
 const settings = $<HTMLDialogElement>('#settings'),
   serviceRow = $('[data-film=service]').closest('details')!,
-  vaultRow = $<HTMLDetailsElement>('.vault-setting'),
+  accessRow = $<HTMLDetailsElement>('.access-setting'),
   firefoxRow = $<HTMLDetailsElement>('.firefox-setting');
-let serviceMounted = false;
+const receiver = mountFirefoxSettings(firefoxRow, call);
+const refreshPermissions = mountPermissions(accessRow);
+const services = mountServices($('#settings-connection'), call, saved => closeSettings(saved));
+let target: SettingsTarget | undefined;
+let finished: ((saved: boolean) => void) | undefined;
 let library: ReturnType<typeof mountLibrary>, chat: ReturnType<typeof mountChat>;
 let handleCommand: ReturnType<typeof createFirefoxHandler>;
 function setPage(next: 'book' | 'chat') {
@@ -73,34 +81,16 @@ function setPage(next: 'book' | 'chat') {
 function openSource(item: LibraryItem) {
   void call('firefox.open', { url: firefoxSourceUrl(item) }).catch(report);
 }
-function renderReceiver(state: {running: boolean; paired: boolean}) {
-  const status = $('#receiver-status');
-  status.dataset.running = String(state.running);
-  status.textContent = state.running ? '正在接收' : state.paired ? '已停止' : '未配对';
-  const toggle = $<HTMLButtonElement>('#toggle-receiver');
-  toggle.dataset.receiver = state.running ? 'stop' : 'resume';
-  toggle.textContent = state.running ? '停止接收' : '开始接收';
-  toggle.disabled = !state.paired;
-  $<HTMLButtonElement>('[data-receiver=revoke]').disabled = !state.paired;
-}
-async function refreshReceiver() {
-  const state = await call('firefox.status');
-  renderReceiver(state);
-  return state;
-}
-async function openFirefox() {
-  const state = await refreshReceiver();
-  if (!state.paired) {
-    openSettings();
-    firefoxRow.open = true;
-    $('#pair-guide').textContent = '先复制配对码，再去 Firefox。打开 Peak Distance 扩展，将配对码粘贴到配对框中。';
-    $('[data-receiver=copy]').focus();
-    return;
-  }
-  await call('firefox.start');
+function openFirefox() {
+  return receiver.start(() => { void openSettings(); });
 }
 function syncAppearance() {
   document.documentElement.dataset.pdTheme = appearance.theme;
+  if (appearance.uiLanguage && isDisplayLanguage(appearance.uiLanguage)) {
+    setDisplayLanguage(appearance.uiLanguage, navigator.language);
+    if (appearance.uiLanguage !== 'auto') document.documentElement.lang = appearance.uiLanguage;
+  }
+  for (const editor of settings.querySelectorAll<HTMLElement>('.plugin-ai-settings')) editor.dataset.pdTheme = appearance.theme;
   for (const b of settings.querySelectorAll<HTMLElement>('[data-appearance]'))
     b.setAttribute('aria-pressed', String(b.dataset.appearance === appearance.theme));
 }
@@ -164,22 +154,83 @@ languageList.onclick = async e => {
   } catch (error) { report(error); }
   finally { languageList.removeAttribute('aria-busy'); }
 };
-function openSettings() {
-  if (settings.open) return;
-  $('.service-state').textContent = chat.serviceLabel();
-  refreshLanguage();
-  settings.showModal();
-  void refreshReceiver().catch(report);
+function openSettings(request?: SettingsTarget): Promise<boolean> {
+  if (!settings.open) {
+    const back = $('[data-act=settings-close]');
+    back.title = page === 'chat' || chat.open ? '返回对话' : '返回学习库';
+    back.setAttribute('aria-label', back.title);
+    $('.service-state').textContent = chat.serviceLabel();
+    refreshLanguage();
+    refreshPermissions();
+    settings.showModal();
+    void receiver.refresh().catch(report);
+  }
+  if (!request) return Promise.resolve(false);
+  finished?.(false);
+  target = request;
+  if (request.section === 'service') {
+    if (serviceRow.open) void services.show(request.provider);
+    else serviceRow.open = true;
+  } else {
+    accessRow.open = true;
+    accessRow.querySelector<HTMLInputElement>(request.permission ? `input[name=${request.permission}]` : 'input')?.focus();
+  }
+  return new Promise(resolve => { finished = resolve; });
 }
-function closeSettings() {
-  $('[data-receiver=revoke]').textContent = '撤销配对';
-  language.open = serviceRow.open = vaultRow.open = firefoxRow.open = false;
+function closeSettings(saved = false) {
+  const applied = target?.section === 'permissions'
+    ? (target.permission ? readAgentPermissions()[target.permission] : true) : saved;
+  const resolve = finished;
+  target = finished = undefined;
+  for (const row of settings.querySelectorAll<HTMLDetailsElement>('.settings-list>details')) row.open = false;
+  services.close();
   settings.close();
+  resolve?.(applied);
 }
-settings.addEventListener('cancel', (e) => {
-  e.preventDefault();
-  if (language.open) closeLanguage(); else closeSettings();
-});
+function backSettings() {
+  if (language.open) closeLanguage();
+  else if (!receiver.back() && !(serviceRow.open && services.back())) closeSettings();
+}
+settings.addEventListener('cancel', e => { e.preventDefault(); backSettings(); });
+
+async function portablePreferences(): Promise<PortablePreferences> {
+  const state: PublicServices = await call('learning.services');
+  const profiles: PortablePreferences['profiles'] = {};
+  for (const id of Object.keys(state.profiles) as AiProvider[]) {
+    const p = state.profiles[id]!;
+    profiles[id] = {model:p.model, reasoningEffort:p.reasoningEffort, serviceTier:p.serviceTier};
+  }
+  return {uiLanguage:appearance.uiLanguage || 'zh-Hans', theme:appearance.theme === 'classic' ? 'classic' : 'simple',
+    active:state.active, profiles};
+}
+async function applyRestoredPreferences() {
+  const pending = library.pendingPreferences();
+  if (!pending) return;
+  const review = requireAccessReview();
+  const retry = $('#preference-retry');
+  if (review) {
+    void openSettings();
+    refreshPermissions();
+    accessRow.open = true;
+    accessRow.querySelector('summary')!.focus();
+  }
+  try {
+    if (pending.active || pending.profiles)
+      announceServices(await call('learning.restorePreferences', {active:pending.active, profiles:pending.profiles}));
+    if (pending.theme) appearance.theme = pending.theme;
+    if (pending.uiLanguage) appearance.uiLanguage = pending.uiLanguage;
+    localStorage.setItem('appearance-playback', JSON.stringify(appearance));
+    syncAppearance();
+    refreshLanguage();
+    await library.confirmPreferencesApplied();
+    retry.hidden = true;
+  } catch (error) {
+    retry.hidden = false;
+    retry.querySelector('p')!.textContent = '数据已恢复，应用偏好时出错。' + (error instanceof Error ? error.message : String(error));
+    notify('请在设置的「服务与数据」重试应用偏好');
+  }
+}
+$('#preference-retry button').onclick = () => { void applyRestoredPreferences().catch(report); };
 settings.addEventListener('click', async (e) => {
   const b = (e.target as Element).closest<HTMLElement>('button');
   if (!b) return;
@@ -187,46 +238,21 @@ settings.addEventListener('click', async (e) => {
     closeSettings();
     return;
   }
-  if (b.dataset.receiver) {
-    const action = b.dataset.receiver;
-    if (action === 'revoke' && b.textContent !== '确认撤销配对') {
-      b.textContent = '确认撤销配对';
-      $('#pair-guide').textContent = '确认撤销后，Firefox 扩展需要重新配对。';
-      return;
-    }
-    b.setAttribute('disabled', '');
-    try {
-      if (action === 'copy') {
-        await call('firefox.pairing');
-        await call('firefox.copy');
-        $('#pair-guide').textContent = '配对码已复制。去 Firefox 打开 Peak Distance 扩展，粘贴后完成配对。';
-      } else if (action === 'resume') {
-        await call('firefox.pairing');
-      } else if (action === 'open') await openFirefox();
-      else {
-        await call('firefox.' + action);
-        if (action === 'revoke') {
-          b.textContent = '撤销配对';
-          $('#pair-guide').textContent = '已撤销配对。重新连接时，请复制新的配对码。';
-        }
-      }
-    } catch (error) { $('#pair-guide').textContent = error instanceof Error ? error.message : String(error); }
-    finally {
-      b.removeAttribute('disabled');
-      void refreshReceiver().catch(report);
-    }
-    return;
-  }
   if (b.dataset.vault) {
-    const status = $('.vault-status');
+    const vaultRow = b.closest<HTMLDetailsElement>('.vault-setting')!;
+    const kind = vaultRow.dataset.kind as 'learning' | 'usage';
+    const status = vaultRow.querySelector<HTMLElement>('.vault-status')!;
     if (vaultRow.getAttribute('aria-busy') === 'true') return;
     vaultRow.setAttribute('aria-busy', 'true');
     status.hidden = false;
     status.textContent = b.dataset.vault === 'export' ? '正在导出…' : '正在恢复…';
     try {
-      status.textContent = await (b.dataset.vault === 'export'
-        ? library.exportLibrary()
-        : library.restoreLibrary());
+      if (b.dataset.vault === 'export')
+        status.textContent = await library.exportLibrary(kind, kind === 'usage' ? await portablePreferences() : undefined);
+      else {
+        status.textContent = await library.restoreLibrary(kind);
+        await applyRestoredPreferences();
+      }
     } catch (error) {
       status.textContent = error instanceof Error ? error.message : '无法读写所选文件夹';
     } finally {
@@ -241,30 +267,18 @@ settings.addEventListener('click', async (e) => {
   syncAppearance();
 });
 serviceRow.addEventListener('toggle', () => {
-  if (serviceRow.open) {
-    vaultRow.open = false;
-    if (!serviceMounted) {
-      serviceMounted = true;
-      chat.mountSettings($('#settings-connection'), () => {
-        serviceRow.open = false;
-        serviceMounted = false;
-        chat.unmountSettings($('#settings-connection'));
-      });
-    }
-  }
+  if (serviceRow.open) void services.show(target?.section === 'service' ? target.provider : undefined);
+  else services.close();
 });
-vaultRow.addEventListener('toggle', () => {
-  if (vaultRow.open) serviceRow.open = false;
-  else $('.vault-status').hidden = true;
+// Older Android WebViews ignore the name attribute on details.
+const disclosures = settings.querySelectorAll<HTMLDetailsElement>('details[name=settings-disclosure]');
+for (const row of disclosures) row.addEventListener('toggle', () => {
+  if (row.open) for (const other of disclosures) if (other !== row) other.open = false;
 });
-settings.addEventListener('close', () => {
-  serviceMounted = false;
-  chat.unmountSettings($('#settings-connection'));
+document.addEventListener('learningserviceschange', e => {
+  const state = (e as CustomEvent<PublicServices>).detail;
+  $('.service-state').textContent = state ? AI_PRESETS[state.active].label : chat.serviceLabel();
 });
-document.addEventListener(
-  'learningserviceschange',
-  () => ($('.service-state').textContent = chat.serviceLabel()),
-);
 $('.app-nav').addEventListener('click', (e) => {
   const tab = (e.target as Element).closest<HTMLElement>('[data-page]')?.dataset.page;
   if (tab === 'firefox') void openFirefox().catch(report);
@@ -283,12 +297,13 @@ window.PD = {
       void handleCommand(command)
         .then(reply => call('firefox.reply', { id: command.id, ...reply }))
         .catch(report);
-    } else if (type === 'firefoxStatus') renderReceiver(data);
+    } else if (type === 'firefoxStatus') receiver.render(data);
     else if (type === 'invalidShare') notify(data?.message || '无法打开分享的链接');
+    else document.dispatchEvent(new CustomEvent(type, {detail: data}));
   },
   back() {
     if (settings.open) {
-      if (language.open) closeLanguage(); else closeSettings();
+      backSettings();
       return true;
     }
     if (chat?.back() || (page === 'book' && library?.back())) return true;
@@ -302,12 +317,18 @@ async function init() {
     call, notify, openSource, ask: (item) => chat.ask(item), openSettings,
     openFirefox: () => { void openFirefox().catch(report); },
   });
-  chat = mountChat($('#chat-page'), { call, notify, library, openSource, openSettings });
+  chat = mountChat($('#chat-page'), { call, notify, library, openSource, openSettings,
+    openLearning(id: string) {
+      setPage('book');
+      return library.openLearning(id);
+    },
+  });
   handleCommand = createFirefoxHandler(library);
   await Promise.all([library.ready, chat.ready]);
   setPage('book');
+  await applyRestoredPreferences();
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && settings.open) void refreshReceiver().catch(report);
+    if (!document.hidden && settings.open) void receiver.refresh().catch(report);
   });
   await call('ready');
 }

@@ -23,6 +23,10 @@ import {
   type VaultVocabRecord,
 } from '@/shared/vault';
 import type { MaterialSnapshotRecord } from '@/shared/chat';
+import type { ChatFileRef, ChatSourceRef } from '@/shared/chat';
+import { backupFile, backupPath, deletedChatsFile, extrasFile, identityFile, portablePreferences, readManifest,
+  type BackupKind, type PortablePreferences, type BackupManifest } from './backup';
+export type { BackupKind, PortablePreferences } from './backup';
 import type { SelectionSnapshot } from '@/shared/panel';
 import type { KnowledgeRecord } from '@/shared/knowledge';
 import { knowledgeFromTranslation, selectionSource, translationBody, translationIdentity } from '@/shared/knowledge';
@@ -58,6 +62,7 @@ import {
 import { parseKnowledge, serializeKnowledge } from '@/lib/vault/knowledgeFormat';
 import { decodeProse } from '@/lib/vault/prose';
 import { icon as glyph } from './icons';
+import { localMatches } from './local-search';
 import './library.css';
 
 export interface LibraryItem {
@@ -102,8 +107,6 @@ interface LibraryContext {
 
 type WordExtra = { translation?: string; endMs?: number };
 type Files = Record<string, string>;
-const identityFile = '.peak-distance/identity.json';
-const extrasFile = '.peak-distance/word-contexts.json';
 const kinds: CollectionKind[] = ['vocab', 'sentence', 'knowledge'];
 const needsEmpty = '恢复需要空学习库，现有记录已保留';
 
@@ -127,6 +130,7 @@ function freshLibrary() {
     deletedChats: new Set<string>(),
     auxiliary: new Map<string, string>(),
     preferenceSource: '',
+    pendingPreferences: null as PortablePreferences | null,
     preference: {
       defaultComprehensionLang: DEFAULT_COMPREHENSION_LANG,
       comprehensionOverrides: {},
@@ -172,12 +176,13 @@ export function readLibraryFiles(files: Files): Library {
     identity.formatVersion > VAULT_FORMAT_VERSION
   )
     throw Error('不支持这个学习库版本');
-  lib.identity = { ...identity, formatVersion: VAULT_FORMAT_VERSION };
+  lib.identity = { vaultId: identity.vaultId, createdAt: identity.createdAt, formatVersion: VAULT_FORMAT_VERSION };
   for (const [path, text] of Object.entries(files)) {
     if (
       path.startsWith('.peak-distance/') &&
       ![
         identityFile,
+        backupFile,
         extrasFile,
         '.peak-distance/index.json',
         '.peak-distance/deleted-chats.json',
@@ -444,6 +449,68 @@ function videoOf(item: LibraryItem): VideoRef {
     trackKind: item.trackKind,
     startMs: item.startMs!,
   };
+}
+
+function referencedFiles(chats: Map<string, MobileChat>) {
+  const files = new Map<string, ChatFileRef>();
+  for (const chat of chats.values()) for (const message of chat.messages)
+    for (const file of message.files ?? []) files.set(file.id, file);
+  return files;
+}
+
+function categoryFiles(lib: Library, kind: BackupKind, prefs?: PortablePreferences): Files {
+  const projected = freshLibrary();
+  copyCategory(projected, lib, kind);
+  projected.identity = lib.identity;
+  const files = Object.fromEntries(Object.entries(writeLibraryFiles(projected)).filter(([path]) =>
+    backupPath(path, kind) && path !== '.peak-distance/records.json'));
+  files[identityFile] = JSON.stringify({...projected.identity, mobileBackup:kind});
+  const manifest: BackupManifest = {version:1, kind};
+  if (kind === 'usage') Object.assign(manifest, {
+    preferences:portablePreferences(prefs), chats:[...lib.chats.values()].filter(c => !c.localDraft || c.messages.length).map(c => c.id),
+    assets:[...referencedFiles(lib.chats).values()],
+  });
+  files[backupFile] = JSON.stringify(manifest);
+  return files;
+}
+
+function copyCategory(to: Library, from: Library, kind: BackupKind) {
+  if (kind === 'learning') Object.assign(to, {
+    vocab:from.vocab, sentence:from.sentence, knowledge:from.knowledge, wordExtras:from.wordExtras,
+    documents:from.documents, prefixes:from.prefixes, deletedKnowledge:from.deletedKnowledge, identity:from.identity,
+  });
+  else Object.assign(to, {
+    chats:from.chats, chatNotes:from.chatNotes, paths:from.paths, deletedChats:from.deletedChats,
+    preference:from.preference, preferenceSource:from.preferenceSource,
+  });
+  for (const path of to.auxiliary.keys()) if (backupPath(path, kind)) to.auxiliary.delete(path);
+  for (const [path, text] of from.auxiliary) if (backupPath(path, kind)) to.auxiliary.set(path, text);
+}
+
+function restoredCategory(files: Files, kind: BackupKind) {
+  const marker = JSON.parse(files[identityFile] ?? '{}')?.mobileBackup;
+  if (marker !== undefined && !Object.hasOwn(files, backupFile)) throw Error('备份缺少分类清单');
+  const manifest = Object.hasOwn(files, backupFile) ? readManifest(files[backupFile]!, kind) : null;
+  if (manifest && marker !== manifest.kind) throw Error('备份分类清单与目录身份不一致');
+  // 0.13 and desktop folders have no manifest. Parse only the selected category.
+  const subset = Object.fromEntries(Object.entries(files).filter(([path]) => backupPath(path, kind)));
+  if (manifest) {
+    const required = kind === 'learning' ? Object.values(COLLECTION_FILES) : [deletedChatsFile, '偏好.md'];
+    if (required.some(path => !Object.hasOwn(subset, path))) throw Error('备份缺少所需文档');
+  }
+  const lib = readLibraryFiles(subset);
+  if (!manifest && referencedFiles(lib.chats).size) throw Error('含附件的使用数据需要完整备份清单');
+  if (manifest?.kind === 'usage') {
+    const refs = referencedFiles(lib.chats);
+    if (manifest.chats!.length !== lib.chats.size || manifest.chats!.some(id => !lib.chats.has(id)))
+      throw Error('备份缺少对话');
+    if (refs.size !== manifest.assets!.length || manifest.assets!.some(f => refs.get(f.id)?.size !== f.size))
+      throw Error('备份的附件与对话引用不一致');
+    for (const chat of lib.chats.values()) for (const m of chat.messages) for (const s of m.sources ?? [])
+      if (s.kind === 'file' && !refs.has(s.id)) throw Error('备份缺少回答所引用的文件 · ' + s.title);
+  }
+  lib.pendingPreferences = portablePreferences(manifest?.preferences);
+  return lib;
 }
 function sourceUrl(v: Pick<VideoRef, 'videoId' | 'startMs'>) {
   return (
@@ -712,26 +779,34 @@ function privateLibrary(changed: (kind: 'book' | 'chat' | 'all', archivedChatId?
       tx.onabort = () => reject(tx.error);
     });
   }
-  async function restore(next: Library) {
+  async function restore(next: Library, kind?: BackupKind) {
     await ready;
     const db = await database;
     return new Promise<void>((resolve, reject) => {
       const tx = db.transaction(['books', 'chats'], 'readwrite');
       const books = tx.objectStore('books'),
         chats = tx.objectStore('chats');
-      const read = books.get('current'),
-        count = chats.count();
-      count.onsuccess = () => {
-        if (occupied(read.result) || count.result) {
+      const read = books.get('current'), existing = chats.getAll();
+      let merged: Library;
+      existing.onsuccess = () => {
+        const previous: Library = read.result;
+        const used = kind === 'usage' ? existing.result.length : occupied(previous) || (!kind && existing.result.length);
+        if (used) {
           tx.abort();
-          reject(Error(needsEmpty));
+          reject(Error(kind ? '请先选择空的' + (kind === 'usage' ? '使用' : '学习') + '数据分类，现有记录已保留' : needsEmpty));
           return;
         }
-        books.put({ ...next, chats: new Map() }, 'current');
-        for (const chat of next.chats.values()) chats.put(chat);
+        merged = kind ? previous : next;
+        if (kind) {
+          previous.chats = new Map(existing.result.map((c: MobileChat) => [c.id, c]));
+          copyCategory(merged, next, kind);
+          if (kind === 'usage' || !merged.pendingPreferences) merged.pendingPreferences = next.pendingPreferences;
+        }
+        books.put({ ...merged, chats: new Map() }, 'current');
+        if (kind !== 'learning') for (const chat of next.chats.values()) chats.put(chat);
       };
       tx.oncomplete = () => {
-        state = next;
+        state = merged;
         changed('all');
         resolve();
       };
@@ -1089,16 +1164,8 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
   surface.setAttribute('aria-label', '生词本');
   if (surface !== host) host.replaceChildren(surface);
   surface.replaceChildren(header, results, review);
-  function alignTabIndicator() {
-    const selected = tabButtons[kinds.indexOf(tab)]!;
-    if (!selected.offsetWidth) return;
-    tabs.style.setProperty('--tab-left', selected.offsetLeft + 'px');
-    tabs.style.setProperty('--tab-width', selected.offsetWidth + 'px');
-  }
-  new ResizeObserver(alignTabIndicator).observe(tabs);
   function refreshHeader() {
     kinds.forEach((k, i) => tabButtons[i]!.setAttribute('aria-pressed', String(k === tab)));
-    alignTabIndicator();
     field.hidden = !searching;
     search.setAttribute('aria-expanded', String(searching));
     search.setAttribute('aria-label', searching ? '收起搜索' : '搜索收藏');
@@ -1177,6 +1244,7 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
       head = el('div', 'book-word-head');
     const open = expanded === r.id,
       word = el('button', 'book-expression', r.expression);
+    row.dataset.entry = r.id;
     const toggle = () => {
       expanded = open ? '' : r.id;
       draw();
@@ -1304,6 +1372,7 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
         const note = sentenceNote(lib.documents.sentence.get(r.id));
         if (!matches(r.text, r.translation, r.title, note)) continue;
         const row = el('article', 'book-entry');
+        row.dataset.entry = r.id;
         row.append(paragraph('book-original', r.text));
         if (r.translation) row.append(paragraph('book-meaning', r.translation));
         appendNote(row, note);
@@ -1315,6 +1384,7 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
         if (!matches(r.title, r.body, r.source.title, ...r.quotes.map((q) => q.text))) continue;
         const row = el('details', 'book-entry notebook-point'),
           summary = el('summary');
+        row.dataset.entry = r.id;
         summary.append(el('span', '', r.title));
         summary.insertAdjacentHTML('beforeend', glyph('chevron'));
         summary.append(el('small', '', r.source.title));
@@ -1367,11 +1437,86 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
     }
     results.replaceChildren(fragment);
   }
-  const ready = db.ready.then(() => {
+  const ready = db.ready.then(async () => {
     if (shown) draw();
+    // A cancelled picker or killed restore can leave immutable bytes without a committed row.
+    try { await context.call('library.file.prune', {keep:[...referencedFiles(current().chats).keys()]}); }
+    catch (error) { context.notify('暂时无法清理未使用的附件 · ' + (error as Error).message); }
   });
+  // Names and types belong to the submitted message. Binary payloads live in app-private files.
+  const pendingFiles = new Map<string, ChatFileRef>();
+  function fileRef(id: string) {
+    const ref = pendingFiles.get(id) ?? referencedFiles(current().chats).get(id);
+    if (!ref) throw Error('这份文件已移除');
+    return ref;
+  }
+  async function lookup(scope: 'library' | 'chats', query: string, currentChatId: string) {
+    await ready;
+    const lib = current(), matches = localMatches(query);
+    if (scope === 'chats') {
+      for (const chat of lib.chats.values()) {
+        if (chat.id === currentChatId) continue;
+        for (const m of chat.messages) {
+          if (m.role === 'assistant' && m.state !== 'done') continue;
+          matches.add({kind:'chat', id:m.id, title:chat.title, location:chat.id}, m.text);
+        }
+      }
+    } else {
+      const source = (kind: CollectionKind, id: string, title: string, url?:string): ChatSourceRef =>
+        ({kind:'library',id:JSON.stringify([kind,id]),title,...(url && {url})});
+      for (const w of lib.vocab.values()) {
+        if (w.note || !w.contexts.length) matches.add(source('vocab', w.id, w.expression), [w.expression, w.note].filter(Boolean).join('\n'));
+        for (const c of w.contexts) {
+          const item = wordItem(lib,w,c);
+          matches.add(source('vocab',w.id,w.expression + ' · ' + c.title,c.url),
+            [w.expression,c.sentence,c.definition ?? generalMeaning(c.result),item.translation].filter(Boolean).join('\n'));
+        }
+      }
+      for (const s of lib.sentence.values()) matches.add(source('sentence',s.id,s.title,sourceUrl(s.video)),
+        [s.text,s.translation,sentenceNote(lib.documents.sentence.get(s.id))].filter(Boolean).join('\n'));
+      for (const k of lib.knowledge.values()) matches.add(source('knowledge',k.id,k.title,k.source.url),
+        [k.title,k.body,...k.quotes.map(q => q.text)].join('\n'));
+    }
+    return matches.results();
+  }
   return {
     ready,
+    lookup,
+    openLearning(id: string) {
+      let target: unknown;
+      try { target = JSON.parse(id); } catch { return false; }
+      if (!Array.isArray(target) || target.length !== 2) return false;
+      const [kind, key] = target as [CollectionKind,string];
+      if (!kinds.includes(kind) || !current()[kind].has(key)) return false;
+      tab = kind; query = ''; searching = false; sourceTop = undefined;
+      if (kind === 'vocab') expanded = key;
+      else if (kind === 'knowledge') openPoints.add(key);
+      refreshHeader(); draw();
+      results.querySelector<HTMLElement>('[data-entry="' + CSS.escape(key) + '"]')?.scrollIntoView({block:'center'});
+      return true;
+    },
+    async pickFiles(): Promise<ChatFileRef[]> {
+      await ready;
+      const result = await context.call('library.file.pick', {});
+      for (const f of result.files ?? []) pendingFiles.set(f.id, f);
+      return result.files ?? [];
+    },
+    async storeFile(file: {name:string; mime:string; base64:string}): Promise<ChatFileRef> {
+      await ready;
+      const ref: ChatFileRef = await context.call('library.file.store', file);
+      pendingFiles.set(ref.id, ref);
+      return ref;
+    },
+    async readFile(id: string): Promise<{id:string;name:string;mime:string;base64:string}> {
+      const f = fileRef(id), data = await context.call('library.file.read', f);
+      return {id, name:f.name, mime:f.mime, base64:data.base64};
+    },
+    async saveFile(id: string): Promise<boolean> {
+      return !!(await context.call('library.file.save', fileRef(id))).saved;
+    },
+    async openFile(id: string, location?: string) {
+      await context.call('library.file.open', {...fileRef(id), location});
+    },
     show() {
       shown = true;
       refreshHeader();
@@ -1487,18 +1632,24 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
       db.editBooks((lib) => {
         lib.preference = validatedPreference(pref);
       }),
-    async exportLibrary() {
+    pendingPreferences: () => structuredClone(current().pendingPreferences ?? null),
+    confirmPreferencesApplied: () => db.editBooks(lib => { lib.pendingPreferences = null; }),
+    async exportLibrary(kind?: BackupKind, prefs?: PortablePreferences) {
       await ready;
-      const res = await context.call('library.export', { files: writeLibraryFiles(current()) });
+      const files = kind ? categoryFiles(current(), kind, prefs) : writeLibraryFiles(current());
+      const res = await context.call('library.export', { files, kind });
       return res?.folder ? '已导出至 ' + res.folder : '';
     },
-    async restoreLibrary() {
+    async restoreLibrary(kind?: BackupKind) {
       await ready;
-      if (occupied(current())) throw Error(needsEmpty);
-      const res = await context.call('library.restore', {});
+      if (!kind && occupied(current())) throw Error(needsEmpty);
+      if (kind && (kind === 'learning' ? current().vocab.size || current().knowledge.size || current().sentence.size : current().chats.size))
+        throw Error('恢复需要空的' + (kind === 'learning' ? '学习' : '使用') + '数据分类，现有记录已保留');
+      const res = await context.call('library.restore', {kind});
       if (!res?.files) return '';
-      await db.restore(readLibraryFiles(res.files));
-      return '学习库已恢复';
+      const next = kind ? restoredCategory(res.files, kind) : readLibraryFiles(res.files);
+      await db.restore(next, kind);
+      return kind ? (kind === 'learning' ? '学习' : '使用') + '数据已恢复' : '学习库已恢复';
     },
   };
 }

@@ -35,12 +35,17 @@ await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const browser = await chromium.launch({ channel: 'chrome' });
 try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-  await page.addInitScript(() => {
+  function installHost() {
     window.calls = [];
     window.done = false;
     if (!localStorage.getItem('appearance-playback')) localStorage.setItem('appearance-playback',
       JSON.stringify({theme:'simple',markingEnabled:false,autoPause:true,translation:false}));
-    let state = {paired: false, running: false};
+    let state = JSON.parse(localStorage.getItem('test-receiver') || '{"paired":false,"running":false,"copied":false,"connected":false}');
+    window.connectFirefox = () => {
+      state.connected = true;
+      localStorage.setItem('test-receiver',JSON.stringify(state));
+      PD.event(['firefoxStatus',state]);
+    };
     window.PeakHost = {
       request(id, method, raw) {
         const p = JSON.parse(raw);
@@ -55,20 +60,37 @@ try {
           case 'learning.save':
             result = {active:p.provider, profiles:{[p.provider]:{...p.profile,configured:true}}};
             break;
+          case 'learning.agent':
+            if(p.operation==='respond') {
+              const search=p.body.tool_choice?.type==='web_search' || p.body.tools?.length===1&&p.body.tools[0].type==='web_search';
+              result={status:'completed',output:[
+                ...(search?[{type:'web_search_call',status:'completed'}]:[]),
+                {type:'message',content:[{type:'output_text',text:search?'Actual source from fixture':'An explanation [p1]',
+                  annotations:search?[{type:'url_citation',url:'https://example.org/news',title:'新闻原文',end_index:6}]:[]}]}
+              ]};
+            }
+            break;
+          case 'learning.progress': result={};break;
           case 'learning.ask':
             result = {choices:[{message:{content:'An explanation [p1]'}}]};
             break;
           case 'firefox.status': result = state; break;
-          case 'firefox.pairing': state = {paired:true, running:true}; result = {...state,token:'test-only'}; break;
+          case 'firefox.pairing': Object.assign(state,{paired:true,running:true}); result = state; break;
+          case 'firefox.copy': state.copied = true; break;
+          case 'firefox.start': state.running = true; break;
           case 'firefox.stop': state.running = false; break;
-          case 'firefox.revoke': state = {paired:false, running:false}; break;
+          case 'firefox.revoke': state = {paired:false, running:false, copied:false, connected:false}; break;
+          case 'library.restore': result = {files:window.restoreFiles}; break;
+          case 'learning.restorePreferences': result = {active:p.active,profiles:p.profiles}; break;
           case 'library.export': window.files = p.files; result = {folder:'test'}; break;
           case 'ready': window.done = true; result = 'launcher'; break;
         }
+        if (method.startsWith('firefox.')) localStorage.setItem('test-receiver', JSON.stringify(state));
         setTimeout(() => PD.reply([id,result,null]), 0);
       },
     };
-  });
+  }
+  await page.addInitScript(installHost);
   await page.goto('http://127.0.0.1:' + server.address().port + '/ui/index.html');
   await page.waitForFunction(() => window.done);
   const button = (name) => page.getByRole('button',{name,exact:true});
@@ -88,16 +110,16 @@ try {
     return {
       current: group.querySelector('[aria-pressed=true]').textContent,
       transitions: document.querySelector('.book-results').getAnimations().length,
-      underline: getComputedStyle(group, '::after').transitionProperty,
+      underline: getComputedStyle(group, '::after').content,
     };
   });
   assert.equal(tabMotion.current, '知识点');
   assert.equal(tabMotion.transitions, 1);
-  assert.match(tabMotion.underline, /transform/);
+  assert.equal(tabMotion.underline, 'none');
   await page.waitForFunction(() => {
-    const group = document.querySelector('.notebook-bar .tabs');
-    const position = new DOMMatrixReadOnly(getComputedStyle(group,'::after').transform).m41;
-    return Math.abs(position - group.querySelector('[aria-pressed=true]').offsetLeft) < .5;
+    const selected = document.querySelector('.notebook-bar [aria-pressed=true]');
+    return getComputedStyle(selected).backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+      getComputedStyle(selected, '::after').content === 'none';
   });
   await page.emulateMedia({reducedMotion:'reduce'});
   await button('词语').click();
@@ -107,13 +129,47 @@ try {
   await nav.getByRole('button',{name:'去 Firefox 学习'}).click();
   await button('复制配对码').click();
   await page.waitForFunction(() => calls.some(c=>c.method==='firefox.copy'));
-  await button('停止接收').click();
-  await page.waitForFunction(() => calls.some(c=>c.method==='firefox.stop'));
-  await page.locator('[data-receiver=open]').click();
+  await button('打开 Firefox 完成配对').waitFor();
+  assert.equal(await button('管理配对').isVisible(),false);
+  await page.reload();
+  await page.waitForFunction(()=>window.done);
+  await nav.getByRole('button',{name:'去 Firefox 学习'}).click();
+  await button('打开 Firefox 完成配对').click();
   await page.waitForFunction(() => calls.some(c=>c.method==='firefox.start'));
+  await page.evaluate(()=>connectFirefox());
+  const receive = page.getByRole('switch',{name:'接收收藏'});
+  await receive.waitFor();
+  assert.equal(await button('复制配对码').isVisible(),false);
+  await receive.click();
+  await page.waitForFunction(()=>document.querySelector('#toggle-receiver').getAttribute('aria-checked')==='false');
+  await page.reload(); await page.waitForFunction(()=>window.done);
+  await button('设置').click();
+  await page.locator('.firefox-setting summary').click();
+  assert.equal(await receive.getAttribute('aria-checked'),'false');
+  await receive.click();
+  await page.waitForFunction(()=>document.querySelector('#toggle-receiver').getAttribute('aria-checked')==='true');
+  await button('管理配对').click();
+  await button('撤销配对').click();
+  await button('取消').click();
+  assert.equal(await page.evaluate(()=>calls.some(c=>c.method==='firefox.revoke')),false);
   await button('撤销配对').click();
   await button('确认撤销配对').click();
   await page.waitForFunction(() => calls.some(c=>c.method==='firefox.revoke'));
+  await button('复制配对码').waitFor();
+  assert.equal(await button('打开 Firefox 完成配对').isVisible(),false);
+  // The installed WebView also runs on versions without native details groups.
+  await page.locator('#settings details[name]').evaluateAll(rows => rows.forEach(row => row.removeAttribute('name')));
+  await page.locator('.access-setting summary').click();
+  await page.waitForFunction(()=>!document.querySelector('.firefox-setting').open);
+  assert.equal(await page.getByRole('switch',{name:'联网搜索'}).isChecked(),true);
+  assert.equal(await page.getByRole('switch',{name:'读取学习库'}).isChecked(),true);
+  assert.equal(await page.getByRole('switch',{name:'参考其他对话'}).isChecked(),false);
+  await page.getByRole('switch',{name:'联网搜索'}).click();
+  await page.locator('[data-film=service]').click();
+  await button('配置 DeepSeek').click();
+  await page.getByPlaceholder('粘贴 API Key').fill('test-only');
+  await button('保存').click();
+  await page.waitForFunction(()=>calls.some(c=>c.method==='learning.save' && c.provider==='deepseek' && c.makeDefault===false));
   await button('返回学习库').click();
   let seq = 0;
   async function command(kind,item,id='check-' + ++seq) {
@@ -233,6 +289,7 @@ try {
   await page.mouse.move(225,350); await page.mouse.down();
   await page.mouse.move(58,349,{steps:10}); await page.mouse.up();
   await page.waitForFunction(()=>!document.querySelector('.pdc-history').open);
+  await page.getByRole('textbox',{name:'输入问题'}).focus();
   await button('调整模型与推理强度').click();
   // Make two selections before the first native save replies.
   await page.evaluate(()=>{
@@ -250,29 +307,100 @@ try {
   await button('发送').click();
   await page.getByText('An explanation',{exact:false}).waitFor();
   assert.equal((await command('ask',turn)).status,'error');
-  assert.equal(await page.evaluate(()=>calls.filter(c=>c.method==='learning.ask').length),1);
+  assert.equal(await page.evaluate(()=>calls.filter(c=>c.method==='learning.agent' && c.operation==='respond').length),1);
   const followup = {...turn,...video,word:undefined,messageId:'answer2',question:'Et ensuite ?',answer:'Timed answer [p1]',createdAt:turn.createdAt+1};
   assert.equal((await command('archiveTurn',followup)).status,'saved');
   assert.equal((await command('savePoint',followup)).data.point,true);
   await nav.getByRole('button',{name:'生词本'}).click();
   await button('设置').click();
-  await page.locator('.vault-setting summary').click();
-  await button('导出整库').click();
+  await page.locator('[data-kind=usage] summary').click();
+  await button('导出使用数据').click();
   await page.waitForFunction(()=>!!window.files);
+  const usage = await page.evaluate(()=>window.files);
+  assert.equal(Object.keys(usage).filter(f=>f.startsWith('对话/')).length,2);
+  assert.equal(usage['生词本.md'],undefined);
+  assert.ok(!JSON.stringify(usage).includes('test-only'));
+  await page.locator('[data-kind=learning] summary').click();
+  await button('导出学习数据').click();
+  await page.waitForFunction(()=>!!window.files['知识点.md']);
   const files = await page.evaluate(()=>window.files);
-  assert.equal(Object.keys(files).filter(f=>f.startsWith('对话/')).length,2);
-  assert.ok(!Object.keys(files).some(f=>f.includes('firefoxReceipts')));
+  assert.ok(!Object.keys(files).some(f=>f.includes('firefoxReceipts') || f.startsWith('对话/')));
   assert.match(files['知识点.md'],/x:12345678901234/);
   assert.match(files['知识点.md'],/Firefox answer/);
   assert.match(files['知识点.md'],/Timed answer/);
   assert.match(files['知识点.md'],/ai:openai/);
-  const exportedChat = Object.entries(files).find(([path,body]) => path.startsWith('对话/') && body.includes('id: firefox-chat'))[1];
+  const exportedChat = Object.entries(usage).find(([path,body]) => path.startsWith('对话/') && body.includes('id: firefox-chat'))[1];
   assert.equal(exportedChat.match(/^## 消息 \d+ · /gm).length,4);
   assert.match(exportedChat,/标识：answer1/);
   assert.match(exportedChat,/标识：answer2/);
   assert.match(files['生词本.md'],/这句的主语/);
   assert.match(files['句子.md'],/0123456789A/);
   assert.match(files['句子.md'],/AI · OpenAI/);
+  const migrated = await browser.newPage({ viewport: { width: 360, height: 740 } });
+  await migrated.addInitScript(installHost);
+  await migrated.addInitScript(backup => {window.restoreFiles = backup;}, usage);
+  await migrated.goto(page.url());
+  await migrated.waitForFunction(()=>window.done);
+  await migrated.getByRole('button',{name:'设置',exact:true}).click();
+  await migrated.locator('[data-kind=usage] summary').click();
+  await migrated.getByRole('button',{name:'恢复使用数据',exact:true}).click();
+  const confirm = migrated.getByRole('button',{name:'确认此设备的权限'});
+  await confirm.waitFor();
+  assert.equal(await migrated.getByRole('switch',{name:'联网搜索'}).isChecked(),true);
+  assert.equal(await migrated.getByRole('switch',{name:'参考其他对话'}).isChecked(),false);
+  assert.ok(await migrated.evaluate(()=>JSON.parse(localStorage.getItem('agent-access-v1')).pending));
+  await migrated.getByRole('switch',{name:'联网搜索'}).click();
+  await confirm.click();
+  const local = await migrated.evaluate(()=>JSON.parse(localStorage.getItem('agent-access-v1')));
+  assert.ok(local.reviewed && !local.pending && !local.choices.web);
+  assert.equal(await migrated.evaluate(()=>calls.filter(c=>c.method==='learning.restorePreferences').length),1);
+  await migrated.close();
+  // A one-off image task must not change the default or disclose other turns.
+  const routed = await browser.newPage({viewport:{width:390,height:844}});
+  await routed.addInitScript({content:'('+installHost.toString()+')();('+function(){
+    const fallback=window.PeakHost.request.bind(window.PeakHost);
+    window.wire=[];
+    const profile={active:'deepseek',profiles:{
+      deepseek:{configured:true,protocol:'openai',baseUrl:'https://api.deepseek.com',model:'deepseek-flash'},
+      openai:{configured:true,protocol:'openai',baseUrl:'https://api.openai.com/v1',model:'gpt-4.1-mini'}}};
+    window.PeakHost.request=(id,method,raw)=>{
+      const p=JSON.parse(raw);let result;
+      if(method==='learning.services')result=profile;
+      else if(method==='learning.agent'){
+        window.wire.push(p);
+        const tool=p.body?.tools?.[0]?.type;
+        const img=tool==='image_generation',web=tool==='web_search'&&p.body.tool_choice==='required';
+        result={status:'completed',output:[...(img?[{type:'image_generation_call',result:'YWJj'}]:[]),
+          ...(web?[{type:'web_search_call',status:'completed'}]:[]),
+          {type:'message',content:[{type:'output_text',text:img?'词卡已生成':web?'公开网页答复':'普通答复',annotations:web?[{type:'url_citation',url:'https://example.org/public',title:'可核对来源',end_index:3}]:[]}]}]};
+      }else if(method==='library.file.store')result={id:'a'.repeat(64),name:p.name,mime:p.mime,size:3};
+      else if(method==='library.file.read')result={base64:'YWJj'};
+      else return fallback(id,method,raw);
+      queueMicrotask(()=>PD.reply([id,result,null]));
+    };
+  }.toString()+')()'});
+  await routed.goto(page.url());await routed.waitForFunction(()=>window.done);
+  const chat=routed.locator('.pdc-page'), input=chat.locator('textarea');
+  async function ask(text){await input.fill(text);await chat.getByRole('button',{name:'发送',exact:true}).click();}
+  await routed.locator('[data-page=chat]').click();
+  await ask('此前敏感内容 PRIVATE_FIRST_TURN');await chat.getByText('普通答复',{exact:true}).waitFor();
+  await ask('帮我画一张图');await chat.getByText(/你想用哪家/).waitFor();
+  const before=await routed.evaluate(()=>wire.length);await ask('取消');await chat.getByText('好，已取消这次操作。').waitFor();
+  assert.equal(await routed.evaluate(()=>wire.length),before);
+  await ask('帮我画一张图');await ask('OpenAI');await chat.getByText('词卡已生成',{exact:true}).waitFor();
+  const imageCall=await routed.evaluate(()=>wire.findLast(c=>c.operation==='respond'));
+  assert.equal(imageCall.provider,'openai');assert.ok(!JSON.stringify(imageCall.body).includes('PRIVATE_FIRST_TURN'));
+  await ask('如何使用 OpenAI 的函数调用？');await routed.waitForFunction(()=>wire.at(-1)?.provider==='deepseek');
+  assert.equal(await routed.evaluate(()=>wire.at(-1).provider),'deepseek');
+  await routed.waitForFunction(()=>!document.querySelector('.pdc-page [data-action=stop]'));
+  await ask('用 OpenAI 联网搜索这个公开问题');await chat.locator('.pd-inline-source').last().waitFor();
+  await chat.locator('.pd-inline-source').last().click();
+  assert.ok(await routed.evaluate(()=>calls.some(c=>c.method==='open.link' && c.url==='https://example.org/public')));
+  await routed.reload();await routed.waitForFunction(()=>window.done);
+  await routed.locator('[data-page=chat]').click();await routed.getByRole('button',{name:'历史对话',exact:true}).click();
+  await routed.locator('[data-session]').filter({hasText:'PRIVATE_FIRST_TURN'}).click();
+  assert.equal(await chat.locator('.pd-inline-source').count(),1);assert.equal(await chat.locator('.pd-file-result img').count(),1);
+  await routed.close();
   console.log('Packaged Android UI: pairing, source navigation, review, private legacy draft, local-only service, Firefox archive and cited export passed.');
 } finally {
   await browser.close();

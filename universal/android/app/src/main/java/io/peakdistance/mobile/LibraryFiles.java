@@ -8,6 +8,7 @@ import android.net.Uri;
 import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -32,15 +33,20 @@ final class LibraryFiles {
 
     private static final int PICK_TREE = 6730;
     private static final String IDENTITY = ".peak-distance/identity.json";
+    private static final String MANIFEST = ".peak-distance/backup.json";
     private final Activity activity;
+    private final ChatFiles attachments;
     private Reply pending;
     private JSONObject exportFiles;
+    private String selectedKind;
 
     LibraryFiles(Activity activity) {
         this.activity = activity;
+        attachments = new ChatFiles(activity);
     }
 
     boolean handle(String method, JSONObject payload, Reply reply) {
+        if (method.startsWith("library.file.")) return attachments.handle(method, payload, reply);
         boolean exporting = "library.export".equals(method);
         if (!exporting && !"library.restore".equals(method)) return false;
         if (pending != null) {
@@ -53,6 +59,7 @@ final class LibraryFiles {
             return true;
         }
         pending = reply;
+        selectedKind = payload.optString("kind");
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         if (exporting) intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
@@ -68,10 +75,12 @@ final class LibraryFiles {
         Reply reply = pending;
         pending = null;
         exportFiles = null;
+        selectedKind = null;
         if (reply != null) reply.finish(result, error);
     }
 
     boolean onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (attachments.result(requestCode, resultCode, data)) return true;
         if (requestCode != PICK_TREE) return false;
         if (pending == null) return true;
         if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
@@ -80,6 +89,7 @@ final class LibraryFiles {
         }
         Uri tree = data.getData();
         JSONObject files = exportFiles;
+        String kind = selectedKind;
         new Thread(
                         () -> {
                             try {
@@ -88,6 +98,7 @@ final class LibraryFiles {
                                 if (files != null) {
                                     String name =
                                             "Peak Distance-"
+                                                    + ("learning".equals(kind) ? "学习数据-" : "usage".equals(kind) ? "使用数据-" : "")
                                                     + UUID.randomUUID().toString().substring(0, 8);
                                     Uri root =
                                             create(
@@ -98,7 +109,20 @@ final class LibraryFiles {
                                     result.put("folder", name);
                                 } else {
                                     JSONObject restored = new JSONObject();
-                                    readDirectory(tree, id, "", restored);
+                                    Map<String, Uri> assets = new HashMap<>();
+                                    readDirectory(tree, id, "", restored, assets, kind);
+                                    if ("usage".equals(kind) && restored.has(MANIFEST)) {
+                                        JSONObject manifest = new JSONObject(restored.getString(MANIFEST));
+                                        if ("usage".equals(manifest.optString("kind"))) {
+                                            JSONArray refs = manifest.getJSONArray("assets");
+                                            for (int i = 0; i < refs.length(); i++) {
+                                                JSONObject ref = refs.getJSONObject(i);
+                                                Uri binary = assets.get(ref.getString("id"));
+                                                if (binary == null) throw new IOException("备份缺少附件 · " + ref.optString("name"));
+                                                attachments.restore(binary, ref);
+                                            }
+                                        }
+                                    }
                                     result.put("files", restored);
                                 }
                                 activity.runOnUiThread(() -> finish(result, null));
@@ -148,6 +172,22 @@ final class LibraryFiles {
         for (Iterator<String> it = files.keys(); it.hasNext(); ) {
             String path = it.next();
             if (!IDENTITY.equals(path)) writeFile(directories, path, files.getString(path));
+        }
+        if (files.has(MANIFEST)) {
+            JSONArray refs = new JSONObject(files.getString(MANIFEST)).optJSONArray("assets");
+            if (refs != null && refs.length() > 0) {
+                Uri assetRoot = create(root, Document.MIME_TYPE_DIR, "附件");
+                for (int i = 0; i < refs.length(); i++) {
+                    JSONObject ref = refs.getJSONObject(i);
+                    String id = ref.getString("id");
+                    AttachmentProvider.file(activity, id);
+                    Uri dir = create(assetRoot, Document.MIME_TYPE_DIR, id);
+                    String safeName = ref.getString("name").replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_");
+                    if (safeName.isEmpty() || safeName.equals(".") || safeName.equals("..")) safeName = "附件";
+                    if (safeName.length() > 96) safeName = safeName.substring(safeName.length() - 96);
+                    attachments.export(create(dir, ref.getString("mime"), safeName), ref);
+                }
+            }
         }
         writeFile(directories, IDENTITY, files.getString(IDENTITY));
     }
@@ -201,7 +241,7 @@ final class LibraryFiles {
         }
     }
 
-    private void readDirectory(Uri tree, String id, String prefix, JSONObject files)
+    private void readDirectory(Uri tree, String id, String prefix, JSONObject files, Map<String, Uri> assets, String kind)
             throws Exception {
         ContentResolver resolver = activity.getContentResolver();
         Uri listing = DocumentsContract.buildChildDocumentsUriUsingTree(tree, id);
@@ -214,7 +254,22 @@ final class LibraryFiles {
                 String child = c.getString(0);
                 String name = c.getString(1);
                 boolean dir = Document.MIME_TYPE_DIR.equals(c.getString(2));
+                if ("附件/".equals(prefix)) {
+                    if (dir && name.matches("[a-f0-9]{64}")) readDirectory(tree, child, prefix + name + "/", files, assets, kind);
+                    continue;
+                }
+                if (prefix.startsWith("附件/")) {
+                    if (!dir && assets.put(prefix.substring(3, prefix.length()-1), document(tree, child)) != null)
+                        throw new IOException("备份附件标识重复");
+                    continue;
+                }
                 if (prefix.isEmpty()) {
+                    if (dir && "附件".equals(name) && "usage".equals(kind)) {
+                        readDirectory(tree, child, "附件/", files, assets, kind);
+                        continue;
+                    }
+                    if ("learning".equals(kind) && Arrays.asList("对话","材料","偏好.md").contains(name)) continue;
+                    if ("usage".equals(kind) && Arrays.asList("词汇","句子","生词本.md","句子.md","知识点.md").contains(name)) continue;
                     if (dir
                             && !Arrays.asList("词汇", "句子", "对话", "材料", ".peak-distance")
                                     .contains(name)) continue;
@@ -228,7 +283,7 @@ final class LibraryFiles {
                 }
                 checkName(name);
                 String path = prefix + name;
-                if (dir) readDirectory(tree, child, path + "/", files);
+                if (dir) readDirectory(tree, child, path + "/", files, assets, kind);
                 else {
                     if (files.has(path)) throw new IOException("重复文件 " + path);
                     files.put(

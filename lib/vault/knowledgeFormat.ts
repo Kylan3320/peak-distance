@@ -51,7 +51,8 @@ export function parseKnowledge(text: string): KnowledgeRecord {
   const body = match[2]!.slice(envelope.bodyStart, envelope.bodyEnd);
   const record = { ...metadata, body } as KnowledgeRecord;
   if (typeof record.id !== 'string' || !record.id || typeof record.title !== 'string' || !record.title.trim() || !body.trim() || !isLanguageTag(record.language)
-    || typeof record.source?.sourceKey !== 'string' || !record.source.sourceKey || !/^https?:\/\//.test(record.source.url) || typeof record.source.title !== 'string'
+    || typeof record.source?.sourceKey !== 'string' || !record.source.sourceKey || typeof record.source.title !== 'string'
+    || !(record.source.sourceType === 'chat' ? record.source.url === '' : /^https?:\/\//.test(record.source.url))
     || !validOrigin(record)
     || !Array.isArray(record.quotes) || !record.quotes.every(q => typeof q.id === 'string' && typeof q.text === 'string')
     || !Number.isFinite(record.createdAt) || !Number.isFinite(record.updatedAt)) throw new Error('format: knowledge');
@@ -64,7 +65,7 @@ function validOrigin(record: KnowledgeRecord): boolean {
     const v = record.source.video;
     const video = record.source.sourceType === 'youtube' && typeof v?.videoId === 'string' && !!v.videoId
       && typeof v.trackId === 'string' && !!v.trackId && isLanguageTag(v.trackLang) && ['manual', 'asr'].includes(v.trackKind);
-    return (video || ['article', 'x'].includes(record.source.sourceType))
+    return (video || ['article', 'x', 'chat'].includes(record.source.sourceType))
       && typeof o?.chatId === 'string' && !!o.chatId && typeof o.messageId === 'string' && !!o.messageId;
   }
   const p = o.position;

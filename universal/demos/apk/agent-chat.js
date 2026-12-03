@@ -775,6 +775,34 @@ export function mountChat(host, context) {
     }
     render();
   });
+  const nativeConnection = $('#settings-connection');
+  nativeConnection.hidden = true;
+  const demoConnection = document.createElement('div');
+  nativeConnection.after(demoConnection);
+  const disclosure = nativeConnection.closest('details');
+  disclosure.addEventListener('toggle', () => {
+    if (disclosure.open) showDemoConnection(demoConnection);
+    else demoConnection.replaceChildren();
+  });
+  function showDemoConnection(el) {
+    const target = targetConnection;
+    targetConnection = null;
+    connection(el, state, {
+      target,
+      once: !!target,
+      onCancel() {
+        document.querySelector('[data-act=settings-close]').click();
+      },
+      onSave(name) {
+        document.dispatchEvent(new Event('learningserviceschange'));
+        if (target && pending?.provider === name) {
+          document.querySelector('[data-act=settings-close]').click();
+          execute(pending, name);
+        }
+        render();
+      },
+    });
+  }
   return {
     ready,
     show: render,
@@ -804,28 +832,6 @@ export function mountChat(host, context) {
         return true;
       }
       return false;
-    },
-    mountSettings(el) {
-      const target = targetConnection;
-      targetConnection = null;
-      connection(el, state, {
-        target,
-        once: !!target,
-        onCancel() {
-          document.querySelector('[data-act=settings-close]').click();
-        },
-        onSave(name) {
-          document.dispatchEvent(new Event('learningserviceschange'));
-          if (target && pending?.provider === name) {
-            document.querySelector('[data-act=settings-close]').click();
-            execute(pending, name);
-          }
-          render();
-        },
-      });
-    },
-    unmountSettings(el) {
-      el.replaceChildren();
     },
   };
 }

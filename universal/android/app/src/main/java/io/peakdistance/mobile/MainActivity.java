@@ -25,6 +25,8 @@ public final class MainActivity extends Activity {
     private FrameLayout frame;
     private WebView ui;
     private LearningServices services;
+    private VoiceGateway voice;
+    private PermissionRequest microphoneRequest;
     private LibraryFiles libraryFiles;
     private boolean webReady;
     private String shared;
@@ -56,6 +58,7 @@ public final class MainActivity extends Activity {
                                 | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
                                 | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         services = new LearningServices(this);
+        voice = new VoiceGateway(services);
         libraryFiles = new LibraryFiles(this);
         ui = new WebView(this);
         ui.setBackgroundColor(Color.TRANSPARENT);
@@ -66,6 +69,21 @@ public final class MainActivity extends Activity {
         settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         ui.addJavascriptInterface(new Bridge(), "PeakHost");
+        ui.setWebChromeClient(new WebChromeClient() {
+            @Override public void onPermissionRequest(PermissionRequest request) {
+                if (!webReady || !HOME.equals(ui.getUrl()) || !ORIGIN.equals(request.getOrigin().toString().replaceFirst("/$",""))
+                        || !Arrays.asList(request.getResources()).contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+                        || microphoneRequest != null) { request.deny(); return; }
+                if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED) {
+                    request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE}); return;
+                }
+                microphoneRequest=request;
+                requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},48128);
+            }
+            @Override public void onPermissionRequestCanceled(PermissionRequest request) {
+                if(microphoneRequest==request)microphoneRequest=null;
+            }
+        });
         ui.setWebViewClient(
                 new WebViewClient() {
                     @Override
@@ -139,11 +157,11 @@ public final class MainActivity extends Activity {
                         if (isDestroyed() || !HOME.equals(ui.getUrl())) return;
                         try {
                             JSONObject p = new JSONObject(raw);
-                            if (method.startsWith("learning.")) {
+                            if (method.startsWith("learning.") || method.startsWith("voice.")) {
                                 jobs.execute(
                                         () -> {
                                             try {
-                                                reply(id, services.handle(method, p), null);
+                                                reply(id, method.startsWith("voice.") ? voice.handle(method,p) : services.handle(method, p), null);
                                             } catch (Exception e) {
                                                 reply(
                                                         id,
@@ -161,6 +179,9 @@ public final class MainActivity extends Activity {
                                 return;
                             Object result = true;
                             switch (method) {
+                                case "open.link":
+                                    startActivity(new Intent(Intent.ACTION_VIEW, source(p.getString("url"))).addCategory(Intent.CATEGORY_BROWSABLE));
+                                    break;
                                 case "ready":
                                     webReady = true;
                                     FirefoxReceiver.attach(MainActivity.this);
@@ -307,6 +328,11 @@ public final class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int request, String[] permissions, int[] grants) {
         super.onRequestPermissionsResult(request, permissions, grants);
+        if(request==48128){
+            PermissionRequest pending=microphoneRequest;microphoneRequest=null;
+            if(pending!=null){if(grants.length>0 && grants[0]==PackageManager.PERMISSION_GRANTED && HOME.equals(ui.getUrl())) pending.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE}); else pending.deny();}
+            return;
+        }
         if (request != 48127) return;
         getSharedPreferences("firefox-receiver-ui", MODE_PRIVATE)
                 .edit()
@@ -317,7 +343,7 @@ public final class MainActivity extends Activity {
         for (Runnable action : waiting) action.run();
     }
 
-    private void copyToken() {
+    private void copyToken() throws IOException {
         String token = FirefoxReceiver.token(this);
         if (token.isEmpty()) throw new IllegalStateException("请先生成配对码");
         ClipData clip = ClipData.newPlainText("Peak Distance 配对码", token);
@@ -325,6 +351,7 @@ public final class MainActivity extends Activity {
         sensitive.putBoolean("android.content.extra.IS_SENSITIVE", true);
         clip.getDescription().setExtras(sensitive);
         getSystemService(android.content.ClipboardManager.class).setPrimaryClip(clip);
+        FirefoxReceiver.copied(this);
     }
 
     private void receiveShare(Intent intent) {
@@ -396,8 +423,16 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStop() {
+        super.onStop();
+        if (webReady && microphoneRequest == null) onEvent("agentVoice",new JSONObject());
+    }
+
+    @Override
     protected void onDestroy() {
         webReady = false;
+        if (microphoneRequest!=null) {microphoneRequest.deny();microphoneRequest=null;}
+        voice.close();
         services.close();
         jobs.shutdownNow();
         FirefoxReceiver.detach(this);

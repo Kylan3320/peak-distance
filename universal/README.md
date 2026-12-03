@@ -1,6 +1,6 @@
 # Peak Distance 通用化工作区
 
-安卓 Firefox 扩展独立负责 YouTube、普通网页和 X 的查词、常规翻译、AI 翻译及引用问答。Peak Distance APK 保存手机学习库和已完成的对话。安卓 0.13 提供整库导出，新版将两类数据分别备份。[安卓首版交接](specs/android-v1-handoff.md) · [安卓工程](android/README.md)
+安卓 Firefox 扩展独立负责 YouTube、普通网页和 X 的查词、常规翻译、AI 翻译及引用问答。Peak Distance APK 保存手机学习库和已完成的对话。安卓支持分别备份学习数据和使用数据，以及从旧整库恢复对应记录。[安卓首版交接](specs/android-v1-handoff.md) · [安卓工程](android/README.md)
 
 | 你想了解什么 | 从这里开始 |
 | --- | --- |

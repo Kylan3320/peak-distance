@@ -8,32 +8,22 @@ import android.util.Base64;
 
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.net.URI;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
-import java.util.HashMap;
 import java.util.Iterator;
-import java.util.LinkedHashSet;
-import java.util.Map;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
-import javax.net.ssl.HttpsURLConnection;
 
 /** Called solely by the packaged learning page. The YouTube WebView has no learning bridge. */
 final class LearningServices {
     private static final String ALIAS = "peakdistance.ai.services.v1";
     private final SharedPreferences prefs;
-    private final Map<String, HttpsURLConnection> requests = new HashMap<>();
-    private final LinkedHashSet<String> earlyStops = new LinkedHashSet<>();
-    private boolean closed;
+    private final AgentHttp http = new AgentHttp();
 
     LearningServices(Context context) {
         prefs = context.getSharedPreferences("learning-services", Context.MODE_PRIVATE);
@@ -47,10 +37,22 @@ final class LearningServices {
                 return save(args);
             case "learning.clear":
                 return clear(args.getString("provider"));
+            case "learning.default":
+                return setDefault(args.getString("provider"));
+            case "learning.restorePreferences":
+                return restorePreferences(args);
+            case "learning.agent":
+                {
+                    JSONObject profile = selectedOfficialProfile(args.getString("provider"));
+                    checkProfile(profile, args.getJSONObject("profile"));
+                    return http.agent(profile, args);
+                }
+            case "learning.progress":
+                return http.progress(args.getString("id"));
             case "learning.ask":
                 return ask(args);
             case "learning.cancel":
-                return cancel(args.getString("id"));
+                return http.cancel(args.getString("id"));
             default:
                 throw new IllegalArgumentException("未知学习服务");
         }
@@ -140,7 +142,7 @@ final class LearningServices {
         next.remove("configured");
         next.put("apiKey", secret);
         profiles.put(provider, next);
-        state.put("active", provider);
+        if (args.optBoolean("makeDefault", true)) state.put("active", provider);
         write(state);
         return publicState(state);
     }
@@ -166,120 +168,69 @@ final class LearningServices {
         return uri;
     }
 
-    private HttpsURLConnection connection(URL url, int timeout) throws IOException {
-        HttpsURLConnection c = (HttpsURLConnection) url.openConnection();
-        c.setInstanceFollowRedirects(false);
-        c.setUseCaches(false);
-        c.setConnectTimeout(9000);
-        c.setReadTimeout(timeout);
-        return c;
+    private synchronized JSONObject setDefault(String provider) throws Exception {
+        if (!provider.matches("openai|anthropic|gemini|deepseek|glm|kimi|custom"))
+            throw new IllegalArgumentException("请选择服务商");
+        JSONObject state = read();
+        state.put("active", provider);
+        write(state);
+        return publicState(state);
     }
 
-    /**
-     * URL and authentication are derived from the same stored profile. A redirect never gets a key.
-     */
-    private JSONObject ask(JSONObject args) throws Exception {
+    private synchronized JSONObject restorePreferences(JSONObject args) throws Exception {
         JSONObject state = read();
-        String provider = state.getString("active");
-        JSONObject p = state.getJSONObject("profiles").optJSONObject(provider);
-        if (p == null || p.optString("apiKey").isEmpty())
-            throw new IllegalStateException("请先配置 API Key");
-        JSONObject config = args.getJSONObject("profile");
-        for (String field :
-                new String[] {"baseUrl", "protocol", "model", "reasoningEffort", "serviceTier"}) {
-            if (!p.optString(field).equals(config.optString(field)))
-                throw new IllegalStateException("模型配置已更新，请重试");
-        }
-        if (!provider.equals(args.getString("provider")))
-            throw new IllegalStateException("服务商已更改，请重试");
-        String protocol = p.getString("protocol");
-        String model = p.getString("model");
-        String path;
-        switch (protocol) {
-            case "anthropic":
-                path = "/messages";
+        AgentPreferences.restore(state, args);
+        write(state);
+        return publicState(state);
+    }
+
+    private JSONObject selectedProfile(String provider) throws Exception {
+        JSONObject profile = read().getJSONObject("profiles").optJSONObject(provider);
+        if (profile == null || profile.optString("apiKey").isEmpty())
+            throw new IllegalStateException("请先为所选服务商配置 API Key");
+        endpoint(profile.getString("baseUrl"));
+        return profile;
+    }
+
+    // Native-only. Credentials are resolved with the endpoint from the same encrypted profile.
+    JSONObject selectedOfficialProfile(String provider) throws Exception {
+        JSONObject profile = selectedProfile(provider);
+        String protocol = provider.equals("gemini") ? "gemini" : "openai";
+        String base;
+        switch (provider) {
+            case "openai":
+                base = "https://api.openai.com/v1";
+                break;
+            case "deepseek":
+                base = "https://api.deepseek.com";
                 break;
             case "gemini":
-                path =
-                        "/models/"
-                                + android.net.Uri.encode(model.replaceFirst("^models/", ""))
-                                + ":generateContent";
-                break;
-            case "openai":
-                path = "/chat/completions";
+                base = "https://generativelanguage.googleapis.com/v1beta";
                 break;
             default:
-                throw new IllegalArgumentException("未知接口格式");
+                throw new IllegalArgumentException("这项工具需要官方服务商接口");
         }
-        URL url = new URL(endpoint(p.getString("baseUrl")).toASCIIString() + path);
-        HttpsURLConnection c = connection(url, 90000);
-        String id = args.getString("id");
-        synchronized (this) {
-            if (closed) throw new IOException("服务已关闭");
-            if (earlyStops.remove(id)) throw new IOException("已停止");
-            requests.put(id, c);
-        }
-        try {
-            c.setRequestMethod("POST");
-            c.setDoOutput(true);
-            c.setRequestProperty("Content-Type", "application/json");
-            c.setRequestProperty("Accept", "application/json");
-            String secret = p.getString("apiKey");
-            if (protocol.equals("anthropic")) {
-                c.setRequestProperty("anthropic-version", "2023-06-01");
-                c.setRequestProperty("x-api-key", secret);
-            } else if (protocol.equals("gemini")) c.setRequestProperty("x-goog-api-key", secret);
-            else c.setRequestProperty("Authorization", "Bearer " + secret);
-            byte[] body = args.getJSONObject("body").toString().getBytes(StandardCharsets.UTF_8);
-            c.setFixedLengthStreamingMode(body.length);
-            try (OutputStream out = c.getOutputStream()) {
-                out.write(body);
-            }
-            int status = c.getResponseCode();
-            if (status == 401 || status == 403)
-                throw new IllegalStateException("服务商拒绝授权，请检查 API Key 或模型权限");
-            if (status == 429) throw new IllegalStateException("额度或请求频率受限，请稍后重试");
-            if (status < 200 || status >= 300)
-                throw new IllegalStateException("服务商请求失败（HTTP " + status + "），请核对接口和模型");
-            return new JSONObject(readBody(c, 2 * 1024 * 1024));
-        } catch (IOException e) {
-            throw new IOException("无法连接 AI 服务或请求已超时，请检查网络后重试");
-        } finally {
-            synchronized (this) {
-                requests.remove(id);
-            }
-            c.disconnect();
+        if (!base.equals(profile.getString("baseUrl"))
+                || !protocol.equals(profile.getString("protocol")))
+            throw new IllegalArgumentException("这项工具需要所选服务商的官方 API 地址与接口格式");
+        return profile;
+    }
+
+    private static void checkProfile(JSONObject profile, JSONObject requested) {
+        for (String field :
+                new String[] {"baseUrl", "protocol", "model", "reasoningEffort", "serviceTier"}) {
+            if (!profile.optString(field).equals(requested.optString(field)))
+                throw new IllegalStateException("模型配置已更新，请重试");
         }
     }
 
-    private synchronized boolean cancel(String id) {
-        HttpsURLConnection c = requests.get(id);
-        if (c != null) {
-            c.disconnect();
-        } else if (!closed) {
-            // The cancel job can run before a queued request has decrypted its profile.
-            if (earlyStops.size() >= 64) earlyStops.remove(earlyStops.iterator().next());
-            earlyStops.add(id);
-        }
-        return true;
+    private JSONObject ask(JSONObject args) throws Exception {
+        JSONObject profile = selectedProfile(args.getString("provider"));
+        checkProfile(profile, args.getJSONObject("profile"));
+        return http.legacy(profile, args);
     }
 
-    synchronized void close() {
-        closed = true;
-        for (HttpsURLConnection c : requests.values()) c.disconnect();
-        requests.clear();
-        earlyStops.clear();
-    }
-
-    private static String readBody(HttpsURLConnection c, int limit) throws IOException {
-        try (InputStream in = c.getInputStream();
-                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            byte[] buffer = new byte[8192];
-            for (int size; (size = in.read(buffer)) != -1; ) {
-                if (out.size() + size > limit) throw new IOException("响应过大");
-                out.write(buffer, 0, size);
-            }
-            return out.toString("UTF-8");
-        }
+    void close() {
+        http.close();
     }
 }

@@ -85,33 +85,22 @@
 .firefox-setting .settings-detail p { color: var(--muted); font-size: 14px; line-height: 1.5; }
 .firefox-setting button:disabled { opacity: .45; }
 #receiver-status { margin-inline-start: auto; color: var(--muted); font-size: 13px; }
-.mobile-notebook .notebook-bar .tabs {
-  position: relative;
-  --tab-inset: 8px;
-}
 .mobile-notebook .notebook-bar .tabs button {
-  padding-inline: var(--tab-inset);
+  padding-inline: 8px;
+  border-radius: 9px;
   transition: color 140ms, transform 120ms, background-color 140ms;
 }
 .mobile-notebook .notebook-bar .tabs button:active {
   transform: scale(.96);
   background-color: var(--pd-hover);
 }
-.mobile-notebook .notebook-bar .tabs button[aria-pressed='true']::after { content: none; }
-.mobile-notebook .notebook-bar .tabs::after {
-  content: '';
-  position: absolute;
-  pointer-events: none;
-  left: var(--tab-inset);
-  bottom: 3px;
-  height: 2px;
-  border-radius: 2px;
-  width: calc(var(--tab-width, 0px) - 2 * var(--tab-inset));
-  background: var(--accent);
-  transform: translateX(var(--tab-left, 0px));
-  transition: transform 200ms cubic-bezier(.2,.75,.25,1), width 200ms cubic-bezier(.2,.75,.25,1);
+.mobile-notebook .notebook-bar .tabs button[aria-pressed='true'] {
+  background-color: var(--pd-rail-active);
+  color: var(--ink);
+  font-weight: 600;
 }
+.mobile-notebook .notebook-bar .tabs button[aria-pressed='true']::after { content: none; }
 @media (prefers-reduced-motion: reduce) {
-  .mobile-notebook .notebook-bar .tabs::after, .mobile-notebook .notebook-bar .tabs button { transition: none; }
+  .mobile-notebook .notebook-bar .tabs button { transition: none; }
   .mobile-notebook .notebook-bar .tabs button:active { transform: none; }
 }

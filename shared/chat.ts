@@ -329,6 +329,83 @@ export interface ChatTurnRequest {
 
 export type AssistantState = 'streaming' | 'done' | 'stopped' | 'error' | 'interrupted';
 
+export interface ChatFileRef {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+}
+
+export interface ChatSourceRef {
+  kind: 'web' | 'file' | 'library' | 'chat';
+  id: string;
+  title: string;
+  url?: string;
+  end?: number;
+  location?: string;
+  /** Original excerpt returned by on-device lookup, retained when the answer is bookmarked. */
+  quote?: string;
+}
+
+export const MAX_SEARCH_SUGGESTION_CHARS = 65536;
+export function isSearchSuggestions(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= MAX_SEARCH_SUGGESTION_CHARS;
+}
+
+export interface ChatAgentTurn {
+  provider?: string;
+  mode?: 'auto'|'search'|'analysis'|'image'|'live'|'materials'|'dictation'|'library';
+  handoff?: 'analysis'|'image'|'live';
+  sendTo?: string;
+  operationText?: string;
+  fileIds?: string[];
+  voice?: boolean;
+}
+
+export function projectChatAgent(value: ChatAgentTurn): ChatAgentTurn {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('对话操作格式错误');
+  const projected: ChatAgentTurn = {};
+  for (const key of ['provider','sendTo','operationText'] as const) {
+    if (value[key] === undefined) continue;
+    if (typeof value[key] !== 'string') throw Error('对话操作格式错误');
+    projected[key] = value[key];
+  }
+  if (value.mode !== undefined) {
+    if (!['auto','search','analysis','image','live','materials','dictation','library'].includes(value.mode)) throw Error('未知对话操作');
+    projected.mode = value.mode;
+  }
+  if (value.handoff !== undefined) {
+    if (!['analysis','image','live'].includes(value.handoff)) throw Error('未知单次操作');
+    projected.handoff = value.handoff;
+  }
+  if (value.fileIds !== undefined) {
+    if (!Array.isArray(value.fileIds) || !value.fileIds.every(id => typeof id === 'string')) throw Error('对话文件标识错误');
+    projected.fileIds = [...value.fileIds];
+  }
+  if (value.voice !== undefined) {
+    if (typeof value.voice !== 'boolean') throw Error('对话语音状态错误');
+    projected.voice = value.voice;
+  }
+  return projected;
+}
+
+export function isChatFileRef(value: unknown): value is ChatFileRef {
+  const f = value as Partial<ChatFileRef> | null;
+  return !!f && typeof f.id === 'string' && /^[a-f0-9]{64}$/.test(f.id) &&
+    typeof f.name === 'string' && !!f.name && typeof f.mime === 'string' &&
+    typeof f.size === 'number' && Number.isSafeInteger(f.size) && f.size >= 0;
+}
+
+export function isChatSourceRef(value: unknown): value is ChatSourceRef {
+  const s = value as Partial<ChatSourceRef> | null;
+  return !!s && ['web', 'file', 'library', 'chat'].includes(s.kind ?? '') &&
+    typeof s.id === 'string' && !!s.id && typeof s.title === 'string' &&
+    (s.url === undefined || typeof s.url === 'string' && /^https?:\/\//i.test(s.url)) &&
+    (s.end === undefined || Number.isFinite(s.end)) &&
+    (s.location === undefined || typeof s.location === 'string') &&
+    (s.quote === undefined || typeof s.quote === 'string');
+}
+
 export interface ChatMessageRecord {
   id: string;
   role: 'user' | 'assistant';
@@ -345,6 +422,11 @@ export interface ChatMessageRecord {
   state?: AssistantState;
   errorKind?: string;
   retained?: boolean;
+  files?: ChatFileRef[];
+  sources?: ChatSourceRef[];
+  agent?: ChatAgentTurn;
+  /** Provider search widget, isolated from both answer text and citations. */
+  searchSuggestions?: string;
 }
 
 export interface ChatRecord {

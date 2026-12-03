@@ -6,6 +6,7 @@ import { encodeProse, decodeProse } from './prose';
 // 会话文件不含 Key、草稿和未提交引用。个人笔记位于受管消息之后。
 
 import type { ChatMessageRecord, ChatRecord, MaterialSnapshotRecord, QuoteRef } from '@/shared/chat';
+import { isChatFileRef, isChatSourceRef, isSearchSuggestions, projectChatAgent } from '@/shared/chat';
 import type { VaultChatRecord } from '@/shared/vault';
 
 function fmValue(v: string | number): string {
@@ -69,6 +70,13 @@ export function serializeChatRecord(record: VaultChatRecord, notes = EMPTY_NOTES
     if (m.snapshotVersion !== undefined) lines.push(`- 材料：v${m.snapshotVersion}${m.segmentIndex !== undefined ? ` 段 ${m.segmentIndex}` : ''}`);
     if (m.scopeLabel) lines.push(`- 范围：${m.scopeLabel}`);
     if (m.retained) lines.push(`- 保留：是`);
+    if (m.files?.length) lines.push(`- 文件：${JSON.stringify(m.files)}`);
+    if (m.sources?.length) lines.push(`- 依据：${JSON.stringify(m.sources)}`);
+    if (m.agent) lines.push(`- 操作：${JSON.stringify(projectChatAgent(m.agent))}`);
+    if (m.searchSuggestions !== undefined) {
+      if (!isSearchSuggestions(m.searchSuggestions)) throw Error('搜索建议为空或超过长度上限');
+      lines.push('- 搜索建议：' + JSON.stringify(m.searchSuggestions).replaceAll('<','\\u003c').replaceAll('>','\\u003e'));
+    }
     if (m.quote) {
       lines.push(`- 引用：${JSON.stringify(m.quote)}`);
     }
@@ -151,6 +159,24 @@ export function parseChatDocument(text: string): ParsedChatDocument | { error: '
     }
     if (meta['范围']) msg.scopeLabel = meta['范围'];
     if (meta['保留'] === '是') msg.retained = true;
+    try {
+      if (meta['操作']) msg.agent = projectChatAgent(JSON.parse(meta['操作']));
+      if (meta['搜索建议']) {
+        const value = JSON.parse(meta['搜索建议']);
+        if (!isSearchSuggestions(value)) return { error: 'format' };
+        msg.searchSuggestions = value;
+      }
+      if (meta['文件']) {
+        const files = JSON.parse(meta['文件']);
+        if (!Array.isArray(files) || !files.every(isChatFileRef)) return { error: 'format' };
+        msg.files = files;
+      }
+      if (meta['依据']) {
+        const sources = JSON.parse(meta['依据']);
+        if (!Array.isArray(sources) || !sources.every(isChatSourceRef)) return { error: 'format' };
+        msg.sources = sources;
+      }
+    } catch { return { error: 'format' }; }
     if (meta['引用']) {
       const raw = meta['引用'];
       if (raw.startsWith('{')) {

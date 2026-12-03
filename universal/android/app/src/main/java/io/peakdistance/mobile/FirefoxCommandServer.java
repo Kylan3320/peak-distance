@@ -30,6 +30,7 @@ final class FirefoxCommandServer implements Closeable {
     private final SecretKeySpec key;
     private final SecureRandom random = new SecureRandom();
     private final Handler handler;
+    private final Runnable onSuccessfulReply;
     private final ThreadPoolExecutor workers =
             new ThreadPoolExecutor(0, 6, 20, TimeUnit.SECONDS, new SynchronousQueue<>());
     private final ScheduledThreadPoolExecutor deadlines = new ScheduledThreadPoolExecutor(1);
@@ -58,8 +59,9 @@ final class FirefoxCommandServer implements Closeable {
         }
     }
 
-    FirefoxCommandServer(String token, Handler handler) throws IOException {
+    FirefoxCommandServer(String token, Handler handler, Runnable onSuccessfulReply) throws IOException {
         this.handler = handler;
+        this.onSuccessfulReply = onSuccessfulReply;
         try {
             byte[] bytes = Base64.getUrlDecoder().decode(token);
             if (token.length() != 43 || bytes.length != 32) throw new IllegalArgumentException();
@@ -125,6 +127,9 @@ final class FirefoxCommandServer implements Closeable {
             output.write(headers.getBytes(StandardCharsets.US_ASCII));
             output.write(body);
             output.flush();
+            String status = answer.body.optString("status");
+            if (request != null && answer.code == 200 && ("ok".equals(status) || "saved".equals(status)))
+                onSuccessfulReply.run();
         } catch (InterruptedException stopped) {
             Thread.currentThread().interrupt();
         } catch (IOException | RejectedExecutionException disconnected) {

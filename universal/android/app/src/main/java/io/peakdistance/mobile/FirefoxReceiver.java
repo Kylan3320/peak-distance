@@ -44,11 +44,19 @@ public final class FirefoxReceiver extends Service {
         return service != null && service.bound;
     }
 
+    static void copied(Context context) throws IOException {
+        if (!preferences(context).edit().putBoolean("copied", true).commit())
+            throw new IOException("无法保存配对进度，请重试");
+        publish(context);
+    }
+
     static JSONObject status(Context context) {
         try {
             return new JSONObject()
                     .put("running", running())
-                    .put("paired", !token(context).isEmpty());
+                    .put("paired", !token(context).isEmpty())
+                    .put("copied", preferences(context).getBoolean("copied", false))
+                    .put("connected", preferences(context).getBoolean("connected", false));
         } catch (JSONException impossible) {
             throw new IllegalStateException(impossible);
         }
@@ -94,7 +102,7 @@ public final class FirefoxReceiver extends Service {
 
     static void revoke(Context context) throws IOException {
         stop();
-        if (!preferences(context).edit().remove("token").commit()) throw new IOException("无法撤销配对");
+        if (!preferences(context).edit().clear().commit()) throw new IOException("无法撤销配对");
         publish(context);
     }
 
@@ -180,7 +188,10 @@ public final class FirefoxReceiver extends Service {
         }
         if (server != null) return START_NOT_STICKY;
         try {
-            FirefoxCommandServer opening = new FirefoxCommandServer(token(this), this::dispatch);
+            String issuedToken = token(this);
+            FirefoxCommandServer opening =
+                    new FirefoxCommandServer(issuedToken, this::dispatch,
+                            () -> MAIN.post(() -> confirmConnection(issuedToken)));
             server = opening;
             new Thread(
                             () -> {
@@ -211,6 +222,12 @@ public final class FirefoxReceiver extends Service {
             stop();
         }
         return START_NOT_STICKY;
+    }
+
+    private void confirmConnection(String issuedToken) {
+        SharedPreferences prefs = preferences(this);
+        if (!issuedToken.equals(token(this)) || prefs.getBoolean("connected", false)) return;
+        if (prefs.edit().putBoolean("connected", true).commit()) publish(this);
     }
 
     private void renew() {

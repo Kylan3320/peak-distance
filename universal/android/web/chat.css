@@ -484,3 +484,24 @@
 .pdc-model-error:empty {
   display: none;
 }
+
+/* The compact composer expands in place; provider connections live in settings. */
+.pd-agent-composer [hidden] {display:none!important}
+.pd-agent-composer .pdc-shell {grid-template-areas:'plus input input send';grid-template-columns:40px minmax(0,1fr) auto 40px;min-height:50px;border-radius:26px;align-items:center}
+.pd-agent-composer.expanded .pdc-shell {grid-template-areas:'input input input input' 'plus model fast send';border-radius:23px}
+.pd-agent-composer:not(.expanded) :is([data-action=models],[data-action=fast]) {display:none}
+.pd-agent-composer .pdc-shell [data-action=voice],.pd-agent-composer .pdc-shell [data-action=end-voice] {grid-area:send;border-radius:50%;background:var(--pd-ink);color:var(--pd-surface);width:39px;height:39px;display:grid;place-items:center}
+.pd-agent-composer .pdc-tools {width:min(218px,100%);padding:6px;border-radius:16px;animation:pd-tool-in .15s ease-out}
+.pd-tool-menu button{display:flex;align-items:center;gap:8px;padding:6px 8px;min-height:44px}
+.pd-tool-menu button svg{padding:5px;box-sizing:content-box;border-radius:8px}
+@media(hover:hover){.pd-tool-menu button:hover svg{background:var(--pd-hover)}}
+.pd-tool-menu button:focus-visible{outline:none}.pd-tool-menu button:focus-visible svg{outline:2px solid var(--pd-control-line);outline-offset:2px}
+.pd-drafts,.pd-sources{display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin-block:4px}
+.pd-drafts button,.pdc-answer .pd-source,.pd-file-result button{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border-radius:12px;font-size:13px;max-width:100%;overflow-wrap:anywhere;color:var(--pd-ink);background:var(--pd-hover);text-decoration:none}
+.pd-drafts svg,.pd-sources svg,.pd-file-result svg{width:15px;height:15px}
+.pdc-answer button.pd-inline-source{display:inline;padding:0 3px;font-size:12px;color:var(--pd-blue);font-weight:600;vertical-align:super}
+.pd-file-result{max-width:100%;margin-block:6px}
+.pd-file-result img{display:block;max-width:100%;max-height:42dvh;object-fit:contain;margin-bottom:6px;border-radius:12px}
+.pd-file-result button span{overflow-wrap:anywhere}
+@keyframes pd-tool-in { from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none} }
+@media(prefers-reduced-motion:reduce){.pd-agent-composer *{transition:none!important;animation:none!important}}

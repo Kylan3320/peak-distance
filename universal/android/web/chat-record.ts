@@ -65,18 +65,38 @@ export function archiveTurn(previous: MobileChat | undefined, item: ArchivedTurn
   return record;
 }
 
-export function answerPoint(record: VaultChatRecord | undefined, messageId: string): KnowledgeRecord {
+export function answerPoint(record: VaultChatRecord | undefined, messageId: string, selectedText?: string): KnowledgeRecord {
   const answer = record?.messages.find(m => m.id === messageId && m.role === 'assistant' && m.state === 'done');
   const q = answer && record?.messages.find(m => m.role === 'user' && m.turnId === answer.turnId);
   const mat = q && record?.snapshots.find(s => s.version === q.snapshotVersion);
-  if (!record || !answer || !q || !mat) throw Error('找不到带引用的已完成回答');
+  if (!record || !answer || !q || !answer.text.trim()) throw Error('找不到已完成的回答');
+  const excerpt = selectedText?.trim();
+  const start = excerpt ? answer.text.indexOf(excerpt) : -1;
+  if (excerpt && start < 0) throw Error('所选原句不在这条回答中');
   const cited = new Set(parseAnswerCitations(answer.text).flatMap(t => t.type === 'cite' ? [t.id] : []));
-  const quotes = mat.blocks.filter(b => cited.has(b.id) || q.quote?.blockIds.includes(b.id) ||
-    (['词句与字幕', '词句与原句'].includes(mat.label) && b.id === 'p2'));
+  const quotes = mat?.blocks.filter(b => cited.has(b.id) || q.quote?.blockIds.includes(b.id) ||
+    (['词句与字幕', '词句与原句'].includes(mat.label) && b.id === 'p2')) ?? [];
+  if (!quotes.length && mat?.blocks[0]) quotes.push(mat.blocks[0]);
+  if (!mat) quotes.push({id: 'p1', text: q.text});
+  const sources = answer.sources ?? [];
+  const nearby = excerpt ? sources.filter(s => s.end !== undefined && s.end >= start && s.end <= start + excerpt.length + 1) : [];
+  const attributed = nearby.length ? nearby : sources;
+  const details = new Set<string>();
+  for (const s of attributed) {
+    const caption = [s.title, s.kind === 'file' && s.location, s.url].filter(Boolean).join(' · ');
+    if (caption) details.add([caption,s.quote].filter(Boolean).join('\n'));
+  }
+  for (const [i,text] of [...details].entries()) quotes.push({id:'ref' + (i+1),text});
+  const web = attributed.length === 1 && attributed[0]?.url ? attributed[0] : undefined;
+  const files = [...(q.files ?? [])].map(f => f.name);
+  const source: KnowledgeRecord['source'] = mat?.source ?? (web?.url
+    ? {sourceType:'article', sourceKey:web.url, title:web.title, url:web.url}
+    : {sourceType:'chat', sourceKey:'chat:' + record.id, title:[record.title, ...files].join(' · '), url:''});
   return {
-    id: 'answer-' + record.id + '-' + messageId, title: q.text, body: answer.text,
-    language: mat.source.video?.trackLang ?? 'und', source: mat.source,
-    quotes: quotes.length ? quotes : [mat.blocks[0]!], origin: {chatId: record.id, messageId},
+    id: 'answer-' + record.id + '-' + messageId + (excerpt ? '-excerpt-' + start + '-' + excerpt.length : ''),
+    title: excerpt ? Array.from(excerpt).slice(0, 80).join('') : q.text, body: excerpt || answer.text,
+    language: mat?.source.video?.trackLang ?? 'und', source: structuredClone(source),
+    quotes: structuredClone(quotes), origin: {chatId: record.id, messageId},
     createdAt: answer.at, updatedAt: Date.now(),
   };
 }
