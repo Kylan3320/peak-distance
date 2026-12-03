@@ -15,7 +15,7 @@ import {
 } from './agent-controls';
 import { createSourceSheet, richAnswer } from './agent-sources';
 import { voiceSession } from './agent-voice';
-import { sampleWord, moonSource, prompts, handouts, providers, summarize, picture, download } from './agent-fixtures';
+import { sampleWord, moonSource, seedNotebook, prompts, handouts, providers, summarize, picture, download } from './agent-fixtures';
 import { readAgentPermissions } from '../../android/web/agent-settings';
 import { example, readDemo, saveDemo, connection, mountAgentSettings } from './agent-settings';
 
@@ -921,6 +921,11 @@ export function mountChat(host, context) {
     if (!state.seeded) {
       await library.saveWord(sampleWord);
       state.seeded = true;
+      saveDemo(state);
+    }
+    if (example === 'notebook' && !state.seededNotebook) {
+      await seedNotebook(library);
+      state.seededNotebook = true;
       saveDemo(state);
     }
     if (!state.openedExample && (example === 'sources' || example === 'error')) {

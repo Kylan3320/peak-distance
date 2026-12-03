@@ -688,8 +688,8 @@ export function serializeSentenceRecord(record: VaultSentenceRecord): string {
   return lines.join('\n') + '\n';
 }
 
-/** Update the source/translation while retaining personal notes and custom fields/sections. */
-export function applySentenceToDocument(record: VaultSentenceRecord, fileText: string): string | { error: 'format' } {
+/** Update managed sentence fields. A supplied note replaces the note section; other custom sections survive. */
+export function applySentenceToDocument(record: VaultSentenceRecord, fileText: string, note?: string): string | { error: 'format' } {
   const existing = splitDoc(fileText);
   if (!existing.fmLines) return { error: 'format' };
   const next = splitDoc(serializeSentenceRecord(record));
@@ -699,6 +699,11 @@ export function applySentenceToDocument(record: VaultSentenceRecord, fileText: s
   const out = sections.map(section => section.name === TRANSLATION_HEADING
     ? { ...section, contentLines: translation?.contentLines ?? [] } : section);
   if (translation && !out.some(section => section.name === TRANSLATION_HEADING)) out.unshift(translation);
+  if (note !== undefined) {
+    const section = out.find(s => s.name === NOTE_HEADING);
+    if (section) section.contentLines = noteLines(note);
+    else if (note) out.push(makeSection(NOTE_HEADING, noteLines(note)));
+  }
   const fields = renderFm(fmEntries(existing.fmLines), { id: record.id, language: record.language });
   return buildDoc(fields, { prefixLines: managed.prefixLines, sections: out });
 }

@@ -1,42 +1,54 @@
 type ReceiverState = { running: boolean; paired: boolean; copied: boolean; connected: boolean };
-const statusLabels = {receiving:'正在接收', pause:'已暂停', waiting:'等待 Firefox 连通', unpaired:'未配对'};
+const statusLabels = {receiving:'正在接收', pause:'已暂停', waiting:'等待 Firefox 连通', unpaired:'未配对', error:'无法获取接收状态'};
 
 export function mountFirefoxSettings(row: HTMLDetailsElement, call: (method: string) => Promise<any>) {
   const get = <T extends HTMLElement = HTMLElement>(selector: string) => row.querySelector<T>(selector)!;
   const button = (action: string) => get<HTMLButtonElement>(`[data-receiver="${action}"]`);
   let state: ReceiverState = {running:false, paired:false, copied:false, connected:false};
-  let managing = false, confirming = false;
+  let managing = false, confirming = false, statusFailed = false;
   const feedback = get('#pair-feedback');
-  function render(next = state) {
+  function signalStatus(signal: keyof typeof statusLabels) {
+    const status = get('#receiver-status');
+    if (status.dataset.signal === signal) return;
+    status.dataset.signal = signal;
+    status.title = statusLabels[signal];
+    status.querySelector('span')!.textContent = statusLabels[signal];
+  }
+  function render(observed?: ReceiverState) {
+    if (observed) statusFailed = false;
+    const next = observed ?? state;
     if (state.connected !== next.connected) {
       managing = confirming = false;
       feedback.textContent = '';
     }
     state = next;
-    const status = get('#receiver-status');
-    const signal = state.connected ? (state.running ? 'receiving' : 'pause') : state.copied ? 'waiting' : 'unpaired';
-    if (status.dataset.signal !== signal) {
-      status.dataset.signal = signal;
-      status.title = statusLabels[signal];
-      status.querySelector('span')!.textContent = statusLabels[signal];
-    }
+    signalStatus(statusFailed ? 'error' : state.connected ? (state.running ? 'receiving' : 'pause') : state.copied ? 'waiting' : 'unpaired');
     get('#pair-daily').hidden = !state.connected || managing;
     get('#pair-setup').hidden = state.connected && !managing;
     button('toggle').setAttribute('aria-checked', String(state.running));
     button('back').hidden = !managing;
     get('#pair-guide').textContent = confirming ? '撤销后，原配对码将失效。'
-      : managing ? '需要重新设置扩展时，可复制当前配对码。'
+      : managing ? ''
       : state.copied ? '在 Firefox 打开 Peak Distance 扩展，粘贴配对码完成连接。'
       : '先复制配对码，再到 Firefox 的 Peak Distance 扩展中粘贴。';
     button('open').hidden = state.connected || !state.copied;
-    get('#pair-revoke').hidden = !managing;
+    button('copy').hidden = confirming;
+    button('revoke').hidden = !managing;
     button('cancel').hidden = !confirming;
-    button('revoke').textContent = confirming ? '确认撤销配对' : '撤销配对';
+    button('revoke').setAttribute('aria-label', confirming ? '确认撤销配对' : '撤销配对');
+    button('revoke').title = confirming ? '确认撤销配对' : '撤销配对';
+    get('.pair-actions').toggleAttribute('data-confirming', confirming);
   }
   async function refresh() {
-    const next: ReceiverState = await call('firefox.status');
-    render(next);
-    return next;
+    try {
+      const next: ReceiverState = await call('firefox.status');
+      render(next);
+      return next;
+    } catch (error) {
+      statusFailed = true;
+      signalStatus('error');
+      throw error;
+    }
   }
   function back() {
     if (!row.open || !managing) return false;

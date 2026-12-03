@@ -1,4 +1,6 @@
 const icons: Record<string, string> = {
+  selectItems: '<circle cx="6" cy="7" r="3.3"/><path d="m4.7 7 1 1 1.8-2M13 7h8M13 17h8"/><circle cx="6" cy="17" r="3.3"/>',
+  unlink: '<path d="m8 16-1 1a3.5 3.5 0 0 1-5-5l3-3a3.5 3.5 0 0 1 5 0m4 6a3.5 3.5 0 0 0 5 0l3-3a3.5 3.5 0 0 0-5-5l-1 1M7 3l1 3m7 12 1 3M2 6l3 1m14 10 3 1"/>',
   shield: '<path d="m12 3 8 3v5c0 5-4 8-8 10-4-2-8-5-8-10V6Z"/><path d="m8.5 11.5 2.5 2.5 4.5-5"/>',
   box: '<path d="m3 7 9-4 9 4v10l-9 4-9-4V7Zm0 0 9 4 9-4m-9 4v10"/>',
   home: '<path d="m2.5 10 9.5-7.5 9.5 7.5-1.5 0v11h-6v-7h-4v7H4V10z"/>',

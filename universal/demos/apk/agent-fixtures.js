@@ -10,6 +10,20 @@ export const sampleWord = {
   title: 'Reading the Moon',
   url: 'https://science.nasa.gov/moon/',
 };
+// Two excerpts from the Sintel lesson used elsewhere in the prototype.
+export async function seedNotebook(library) {
+  const video = {title:'Sintel', videoId:'eRsGyueVLvQ', trackId:'en', trackLang:'en', trackKind:'manual'};
+  const excerpts = [
+    {text:'I’m searching for someone.', translation:'我在找一个人。', startMs:135000, endMs:138000},
+    {text:'Someone very dear? A kindred spirit?', translation:'一个很亲近的人？一个知己？', startMs:138000, endMs:143400},
+  ];
+  for (const [i, line] of excerpts.entries()) {
+    const item = {...video,...line};
+    await library.saveSentence(item,'notebook-example-sentence-' + i);
+    await library.saveSelection(item,'zh','notebook-example-point-' + i);
+  }
+  await library.saveWord({...video,...excerpts[1],word:'kindred',definition:'志趣相投的'},'notebook-example-word');
+}
 export const prompts = {
   timeout: '重现搜索超时',
   auth: '重现密钥错误',

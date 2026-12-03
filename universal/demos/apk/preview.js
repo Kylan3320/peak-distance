@@ -29,10 +29,6 @@ async function launch() {
     const example = new URLSearchParams(location.search).get('example');
     if (example === 'notebook') {
       $('.app-nav [data-page="book"]').click();
-      const word = [...document.querySelectorAll('.book-expression')].find(b => b.textContent === 'crater');
-      if (word && word.getAttribute('aria-expanded') !== 'true') word.click();
-      const editor = $('.book-edit');
-      if (editor) editor.open = true;
       return;
     }
     $('.app-nav [data-page="chat"]').click();

@@ -6,7 +6,7 @@
 
 ## 下一版对话原型
 
-在仓库根目录运行 `node universal/demos/apk/build.mjs --agent`，打开 `.output/apk-agent-demo/index.html` 可体验输入框和语音入口。同目录的 `notebook.html` 可试笔记与复习，`sources.html` 可试引用、重新生成与会话分支，`error.html` 可试更换密钥后的恢复流程，`services.html` 直达服务商设置。评审密钥可填写任意测试值。
+在仓库根目录运行 `node universal/demos/apk/build.mjs --agent`，打开 `.output/apk-agent-demo/index.html` 可体验输入框和语音入口。同目录的 `notebook.html` 可试三类条目的单击编辑、长按多选和批量保存，`sources.html` 可试引用、重新生成与会话分支，`error.html` 可试更换密钥后的恢复流程，`services.html` 直达服务商设置。评审密钥可填写任意测试值。
 
 原型用固定回答、网页、讲义和样图展示交互，支持打开本机小型 CSV 或文本文件。语音优先使用浏览器已安装的中文本地识别，其他环境可点「试用示例」体验轮流发言。正式 APK 的服务能力和数据边界见[安卓对话规格](../specs/android-agent-chat.md)与[分类备份规格](../specs/learning-flows.md#安卓-app-的学习库与导出)。
 

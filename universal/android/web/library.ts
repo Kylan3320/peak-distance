@@ -64,6 +64,7 @@ import { decodeProse } from '@/lib/vault/prose';
 import { icon as glyph } from './icons';
 import { uiIcon } from '@/shared/uiControls';
 import { controlFeedback } from './control-motion';
+import { mountNotebookEditor, type EditEntry, type EntryChange, type EntryField } from './notebook-editor';
 import { localMatches } from './local-search';
 import './library.css';
 
@@ -638,6 +639,59 @@ function sentenceNote(markdown?: string) {
   return noteText(markdown?.match(/(?:^|\n)(## 我的笔记[ \t]*\n[\s\S]*?)(?=\n## |\s*$)/)?.[1]);
 }
 
+function editableEntry(lib: Library, kind: CollectionKind, id: string, contextKey?: string): EditEntry | undefined {
+  if (kind === 'vocab') {
+    const word = lib.vocab.get(id);
+    if (!word) return;
+    const contexts = [...word.contexts].sort((a,b) => b.createdAt - a.createdAt);
+    const source = contextKey ? contexts.find(c => contextIdentity(c) === contextKey)
+      : contexts.find(c => c.definition || c.result) ?? contexts[0];
+    const values: EditEntry['values'] = { note:word.note ?? '' };
+    if (source) values.definition = source.definition ?? generalMeaning(source.result) ?? '';
+    return { id, caption:word.expression, contextKey:source && contextIdentity(source), values };
+  }
+  if (kind === 'sentence') {
+    const s = lib.sentence.get(id);
+    if (s) return {id, caption:s.text, values:{translation:s.translation ?? '', note:sentenceNote(lib.documents.sentence.get(id))}};
+    return;
+  }
+  const point = lib.knowledge.get(id);
+  if (point) return {id, caption:point.title, values:{title:point.title, body:point.body}};
+}
+
+function applyEntryChanges(lib: Library, kind: CollectionKind, changes: EntryChange[]) {
+  for (const {entry,key,value} of changes) {
+    const live = editableEntry(lib,kind,entry.id,entry.contextKey);
+    if (!live || (live.values[key] !== entry.values[key] && live.values[key] !== value))
+      throw Error('「' + entry.caption + '」已变更。请重新打开后编辑。');
+    if (kind === 'vocab') {
+      const word = lib.vocab.get(entry.id)!;
+      if (key === 'note') word.note = value;
+      else word.contexts.find(c => contextIdentity(c) === entry.contextKey)!.definition = value;
+      word.updatedAt = Date.now();
+    } else if (kind === 'sentence') {
+      const sentence = lib.sentence.get(entry.id)!;
+      if (key === 'translation') {
+        sentence.translation = value || undefined;
+        sentence.translationSource = value ? '手动编辑' : undefined;
+      } else {
+        const old = lib.documents.sentence.get(entry.id) ?? serializeSentenceRecord(sentence);
+        const doc = applySentenceToDocument(sentence,old,value);
+        if (typeof doc !== 'string') throw Error('无法保留原句笔记');
+        lib.documents.sentence.set(entry.id,doc);
+      }
+    } else {
+      const point = lib.knowledge.get(entry.id)!;
+      if (key === 'title') point.title = value;
+      else {
+        point.body = value;
+        if (point.origin.type === 'translation') point.origin.bodyEdited = true;
+      }
+      point.updatedAt = Date.now();
+    }
+  }
+}
+
 /** Store chat rows separately: streaming a single response never rewrites the vocabulary or other conversations. */
 function privateLibrary(changed: (kind: 'book' | 'chat' | 'all', archivedChatId?: string) => void) {
   let state = freshLibrary();
@@ -1159,6 +1213,25 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
   surface.setAttribute('aria-label', '生词本');
   if (surface !== host) host.replaceChildren(surface);
   surface.replaceChildren(header, results, review);
+  const editor = mountNotebookEditor(header,results,{
+    kind: () => tab,
+    entry: id => editableEntry(current(),tab,id),
+    save(changes) {
+      const kind = tab;
+      return db.editBooks(lib => applyEntryChanges(lib,kind,changes));
+    },
+    review: (ids,include) => db.editBooks(lib => {
+      for (const id of ids) {
+        const word = lib.vocab.get(id);
+        if (!word) throw Error('词条已删除，请重新选择');
+        word.status = include ? (word.status === 'known' ? 'saved' : word.status) : 'known';
+        word.updatedAt = Date.now();
+      }
+    }),
+    refresh: draw, notify: context.notify,
+  });
+  const pick = iconButton('selectItems','选择条目',() => editor.select(),'book-select-access');
+  bar.insertBefore(pick,startReview);
   function refreshHeader() {
     kinds.forEach((k, i) => tabButtons[i]!.setAttribute('aria-pressed', String(k === tab)));
     field.hidden = !searching;
@@ -1231,10 +1304,18 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
   function paragraph(className: string, content?: string) {
     return el('p', className, content ?? '');
   }
-  function appendNote(row: HTMLElement, note?: string) {
-    if (note?.trim()) row.append(paragraph('book-note', '我的笔记\n' + note));
+  function pencil(id: string, field?: EntryField) {
+    return iconButton('compose','编辑' + labels[tab],() => editor.edit([id],field),'book-icon book-pencil');
   }
-  function wordRow(lib: Library, r: VaultVocabRecord, editing: boolean) {
+  function appendNote(row: HTMLElement, id: string, note?: string) {
+    if (!note?.trim()) return;
+    const line = el('button','book-personal-note',note);
+    line.type = 'button';
+    line.title = '编辑笔记';
+    line.onclick = () => editor.edit([id],'note');
+    row.append(line);
+  }
+  function wordRow(lib: Library, r: VaultVocabRecord) {
     const row = el('article', 'book-entry'),
       head = el('div', 'book-word-head');
     const open = expanded === r.id,
@@ -1271,6 +1352,7 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
     head.append(el('span', 'book-spacer'));
     if (contexts.length === 1)
       head.append(bookmark(() => deleteContext(r.id, contextIdentity(contexts[0]!)), '移除这条原句'));
+    head.append(pencil(r.id,'note'));
     const chevron = iconButton(
       'chevron',
       open ? '收起原句与详情' : '展开原句与详情',
@@ -1284,52 +1366,7 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
     const meaning = primary && (primary.definition ?? generalMeaning(primary.result));
     if (meaning) row.append(paragraph('book-meaning', meaning));
     if (open) {
-      const editor = el('details', 'book-edit');
-      editor.open = editing;
-      const summary = el('summary');
-      summary.innerHTML = glyph('compose');
-      summary.append(el('span', '', '笔记与复习'));
-      summary.insertAdjacentHTML('beforeend', glyph('chevron'));
-      editor.append(summary);
-      const note = el('textarea');
-      note.setAttribute('aria-label', '我的笔记');
-      note.placeholder = '写下你的笔记…';
-      note.defaultValue = r.note ?? '';
-      const review = el('input'), reviewLabel = el('label', 'book-review-choice', '参与原句复习');
-      review.type = 'checkbox';
-      review.className = 'settings-switch';
-      review.setAttribute('role', 'switch');
-      review.defaultChecked = r.status !== 'known';
-      reviewLabel.prepend(review);
-      const save = el('button', 'book-note-save', '保存');
-      save.setAttribute('aria-label', '保存修改');
-      const syncSave = () => { save.disabled = note.value.trim() === note.defaultValue.trim() && review.checked === review.defaultChecked; };
-      note.oninput = review.onchange = syncSave;
-      syncSave();
-      save.onclick = () => {
-        editor.toggleAttribute('data-save-focused', document.activeElement === save);
-        review.disabled = note.readOnly = true;
-        save.disabled = true;
-        const savedNote = note.value.trim(), included = review.checked;
-        void db.editBooks((lib) => {
-          const record = lib.vocab.get(r.id);
-          if (!record) throw Error('词条已删除');
-          record.status = included ? record.status === 'known' ? 'saved' : record.status : 'known';
-          record.note = savedNote;
-          record.updatedAt = Date.now();
-        }).then(() => context.notify('词条已更新')).catch(error => {
-          editor.removeAttribute('data-save-focused');
-          review.disabled = note.readOnly = false;
-          syncSave();
-          report(error);
-        });
-      };
-      const footer = el('div', 'book-edit-footer');
-      footer.append(reviewLabel, save);
-      editor.append(note, footer);
-      row.append(editor);
-      appendNote(row, r.note);
-      if (r.status === 'known') row.append(paragraph('book-meaning', '暂不复习'));
+      appendNote(row,r.id,r.note);
       for (const c of contexts) {
         const item = wordItem(lib, r, c),
           body = el('div', 'book-context');
@@ -1375,14 +1412,13 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
   }
   function draw() {
     stopAudio();
+    if (editor.active()) return;
     const lib = current(),
       q = query.trim().toLocaleLowerCase();
     const matches = (...values: Array<string | undefined | null>) =>
       !q || values.some((v) => v?.toLocaleLowerCase().includes(q));
     const fragment = document.createDocumentFragment();
-    const previousEditor = results.querySelector<HTMLDetailsElement>('.book-edit[open]');
-    const editing = previousEditor?.closest<HTMLElement>('[data-entry]')?.dataset.entry;
-    const wasSaving = previousEditor?.hasAttribute('data-save-focused');
+
     if (tab === 'vocab') {
       for (const r of [...lib.vocab.values()].sort((a, b) => b.updatedAt - a.updatedAt)) {
         if (
@@ -1397,7 +1433,7 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
             ),
           )
         )
-          fragment.append(wordRow(lib, r, editing === r.id));
+          fragment.append(wordRow(lib, r));
       }
     } else if (tab === 'sentence') {
       for (const r of [...lib.sentence.values()].sort((a, b) => b.createdAt - a.createdAt)) {
@@ -1405,31 +1441,34 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
         if (!matches(r.text, r.translation, r.title, note)) continue;
         const row = el('article', 'book-entry');
         row.dataset.entry = r.id;
-        row.append(paragraph('book-original', r.text));
+        const top = el('div','book-line');
+        top.append(paragraph('book-original',r.text),pencil(r.id,'translation'));
+        row.append(top);
         if (r.translation) row.append(paragraph('book-meaning', r.translation));
-        appendNote(row, note);
+        appendNote(row,r.id,note);
         row.append(meta(sentenceItem(r), () => deleteSentence(r.id)));
         fragment.append(row);
       }
     } else {
       for (const r of [...lib.knowledge.values()].sort((a, b) => b.updatedAt - a.updatedAt)) {
         if (!matches(r.title, r.body, r.source.title, ...r.quotes.map((q) => q.text))) continue;
-        const row = el('details', 'book-entry notebook-point'),
+        const row = el('article','book-entry book-knowledge'), detail = el('details','notebook-point'),
           summary = el('summary');
         row.dataset.entry = r.id;
         summary.append(el('span', '', r.title));
         summary.insertAdjacentHTML('beforeend', glyph('chevron'));
         summary.append(el('small', '', r.source.title));
-        row.open = openPoints.has(r.id);
-        row.ontoggle = () => {
-          if (row.isConnected) {
-            if (row.open) openPoints.add(r.id);
+        detail.open = openPoints.has(r.id);
+        detail.ontoggle = () => {
+          if (detail.isConnected) {
+            if (detail.open) openPoints.add(r.id);
             else openPoints.delete(r.id);
           }
         };
-        row.append(summary, paragraph('point-body', r.body));
-        if (r.quotes.length) row.append(paragraph('book-note', r.quotes.map((q) => q.text).join('\n')));
-        row.append(meta(pointItem(r), () => removePoint(r.id), false));
+        detail.append(summary, paragraph('point-body', r.body));
+        if (r.quotes.length) detail.append(paragraph('book-note', r.quotes.map((q) => q.text).join('\n')));
+        detail.append(meta(pointItem(r), () => removePoint(r.id), false));
+        row.append(detail,pencil(r.id,'body'));
         fragment.append(row);
       }
     }
@@ -1468,7 +1507,7 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
       fragment.append(empty);
     }
     results.replaceChildren(fragment);
-    if (wasSaving) results.querySelector<HTMLElement>('.book-edit[open] summary')?.focus({preventScroll:true});
+    pick.hidden = !results.querySelector('.book-entry');
   }
   const ready = db.ready.then(async () => {
     if (shown) draw();
@@ -1521,6 +1560,7 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
       if (!Array.isArray(target) || target.length !== 2) return false;
       const [kind, key] = target as [CollectionKind,string];
       if (!kinds.includes(kind) || !current()[kind].has(key)) return false;
+      if (editor.active()) editor.dismiss();
       tab = kind; query = ''; searching = false; sourceTop = undefined;
       if (kind === 'vocab') expanded = key;
       else if (kind === 'knowledge') openPoints.add(key);
@@ -1564,6 +1604,7 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
       stopAudio();
     },
     back() {
+      if (editor.back()) return true;
       if (review.open) { review.close(); return true; }
       if (!searching) return false;
       toggleSearch();
@@ -1597,6 +1638,7 @@ export function mountLibrary(host: HTMLElement, context: LibraryContext) {
       }, commandId),
     openWord(item: LibraryItem) {
       if (!item.word || !hasWord(item)) return;
+      if (editor.active()) editor.dismiss();
       sourceTop = undefined;
       tab = 'vocab';
       query = '';

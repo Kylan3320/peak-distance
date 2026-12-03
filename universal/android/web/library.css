@@ -34,56 +34,64 @@
 .book-entry-actions span { flex: 1 1 145px; }
 .book-entry-actions button { min-height: 44px; padding-inline: 6px; }
 .book-entry-actions .book-danger { color: var(--pd-danger); }
-.mobile-notebook .book-edit {
-  margin: 12px 0 8px;
-  border: 1px solid var(--pd-line);
-  border-radius: 16px;
-  padding-inline: 14px;
-  background: var(--pd-surface);
-  color: var(--pd-ink);
-  font: 400 14px/1.5 var(--pd-font-ui);
+.mobile-notebook .book-line { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; }
+#book-page .book-line .book-original { display: block; flex: 1; margin: 0; }
+.mobile-notebook .book-pencil { width: 42px; min-height: 44px; border-radius: 50%; }
+.book-knowledge { position: relative; }
+.book-knowledge > .book-pencil { position: absolute; inset: 10px 0 auto auto; }
+.book-knowledge .notebook-point > summary { padding-inline-end: 48px; min-height: 44px; }
+.mobile-notebook .book-personal-note {
+  display: block; max-width: 100%; padding: 6px 0; text-align: start;
+  color: var(--pd-muted); white-space: pre-wrap; overflow-wrap: anywhere; font: 400 14px/1.6 var(--pd-font-ui);
 }
-.book-edit summary {
-  display: flex; align-items: center; min-height: 46px; gap: 9px;
-  cursor: pointer; list-style: none; font-weight: 550;
+.mobile-notebook [hidden] { display: none !important; }
+.book-workbar {
+  display: flex; flex: none; align-items: center; gap: 4px;
+  padding: max(6px,env(safe-area-inset-top)) 12px 6px; min-height: 54px;
 }
-.book-edit summary::-webkit-details-marker { display: none; }
-.book-edit summary svg { width: 16px; height: 16px; flex: none; color: var(--pd-muted); }
-.book-edit summary svg:last-child {
-  width: 14px; margin-inline-start: auto; transition: transform .2s cubic-bezier(.2,.75,.25,1);
+.book-workbar h2 { flex: 1; margin: 0 4px; font: 580 17px/1.35 var(--pd-font-ui); }
+.mobile-notebook :is(.book-tool,.book-select-access) {
+  display: inline-grid; place-items: center; flex: none;
+  width: 44px; height: 44px; padding: 0; border-radius: 50%; color: var(--pd-ink);
 }
-.book-edit[open] summary svg:last-child { transform: rotate(180deg); }
-.book-edit[open] ~ .book-note, .book-edit[open] ~ .book-meaning { display: none; }
-.mobile-notebook .book-edit textarea {
-  display: block; box-sizing: border-box; width: 100%; min-height: 78px; max-height: 28dvh;
-  field-sizing: content; resize: none;
-  padding: 10px 12px; border: 1px solid transparent; border-radius: 11px;
-  background: var(--pd-hover); color: var(--pd-ink); font: inherit;
+.book-tool svg,.book-select-access svg { width: 18px; height: 18px; }
+.book-workbar .book-commit { color: var(--pd-surface); background: var(--pd-ink); }
+.book-workbar .book-tool:disabled { opacity: .38; }
+.book-workbar details { position: relative; }
+.book-workbar summary { display: grid; place-items: center; min-height: 44px; padding-inline: 8px; font-size: 14px; list-style: none; cursor: pointer; }
+.book-workbar summary::-webkit-details-marker { display:none; }
+.book-workbar details > div {
+  position: absolute; z-index: 2; inset: 100% 0 auto auto; min-width: max-content; padding: 4px;
+  background: var(--pd-surface); border: 1px solid var(--pd-line); border-radius: 14px; box-shadow: 0 5px 16px #15182013;
 }
-.book-edit textarea::placeholder { color: var(--pd-muted); }
-.mobile-notebook .book-edit textarea:focus-visible { outline: 2px solid var(--pd-control-line); outline-offset: -2px; }
-.book-edit-footer {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  flex-wrap: wrap; padding-block: 5px 6px;
+.book-workbar details button { display: block; width: 100%; min-height: 44px; padding-inline: 12px; text-align: start; }
+.mobile-notebook .book-work { flex: 1; min-height: 0; padding: 4px 20px 24px; overflow: auto; }
+.book-work section { padding-block: 10px 20px; }
+.book-work section + section { border-top: 1px solid var(--pd-line); }
+.book-work h3 { margin: 0 0 19px; font: 500 21px/1.4 var(--pd-font-reading); overflow-wrap: anywhere; }
+.book-work label { display: block; margin-top: 14px; font: 500 13px/1.5 var(--pd-font-ui); color: var(--pd-muted); }
+.mobile-notebook .book-work textarea {
+  display: block; box-sizing: border-box; width: 100%; padding: 10px 12px; margin-top: 6px;
+  background: var(--pd-hover); border: 0; border-radius: 10px; color: var(--pd-ink);
+  resize: none; field-sizing: content; min-height: 44px; max-height: 34dvh; font: 400 16px/1.5 var(--pd-font-ui);
 }
-.book-review-choice {
-  display: inline-flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer;
-  font-size: 13px; color: var(--pd-ink);
+.mobile-notebook .book-work textarea:focus-visible { outline: 2px solid var(--pd-control-line); outline-offset: -2px; }
+.mobile-notebook .book-pick {
+  display: flex; gap: 13px; align-items: center; min-height: 54px; width: 100%; padding: 8px 0;
+  text-align: start; overflow-wrap: anywhere; font: 400 16px/1.5 var(--pd-font-ui);
 }
-.mobile-notebook .book-note-save {
-  position: relative; min-width: 57px; min-height: 34px;
-  padding: 5px 13px; border: 0; border-radius: 20px;
-  background: var(--pd-ink); color: var(--pd-surface); font: 550 13px/1.4 var(--pd-font-ui);
-  transition: color .16s ease-out, background-color .16s ease-out;
+.book-pick i { display: grid; flex: none; place-items: center; width: 20px; height: 20px; border: 1px solid var(--pd-control-line); border-radius: 50%; }
+.book-pick i svg { visibility: hidden; width: 14px; height: 14px; }
+.book-pick[aria-pressed=true] i { background: var(--pd-ink); border-color: var(--pd-ink); color: var(--pd-surface); }
+.book-pick[aria-pressed=true] svg { visibility: visible; }
+.mobile-notebook .book-entry { -webkit-touch-callout: none; }
+@media (max-width:370px) {
+  .mobile-notebook .notebook-bar .tabs { gap: 1px; }
+  .mobile-notebook .notebook-bar :is(.icon-btn,.book-select-access) { width: 36px; }
 }
-.book-note-save::before { content: ''; position: absolute; inset: -5px 0; }
-.mobile-notebook .book-note-save:disabled { background: var(--pd-hover); color: var(--pd-muted); opacity: 1; }
 .book-tab-label { display: inline-block; }
 @media (hover:hover) and (pointer:fine) {
   .mobile-notebook .book-remove:hover { background: color-mix(in srgb, var(--pd-danger) 9%, transparent); }
-}
-@media (prefers-reduced-motion:reduce) {
-  .book-edit summary svg:last-child, .mobile-notebook .book-note-save { transition: none; }
 }
 #app .book-review {
   margin: auto;

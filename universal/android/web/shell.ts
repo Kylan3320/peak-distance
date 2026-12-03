@@ -42,9 +42,10 @@ export const shell = `
             <div id="pair-setup">
               <button type="button" data-receiver="back" hidden>${icon('back')}返回连接设置</button>
               <p id="pair-guide">将配对码粘贴到 Firefox 的 Peak Distance 扩展。</p>
-              <div class="vault-actions"><button type="button" data-receiver="copy">${uiIcon('copy')}复制配对码</button>
-                <button type="button" data-receiver="open" hidden>打开 Firefox 完成配对${uiIcon('external')}</button></div>
-              <div class="vault-actions" id="pair-revoke" hidden><button type="button" class="danger" data-receiver="revoke">撤销配对</button><button type="button" data-receiver="cancel" hidden>取消</button></div>
+              <div class="pair-actions"><button type="button" data-receiver="copy">${uiIcon('copy')}复制配对码</button>
+                <button type="button" data-receiver="open" hidden>打开 Firefox 完成配对${uiIcon('external')}</button>
+                <button type="button" class="danger" data-receiver="revoke" aria-label="撤销配对" title="撤销配对" hidden>${icon('unlink')}</button>
+                <button type="button" data-receiver="cancel" hidden>取消</button></div>
             </div>
             <p id="pair-feedback" role="status"></p>
           </div>

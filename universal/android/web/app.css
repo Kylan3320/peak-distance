@@ -144,6 +144,7 @@ body dialog {
 #receiver-status[data-signal]::before {
   content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor;
 }
+#settings #receiver-status[data-signal] { color: #ae5752; }
 #settings #receiver-status[data-signal=receiving] { color: var(--pd-success, #396e58); }
 #settings .settings-row>svg{width:15px;height:15px;transition:transform .2s var(--ease-out)}
 #settings .settings-detail{padding:6px 2px 12px}
@@ -235,6 +236,12 @@ body dialog {
 #settings #pair-daily > button { width: 100%; justify-content: space-between; }
 #settings #pair-daily > button svg { width: 14px; }
 #settings .pair-panel [hidden] { display: none; }
+#settings .pair-actions { display: flex; align-items: center; flex-wrap: wrap; column-gap: 12px; }
+#settings .pair-actions [data-receiver=revoke] {
+  margin-inline-start: auto; width: 44px; justify-content: center; color: var(--pd-danger);
+}
+#settings .pair-actions[data-confirming] [data-receiver=revoke] { width: auto; margin: 0; }
+#settings .pair-actions[data-confirming] [data-receiver=revoke]::after { content: '确认撤销'; }
 #settings :is([role=switch],input,button,summary):focus-visible, #app .tabs button:focus-visible {
   outline: 2px solid var(--accent); outline-offset: -2px; box-shadow: none;
 }
