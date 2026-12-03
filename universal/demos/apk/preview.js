@@ -98,13 +98,7 @@ async function dispatch(method,p) {
     case 'firefox.revoke':receiver={running:false,paired:false,copied:false,connected:false};return receiver;
     case 'firefox.start':Object.assign(receiver,{running:true,connected:receiver.paired});window.open('https://m.youtube.com','_blank','noopener');return receiver;
     case 'firefox.open':window.open(p.url,'_blank','noopener');return null;
-    case 'library.export': {
-      if(new URLSearchParams(location.search).get('scene')!=='agent')return exportFolder(p.files);
-      const learning=Object.fromEntries(Object.entries(p.files).filter(([path]) =>
-        ['生词本.md','句子.md','知识点.md'].includes(path) ||
-        ['.peak-distance/identity.json','.peak-distance/word-contexts.json'].includes(path)));
-      return exportFolder(learning);
-    }
+    case 'library.export':return exportFolder(p.files);
     case 'library.restore':return importFolder();
     case 'library.file.prune':return true;
     default:throw Error('未知操作 '+method);

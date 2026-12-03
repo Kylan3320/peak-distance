@@ -114,7 +114,7 @@ try {
     };
   });
   assert.equal(tabMotion.current, '知识点');
-  assert.equal(tabMotion.transitions, 1);
+  assert.equal(tabMotion.transitions, 0);
   assert.equal(tabMotion.underline, 'none');
   await page.waitForFunction(() => {
     const selected = document.querySelector('.notebook-bar [aria-pressed=true]');
@@ -139,6 +139,9 @@ try {
   await page.evaluate(()=>connectFirefox());
   const receive = page.getByRole('switch',{name:'接收收藏'});
   await receive.waitFor();
+  assert.equal(await page.locator('#receiver-status').getAttribute('data-signal'),'receiving');
+  assert.equal(await receive.locator('.settings-switch').count(),1);
+  assert.equal(await receive.evaluate(el=>getComputedStyle(el,'::after').content),'none');
   assert.equal(await button('复制配对码').isVisible(),false);
   await receive.click();
   await page.waitForFunction(()=>document.querySelector('#toggle-receiver').getAttribute('aria-checked')==='false');
@@ -146,6 +149,7 @@ try {
   await button('设置').click();
   await page.locator('.firefox-setting summary').click();
   assert.equal(await receive.getAttribute('aria-checked'),'false');
+  assert.equal(await page.locator('#receiver-status').getAttribute('data-signal'),'pause');
   await receive.click();
   await page.waitForFunction(()=>document.querySelector('#toggle-receiver').getAttribute('aria-checked')==='true');
   await button('管理配对').click();
@@ -313,14 +317,14 @@ try {
   assert.equal((await command('savePoint',followup)).data.point,true);
   await nav.getByRole('button',{name:'生词本'}).click();
   await button('设置').click();
-  await page.locator('[data-kind=usage] summary').click();
+  await page.locator('.backup-setting summary').click();
   await button('导出使用数据').click();
   await page.waitForFunction(()=>!!window.files);
   const usage = await page.evaluate(()=>window.files);
   assert.equal(Object.keys(usage).filter(f=>f.startsWith('对话/')).length,2);
   assert.equal(usage['生词本.md'],undefined);
   assert.ok(!JSON.stringify(usage).includes('test-only'));
-  await page.locator('[data-kind=learning] summary').click();
+  assert.equal(await page.locator('.backup-setting[open] .backup-row').count(),2);
   await button('导出学习数据').click();
   await page.waitForFunction(()=>!!window.files['知识点.md']);
   const files = await page.evaluate(()=>window.files);
@@ -342,7 +346,7 @@ try {
   await migrated.goto(page.url());
   await migrated.waitForFunction(()=>window.done);
   await migrated.getByRole('button',{name:'设置',exact:true}).click();
-  await migrated.locator('[data-kind=usage] summary').click();
+  await migrated.locator('.backup-setting summary').click();
   await migrated.getByRole('button',{name:'恢复使用数据',exact:true}).click();
   const confirm = migrated.getByRole('button',{name:'确认此设备的权限'});
   await confirm.waitFor();

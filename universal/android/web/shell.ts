@@ -30,13 +30,13 @@ export const shell = `
           </div></div>
         </div>
       </section>
-      <section class="settings-group" aria-labelledby="firefox-title">
+      <section class="settings-group pairing-settings" aria-labelledby="firefox-title">
         <h3 id="firefox-title">Firefox 扩展</h3>
         <div class="settings-list"><details class="firefox-setting" name="settings-disclosure">
           <summary class="settings-row"><span>连接与配对</span><span id="receiver-status" role="status"></span>${icon('chevron')}</summary>
           <div class="settings-detail pair-panel">
             <div id="pair-daily" hidden>
-              <button type="button" class="settings-row switch-row" id="toggle-receiver" data-receiver="toggle" role="switch" aria-checked="false">接收收藏<span class="switch" aria-hidden="true"></span></button>
+              <button type="button" class="settings-row switch-row" id="toggle-receiver" data-receiver="toggle" role="switch" aria-checked="false">接收收藏<span class="settings-switch" aria-hidden="true"></span></button>
               <button type="button" class="settings-row" data-receiver="manage">管理配对${icon('chevron')}</button>
             </div>
             <div id="pair-setup">
@@ -50,29 +50,33 @@ export const shell = `
           </div>
         </details></div>
       </section>
-      <section class="settings-group" aria-labelledby="services-title">
+      <section class="settings-group service-settings" aria-labelledby="services-title">
         <h3 id="services-title">服务与数据</h3>
         <div id="preference-retry" hidden><p role="alert"></p><button type="button">重试应用偏好</button></div>
         <div class="settings-list">
           <details name="settings-disclosure">
-            <summary class="settings-row" data-film="service"><span>AI 服务</span><span class="service-state"></span>${icon('chevron')}</summary>
+            <summary class="settings-row" data-film="service">${uiIcon('key')}<span>AI 服务</span><span class="service-state"></span>${icon('chevron')}</summary>
             <div class="settings-detail inset-detail"><div id="settings-connection"></div></div>
           </details>
           <details name="settings-disclosure" class="access-setting">
-            <summary class="settings-row"><span>AI 访问权限</span>${icon('chevron')}</summary>
+            <summary class="settings-row">${icon('shield')}<span>AI 访问权限</span>${icon('chevron')}</summary>
             <div class="settings-detail inset-detail">
               ${Object.entries(permissionNames).map(([id,label]) =>
-                `<label class="access-choice"><span>${label}</span><input type="checkbox" name="${id}" role="switch"></label>`).join('')}
+                `<label class="access-choice"><span>${label}</span><input type="checkbox" name="${id}" role="switch" class="settings-switch"></label>`).join('')}
               <div class="access-review" hidden><p>请确认允许 AI 在这台设备上使用哪些内容。</p><button type="button">确认此设备的权限</button></div>
             </div>
           </details>
-          ${([['learning','学习数据','词语、句子、知识点与学习笔记'],['usage','使用数据','对话、附件、生成结果与普通偏好']] as const).map(([kind,label,description]) =>
-            `<details name="settings-disclosure" class="vault-setting" data-kind="${kind}">
-            <summary class="settings-row"><span>${label}</span>${icon('chevron')}</summary>
-            <div class="settings-detail inset-detail"><p>${description}</p>
-              <div class="vault-actions"><button type="button" data-vault="export">${icon('export')}导出${label}</button><button type="button" data-vault="restore">${icon('restore')}恢复${label}</button></div>
-              <p class="vault-status" role="status" hidden></p></div>
-          </details>`).join('')}
+          <details name="settings-disclosure" class="backup-setting">
+            <summary class="settings-row">${icon('box')}<span>数据与备份</span>${icon('chevron')}</summary>
+            <div class="settings-detail inset-detail">
+              ${([['learning','学习数据','词句、笔记与学习进度'],['usage','使用数据','对话、附件与偏好']] as const).map(([kind,label,description]) =>
+                `<div class="vault-setting" data-kind="${kind}"><div class="backup-row"><div><strong>${label}</strong><p>${description}</p></div>
+                  <div class="backup-actions">${(['export','restore'] as const).map(action => {
+                    const name = (action === 'export' ? '导出' : '恢复') + label;
+                    return `<button type="button" data-vault="${action}" aria-label="${name}" title="${name}">${icon(action)}</button>`;
+                  }).join('')}</div></div><p class="vault-status" role="status" hidden></p></div>`).join('')}
+            </div>
+          </details>
         </div>
       </section>
     </div></dialog>

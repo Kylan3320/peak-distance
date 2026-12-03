@@ -15,6 +15,7 @@ import {
 import { createSourceSheet, richAnswer } from './agent-sources';
 import { voiceSession } from './agent-voice';
 import { sampleWord, moonSource, prompts, handouts, providers, summarize, picture, download } from './agent-fixtures';
+import { readAgentPermissions } from '../../android/web/agent-settings';
 import { example, readDemo, saveDemo, connection, mountAgentSettings } from './agent-settings';
 
 const button = (act, label, glyph = '') =>
@@ -388,8 +389,8 @@ export function mountChat(host, context) {
       return;
     }
     pending = undefined;
-    const need = { search: 'web', library: 'library', history: 'history' }[task.kind];
-    if (need && !state.access[need]) {
+    const need = { search: 'web', library: 'library', history: 'chats' }[task.kind];
+    if (need && !readAgentPermissions()[need]) {
       permissionTask = task;
       say('这次需要的访问权限已关闭。你可以更改设置，也可以直接附上要讨论的材料。', { kind: 'permission' });
       return;
@@ -481,8 +482,8 @@ export function mountChat(host, context) {
   }
   function regenerate(m, index) {
     const task = originalRequest(m, index);
-    const need = { search: 'web', library: 'library', history: 'history' }[task.kind];
-    if (need && !state.access[need]) {
+    const need = { search: 'web', library: 'library', history: 'chats' }[task.kind];
+    if (need && !readAgentPermissions()[need]) {
       notify('请先在 AI 访问权限中开启此项');
       accessSettings();
       return;
@@ -499,7 +500,7 @@ export function mountChat(host, context) {
   function recover(m, index) {
     const task = m.request || { kind: 'search', text: prompts.search };
     pending = undefined;
-    if (!state.access.web) {
+    if (!readAgentPermissions().web) {
       notify('请先允许联网搜索');
       accessSettings();
       return;
@@ -890,7 +891,7 @@ export function mountChat(host, context) {
     keyRepair = null;
     if (
       permissionTask &&
-      state.access[{ search: 'web', library: 'library', history: 'history' }[permissionTask.kind]]
+      readAgentPermissions()[{ search: 'web', library: 'library', history: 'chats' }[permissionTask.kind]]
     ) {
       const task = permissionTask;
       permissionTask = undefined;

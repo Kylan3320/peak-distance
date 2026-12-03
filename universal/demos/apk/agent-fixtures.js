@@ -28,11 +28,6 @@ export const handouts = [
     text: 'An impact crater forms when an object hits a surface. This note focuses on cause.',
   },
 ];
-export const permissions = [
-  ['web', '联网搜索', true],
-  ['library', '读取学习库', true],
-  ['history', '参考其他对话', false],
-];
 export const providers = Object.keys(presets);
 export const moonSource = { url: 'https://science.nasa.gov/moon/', title: 'Moon · NASA Science' };
 export function summarize(file, lastOnly = false) {

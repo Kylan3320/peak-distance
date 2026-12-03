@@ -4,8 +4,7 @@
   --edge: color-mix(in srgb, var(--pd-ink) 11%, transparent);
   --quiet: var(--pd-muted);
 }
-.agent-page [hidden],
-.agent-services [hidden] {
+.agent-page [hidden] {
   display: none !important;
 }
 .agent-page .pdc-head {
@@ -493,117 +492,6 @@
   border-top: 1px solid var(--pd-line);
   padding-top: 5px;
 }
-#settings .agent-services .settings-list {
-  background: var(--pd-surface);
-  border: 1px solid var(--hair);
-  border-radius: 16px;
-  padding: 0 13px;
-}
-#settings .agent-services details + details:not([hidden]) {
-  border-top: 1px solid var(--hair);
-}
-#settings .agent-services .settings-row {
-  display: flex;
-  align-items: center;
-  min-height: 52px;
-  gap: 11px;
-}
-#settings .agent-services .settings-row > svg:first-child {
-  width: 18px;
-  height: 18px;
-  transform: none;
-  opacity: 0.8;
-}
-#settings .agent-services .settings-row > svg:last-child {
-  margin-left: auto;
-  width: 13px;
-  opacity: 0.62;
-}
-#settings .agent-services .settings-row .service-state + svg {
-  margin-left: 0;
-}
-#settings .agent-services .inset-detail {
-  padding: 3px 0 9px;
-  margin: 0;
-  background: transparent;
-}
-#settings .agent-services button {
-  font: inherit;
-  color: inherit;
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-}
-.agent-permission,
-.agent-backup {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  min-height: 45px;
-  padding: 0 2px;
-}
-#settings .agent-backup-actions button {
-  min-width: 40px;
-  height: 42px;
-  border-radius: 10px;
-  font-size: 13px;
-  color: var(--pd-muted);
-}
-.agent-services button svg {
-  width: 17px;
-  height: 17px;
-}
-.agent-permission {
-  font-size: 14px;
-  cursor: pointer;
-}
-.agent-permission input {
-  appearance: none;
-  width: 36px;
-  height: 22px;
-  margin: 0 2px 0 0;
-  border: 0;
-  border-radius: 20px;
-  background: color-mix(in srgb, var(--pd-ink) 22%, var(--pd-surface));
-  position: relative;
-  transition: background 0.17s;
-  cursor: pointer;
-}
-.agent-permission input:checked {
-  background: var(--pd-ink);
-}
-.agent-permission input:before {
-  content: '';
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 16px;
-  height: 16px;
-  background: var(--pd-surface);
-  border-radius: 50%;
-  transition: transform 0.18s var(--ease-out);
-}
-.agent-permission input:checked:before {
-  transform: translateX(14px);
-}
-.agent-backup {
-  padding: 8px 2px;
-  min-height: 49px;
-}
-.agent-backup strong {
-  font-size: 14px;
-  font-weight: 550;
-}
-#settings .agent-backup p {
-  font-size: 12px;
-  margin: 2px 0;
-  color: var(--pd-muted);
-}
-.agent-backup-actions {
-  display: flex;
-  align-items: center;
-}
 #settings .agent-connection {
   padding: 6px 2px 10px;
   display: grid;
@@ -649,19 +537,18 @@
 }
 .agent-page button:focus-visible,
 .agent-history button:focus-visible,
-#settings .agent-services :is(button, input):focus-visible {
+#settings .service-settings :is(button, input):focus-visible {
   outline: 2px solid var(--pd-control-line);
   outline-offset: 1px;
 }
 @media (hover: hover) {
   .agent-page button:not([data-tool]):hover,
-  .agent-history button:hover,
-  #settings .agent-backup-actions button:hover {
+  .agent-history button:hover {
     background: var(--pd-hover);
   }
 }
 .agent-page button:active:not(:disabled),
-#settings .agent-services button:not([data-select]):active {
+#settings .agent-connection button:active {
   transform: scale(0.94);
 }
 @keyframes agent-pop {
@@ -688,8 +575,8 @@
   .agent-page *,
   .agent-history,
   .agent-history::backdrop,
-  .agent-services *,
-  .agent-services *::before {
+  .service-settings *,
+  .service-settings *::before {
     animation: none !important;
     transition: none !important;
   }
@@ -700,14 +587,6 @@
   }
 }
 
-.agent-services svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
 .agent-history header label:focus-within {
   outline: 1px solid var(--pd-control-line);
 }
@@ -715,227 +594,9 @@
   outline: 0;
 }
 
-/* One job per state: receive, pair a browser, or manage its existing code. */
-#settings .agent-pairing .settings-list {
-  border: 1px solid var(--hair);
-  border-radius: 16px;
-  background: var(--pd-surface);
-  padding-inline: 16px;
-}
-#settings .agent-pairing .settings-row {
-  padding-inline: 2px;
-}
-#settings .agent-pairing details[open] #receiver-status {
-  visibility: hidden;
-}
-#settings .pair-panel {
-  border: 0;
-  margin: 0;
-  padding: 0 2px 10px;
-}
-.pair-panel :is(.pair-back, .pair-danger, .pair-code, .pair-instruction, .pair-copied, .pair-daily) {
-  display: none;
-}
-#settings .pair-panel button {
-  font: inherit;
-  color: inherit;
-  border: 0;
-  background: transparent;
-  border-radius: 10px;
-  min-height: 44px;
-  padding: 0;
-  cursor: pointer;
-}
-#settings .pair-panel button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-.pair-panel svg {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.65;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.pair-panel[data-view='daily'] .pair-daily,
-.pair-panel[data-view='manage'] .pair-back,
-.pair-panel[data-view='copied'] .pair-back,
-.pair-panel[data-view='join'] .pair-instruction,
-.pair-panel[data-copied] .pair-copied {
-  display: block;
-}
-.pair-receiving,
-.pair-panel .pair-manage-link {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-}
-.pair-receiving label,
-.pair-manage-link {
-  font-size: 14px;
-  cursor: pointer;
-}
-#settings .pair-receiving #toggle-receiver {
-  position: relative;
-  width: 44px;
-  height: 44px;
-  font-size: 0;
-  flex: none;
-}
-#toggle-receiver[role='switch']::before,
-#toggle-receiver[role='switch']::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  border-radius: 20px;
-  transition:
-    background 0.17s,
-    transform 0.17s var(--ease-out);
-}
-#toggle-receiver[role='switch']::before {
-  right: 0;
-  width: 36px;
-  height: 22px;
-  background: color-mix(in srgb, var(--pd-ink) 23%, var(--pd-surface));
-  transform: translateY(-50%);
-}
-#toggle-receiver[role='switch']::after {
-  right: 17px;
-  width: 16px;
-  height: 16px;
-  background: var(--pd-surface);
-  transform: translateY(-50%);
-}
-#toggle-receiver[role='switch'][aria-checked='true']::before {
-  background: var(--pd-ink);
-}
-#toggle-receiver[role='switch'][aria-checked='true']::after {
-  transform: translate(14px, -50%);
-}
-#settings .pair-panel .pair-manage-link {
-  font-size: 14px;
-  text-align: start;
-}
-.pair-manage-link svg {
-  width: 13px;
-  color: var(--pd-muted);
-  transform: rotate(-90deg);
-  margin-right: 1px;
-}
-#settings .pair-panel .pair-back {
-  color: var(--pd-muted);
-  font-size: 13px;
-  text-align: start;
-}
-.pair-back svg {
-  vertical-align: middle;
-  margin-right: 5px;
-  width: 14px;
-}
-#settings .pair-panel :is(.pair-instruction, .pair-copied, #pair-guide) {
-  font: 400 13px/1.55 var(--pd-font-ui);
-  color: var(--pd-muted);
-  margin: 2px 0 9px;
-}
-.pair-panel #pair-guide:empty,
-.pair-panel[data-copied] #pair-guide,
-.pair-panel:has(#pair-guide:not(:empty)) .pair-instruction {
-  display: none;
-}
-.pair-panel:is([data-view='manage'], [data-view='join'], [data-view='copied']) .pair-code {
-  display: flex;
-  align-items: center;
-}
-#settings .pair-code button {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  min-height: 44px;
-  font-size: 14px;
-}
-.pair-panel:not([data-copied]) .pair-code [data-receiver='open'],
-.pair-panel[data-copied] .pair-code [data-receiver='copy'] {
-  display: none !important;
-}
-.pair-panel[data-view='manage'] .pair-danger {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-.pair-danger > span {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  color: var(--pd-danger);
-}
-.pair-danger svg {
-  position: absolute;
-  left: 0;
-  pointer-events: none;
-}
-#settings .pair-danger [data-receiver='revoke'] {
-  padding-left: 25px;
-  color: var(--pd-danger);
-  font-size: 14px;
-}
-#settings .pair-danger .pair-cancel {
-  display: none;
-  font-size: 14px;
-  color: var(--pd-muted);
-}
-#settings [data-confirming] .pair-cancel {
-  display: block;
-}
-.pair-panel[data-confirming] .pair-code,
-.pair-panel[data-confirming] .pair-back {
-  display: none;
-}
-.pair-panel[data-view] :is(.pair-daily, .pair-code, .pair-danger) {
-  animation: agent-in 0.17s var(--ease-out);
-}
-#settings .pair-panel button:focus-visible {
-  outline: 2px solid var(--pd-control-line);
-  outline-offset: 2px;
-}
-#settings .pair-panel .pair-manage-link:focus-visible {
-  outline: none;
-}
-.pair-manage-link:focus-visible svg {
-  outline: 2px solid var(--pd-control-line);
-  outline-offset: 3px;
-  border-radius: 50%;
-}
-@media (hover: hover) and (pointer: fine) {
-  #settings .pair-code button:hover,
-  #settings .pair-panel .pair-back:hover {
-    color: var(--pd-blue);
-  }
-  .pair-manage-link:hover svg {
-    transform: translateX(2px) rotate(-90deg);
-  }
-}
-.pair-manage-link svg {
-  transition: transform 0.15s var(--ease-out);
-}
-@media (prefers-reduced-motion: reduce) {
-  .agent-pairing *,
-  .agent-pairing *::before,
-  .agent-pairing *::after {
-    animation: none !important;
-    transition: none !important;
-  }
-}
-/* Keep keyboard focus visible on compact controls. */
-#settings :is(.agent-services, .agent-pairing) summary:focus-visible,
 .agent-page .agent-tools button:focus-visible {
   outline: none;
 }
-#settings .agent-services summary:focus-visible > svg:first-child,
-#settings .agent-pairing summary:focus-visible > svg:last-child,
 .agent-page .agent-tools button:focus-visible > svg {
   outline: 2px solid var(--pd-control-line);
   outline-offset: 3px;
@@ -957,7 +618,6 @@
   }
 }
 @media (forced-colors: active) {
-  #settings :is(.agent-services, .agent-pairing) summary:focus-visible,
   .agent-page .agent-tools button:focus-visible {
     outline: 2px solid Highlight;
     outline-offset: -3px;

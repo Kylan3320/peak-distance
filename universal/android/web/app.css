@@ -113,9 +113,12 @@ body dialog {
 #settings .settings-row{padding-inline:2px;min-height:52px;font-size:15px;gap:7px}
 #settings .settings-list>*+*::before{display:none}
 #settings summary .service-state,#settings .languageValue{margin-left:auto;font-size:13px;color:var(--pd-muted);white-space:nowrap}
-#settings #receiver-status{margin-left:auto;font-size:13px}
-#receiver-status::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;margin:0 6px 2px 0;background:var(--pd-muted)}
-#receiver-status[data-running=true]::before{background:var(--pd-success,#396e58)}
+#settings #receiver-status {
+  display: inline-flex; align-items: center; justify-content: center;
+  flex: none; margin-inline-start: auto; width: 20px; height: 20px; color: var(--pd-muted);
+}
+#receiver-status svg { width: 16px; height: 16px; }
+#settings #receiver-status[data-signal=receiving] { color: var(--pd-success, #396e58); }
 #settings .settings-row>svg{width:15px;height:15px;transition:transform .2s var(--ease-out)}
 #settings .settings-detail{padding:6px 2px 12px}
 #settings .inset-detail {
@@ -124,12 +127,6 @@ body dialog {
   border: 0;
   border-radius: 12px;
   background: color-mix(in srgb,var(--pd-hover) 46%,var(--pd-surface));
-}
-#settings .inset-detail .vault-actions { gap: 4px; }
-#settings .inset-detail .vault-actions button {
-  min-height: 44px;
-  padding-inline: 4px;
-  gap: 12px;
 }
 #settings details[open]>.settings-detail,#settings details[open]>.languageBody{animation:detail-in .19s var(--ease-out)}
 @keyframes detail-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
@@ -164,24 +161,53 @@ body dialog {
 #settings [aria-pressed='true'] .provider-radio svg { visibility: visible; }
 #settings .provider-heading { margin-bottom: 6px; }
 #settings .provider-heading strong { font-size: 15px; }
-#settings .access-choice { justify-content: space-between; cursor: pointer; }
-#settings .access-choice input {
-  appearance: none; cursor: pointer; width: 38px; height: 24px; border: 1px solid var(--pd-muted);
-  border-radius: 12px; padding: 3px; background: var(--pd-hover); margin: 0;
+/* One track per switch. The full settings row remains the touch target. */
+#settings .access-choice { min-height: 45px; padding-inline: 2px; justify-content: space-between; cursor: pointer; font-size: 14px; }
+#settings .settings-switch {
+  display: inline-block; appearance: none; position: relative; flex: none; box-sizing: border-box;
+  width: 36px; height: 22px; margin: 0; padding: 0; border: 0; border-radius: 20px;
+  background: #d1d0ce; background: color-mix(in srgb, var(--pd-ink) 22%, var(--pd-surface));
+  transition: background-color 170ms ease; cursor: pointer;
 }
-#settings .access-choice input::before {
-  content: ''; display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--pd-muted);
-  transition: transform .16s var(--ease-out);
+#settings .settings-switch::before {
+  position: absolute; content: ''; inset: 3px auto auto 3px; width: 16px; height: 16px;
+  border-radius: 50%; background: var(--pd-surface); transition: transform 180ms var(--ease-out);
 }
-#settings .access-choice input:checked { background: var(--accent); border-color: var(--accent); }
-#settings .access-choice input:checked::before { background: var(--pd-surface); transform: translateX(14px); }
+#settings .settings-switch:checked, #settings [aria-checked=true] > .settings-switch { background: var(--pd-ink); }
+#settings .settings-switch:checked::before, #settings [aria-checked=true] > .settings-switch::before { transform: translateX(14px); }
+#settings :is(.service-settings,.pairing-settings) .settings-list {
+  background: var(--pd-surface); border: 1px solid var(--hair); border-radius: 16px; padding-inline: 13px;
+}
+#settings .service-settings .settings-list > details + details { border-top: 1px solid var(--hair); }
+#settings .service-settings .settings-row { gap: 11px; }
+#settings .service-settings .settings-row > svg:first-child {
+  width: 18px; height: 18px; transform: none; opacity: .8;
+  fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+}
+#settings .service-settings .settings-row > svg:last-child { width: 13px; opacity: .62; margin-inline-start: auto; }
+#settings .service-settings .settings-row > .service-state + svg { margin-inline-start: 0; }
+#settings .service-settings .inset-detail { margin: 0; padding: 3px 0 9px; background: transparent; }
+#settings .backup-row, #settings .backup-actions { display: flex; align-items: center; }
+#settings .backup-row { justify-content: space-between; gap: 10px; min-height: 49px; padding: 8px 2px; }
+#settings .backup-row strong { font-size: 14px; font-weight: 550; }
+#settings .backup-row p { font-size: 12px; margin: 2px 0; }
+#settings .backup-actions button {
+  display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0;
+  border: 0; border-radius: 12px; background: transparent; color: var(--pd-muted);
+}
+#settings .backup-actions svg { width: 17px; height: 17px; }
+#settings .backup-actions button:active { background: var(--pd-hover); }
+@media (prefers-reduced-motion: reduce) {
+  #settings .settings-switch, #settings .settings-switch::before { transition: none; }
+}
 #settings .access-review button { color: var(--accent); min-height: 44px; }
 #settings .settings-detail p { margin: 4px 0 8px; color: var(--pd-muted); font-size: 13px; line-height: 1.55; }
 #settings .settings-detail p:empty { display: none; }
 #settings .settings-detail [role=alert], #settings .danger { color: var(--pd-danger); }
 #settings .pair-panel [data-receiver=manage] svg { transform: rotate(-90deg); }
-#settings .pair-panel .switch { margin-inline-start: auto; }
-#settings .pair-panel .switch::before { transition: transform .16s var(--ease-out); }
+#settings .pair-panel .settings-switch { margin-inline-start: auto; }
+#settings #pair-daily > button { width: 100%; justify-content: space-between; }
+#settings #pair-daily > button svg { width: 14px; }
 #settings .pair-panel [hidden] { display: none; }
 #settings :is([role=switch],input,button,summary):focus-visible, #app .tabs button:focus-visible {
   outline: 2px solid var(--accent); outline-offset: -2px; box-shadow: none;

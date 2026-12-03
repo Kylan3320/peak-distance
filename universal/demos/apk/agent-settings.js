@@ -1,9 +1,10 @@
 import { icon, esc } from '../../android/web/icons';
-import { permissions, providers, download, picture } from './agent-fixtures';
+import { providers, download, picture } from './agent-fixtures';
 
 import { defaults, glyph, presets, updateModel } from './agent-controls';
-export const example = new URLSearchParams(location.search).get('example');
-const key = 'peak-distance-agent-demo-v1' + (['sources', 'error', 'services'].includes(example) ? '-' + example : '');
+import { requireAccessReview } from '../../android/web/agent-settings';
+import { demoStorageKey as key, permissionStorageKey } from './settings-keys';
+export { example } from './settings-keys';
 export function readDemo() {
   const raw = localStorage.getItem(key);
   const state = raw
@@ -12,11 +13,18 @@ export function readDemo() {
         current: 'OpenAI',
         models: { ...defaults },
         configured: ['OpenAI', 'DeepSeek'],
-        access: Object.fromEntries(permissions.map(([id, , value]) => [id, value])),
         threads: [],
         active: '',
         seeded: false,
       };
+  if (state.access) {
+    if (localStorage.getItem(permissionStorageKey) === null) {
+      const { web, library, history: chats } = state.access;
+      localStorage.setItem(permissionStorageKey, JSON.stringify({ choices: { web, library, chats }, reviewed: false, pending: false }));
+    }
+    delete state.access;
+    saveDemo(state);
+  }
   for (const name of providers)
     if (!state.models[name] || state.models[name] === '默认对话模型') state.models[name] = defaults[name];
   state.efforts ??= { OpenAI: 'low' };
@@ -26,67 +34,10 @@ export function readDemo() {
 export function saveDemo(state) {
   localStorage.setItem(key, JSON.stringify(state));
 }
-function section(title, symbol, html) {
-  const row = document.createElement('details');
-  row.name = 'settings-disclosure';
-  row.innerHTML =
-    '<summary class="settings-row">' +
-    glyph(symbol) +
-    '<span>' +
-    title +
-    '</span>' +
-    icon('chevron') +
-    '</summary><div class="settings-detail inset-detail">' +
-    html +
-    '</div>';
-  return row;
-}
 export function mountAgentSettings(state, context, changed) {
-  const vault = document.querySelector('.vault-setting');
-  // Only prototype chat state and files use fixtures; pairing uses the packaged controls.
-  document.querySelectorAll('.vault-setting,.access-setting').forEach(row => { row.hidden = true; });
-  const group = vault.closest('section');
-  group.classList.add('agent-services');
-  const service = group.querySelector('[data-film=service]');
-  service.querySelector('span').textContent = 'AI 服务';
-  service.insertAdjacentHTML('afterbegin', glyph('key'));
-  const access = section(
-    'AI 访问权限',
-    'shield',
-    permissions
-      .map(
-        ([id, label]) =>
-          '<label class="agent-permission">' +
-          label +
-          '<input type="checkbox" role="switch" name="' +
-          id +
-          '"></label>',
-      )
-      .join(''),
-  );
-  vault.before(access);
-  for (const input of access.querySelectorAll('input')) {
-    input.checked = state.access[input.name];
-    input.onchange = () => {
-      state.access[input.name] = input.checked;
-      saveDemo(state);
-    };
-  }
-  const panel = section(
-    '数据与备份',
-    'box',
-    ['学习数据', '使用数据']
-      .map(
-        (
-          name,
-          i,
-        ) => `<div class="agent-backup"><div><strong>${name}</strong><p>${i ? '对话、附件与偏好' : '词句、笔记与学习进度'}</p></div><div class="agent-backup-actions">
-      <button type="button" data-export="${i}" aria-label="导出${name}" title="导出${name}">${icon('export')}</button><button type="button" data-import="${i}" aria-label="恢复${name}" title="恢复${name}">${icon('restore')}</button></div></div>`,
-      )
-      .join('') + '<p role="status"></p>',
-  );
-  vault.before(panel);
-  const status = panel.querySelector('[role=status]');
+  // Usage records belong to the fixture chat. Learning backups and access use the packaged handlers.
+  const panel = document.querySelector('.vault-setting[data-kind="usage"]');
+  const status = panel.querySelector('.vault-status');
   const file = document.createElement('input');
   file.type = 'file';
   file.accept = '.json';
@@ -101,12 +52,14 @@ export function mountAgentSettings(state, context, changed) {
     theme: document.documentElement.dataset.pdTheme || 'simple',
   });
   panel.onclick = async (e) => {
-    const button = e.target.closest('button');
+    const button = e.target.closest('button[data-vault]');
     if (!button) return;
+    e.stopPropagation();
+    if (panel.getAttribute('aria-busy') === 'true') return;
+    panel.setAttribute('aria-busy', 'true');
+    status.hidden = false;
     try {
-      if (button.dataset.export === '0') status.textContent = await context.library.exportLibrary();
-      if (button.dataset.import === '0') status.textContent = await context.library.restoreLibrary();
-      if (button.dataset.export === '1') {
+      if (button.dataset.vault === 'export') {
         const images = {};
         for (const message of state.threads.flatMap((t) => t.messages)) {
           if (message.kind !== 'image') continue;
@@ -124,13 +77,15 @@ export function mountAgentSettings(state, context, changed) {
         );
         status.textContent = '已生成使用数据文件。';
       }
-      if (button.dataset.import === '1') {
+      if (button.dataset.vault === 'restore') {
         if (state.threads.some((t) => t.messages.length))
           throw Error('恢复需要空的对话记录，现有对话已保留。');
         file.click();
       }
     } catch (error) {
       status.textContent = error.message;
+    } finally {
+      panel.removeAttribute('aria-busy');
     }
   };
   file.onchange = async () => {
@@ -169,12 +124,7 @@ export function mountAgentSettings(state, context, changed) {
         document.querySelector('[data-appearance="' + data.preferences.theme + '"]')?.click();
       saveDemo(state);
       changed();
-      access.open = true;
-      const note = document.createElement('p');
-      note.setAttribute('role', 'status');
-      note.textContent = '使用数据已恢复，请核对这台设备的 AI 访问权限。';
-      access.querySelector('[role=status]')?.remove();
-      access.querySelector('.settings-detail').prepend(note);
+      if (requireAccessReview()) context.openSettings({ section: 'permissions' });
       status.textContent = '使用数据已恢复。';
     } catch (error) {
       status.textContent = error.message;
@@ -182,10 +132,7 @@ export function mountAgentSettings(state, context, changed) {
       file.value = '';
     }
   };
-  return () => {
-    context.openSettings();
-    access.open = true;
-  };
+  return () => context.openSettings({ section: 'permissions' });
 }
 export function connection(container, state, { target, once, needsKey, onSave, onCancel }) {
   let adding = false;

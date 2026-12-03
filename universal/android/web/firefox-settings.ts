@@ -1,4 +1,7 @@
+import { icon } from './icons';
+
 type ReceiverState = { running: boolean; paired: boolean; copied: boolean; connected: boolean };
+const statusLabels = {receiving:'正在接收', pause:'已暂停', waiting:'等待 Firefox 连通', unpaired:'未配对'};
 
 export function mountFirefoxSettings(row: HTMLDetailsElement, call: (method: string) => Promise<any>) {
   const get = <T extends HTMLElement = HTMLElement>(selector: string) => row.querySelector<T>(selector)!;
@@ -13,9 +16,12 @@ export function mountFirefoxSettings(row: HTMLDetailsElement, call: (method: str
     }
     state = next;
     const status = get('#receiver-status');
-    status.dataset.running = String(state.running && state.connected);
-    status.textContent = state.connected ? (state.running ? '正在接收' : '已暂停')
-      : state.copied ? '等待 Firefox 连通' : '未配对';
+    const signal = state.connected ? (state.running ? 'receiving' : 'pause') : state.copied ? 'waiting' : 'unpaired';
+    if (status.dataset.signal !== signal) {
+      status.dataset.signal = signal;
+      status.title = statusLabels[signal];
+      status.innerHTML = icon(signal) + '<span class="visually-hidden">' + statusLabels[signal] + '</span>';
+    }
     get('#pair-daily').hidden = !state.connected || managing;
     get('#pair-setup').hidden = state.connected && !managing;
     button('toggle').setAttribute('aria-checked', String(state.running));

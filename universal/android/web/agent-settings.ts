@@ -4,6 +4,7 @@ import {
 import { aiSettingsMarkup, mountAiSettings, sameEndpoint } from '@/shared/aiSettingsView';
 import { localize } from '@/shared/i18n';
 import { uiIcon } from '@/shared/uiControls';
+import { permissionStorageKey } from './permission-key';
 
 export const permissionNames = { web: '联网搜索', library: '读取学习库', chats: '参考其他对话' };
 type Permission = keyof typeof permissionNames;
@@ -11,11 +12,10 @@ type Permissions = Record<Permission, boolean>;
 type Access = { choices: Permissions; reviewed: boolean; pending: boolean };
 export type SettingsTarget = { section: 'permissions'; permission?: Permission }
   | { section: 'service'; provider?: AiProvider };
-const accessKey = 'agent-access-v1';
 const initialChoices = { web: true, library: true, chats: false };
 
 function access(): Access {
-  const saved = localStorage.getItem(accessKey);
+  const saved = localStorage.getItem(permissionStorageKey);
   return saved ? JSON.parse(saved) : { choices: { ...initialChoices }, reviewed: false, pending: false };
 }
 export function readAgentPermissions(): Permissions {
@@ -26,7 +26,7 @@ export function requireAccessReview() {
   const local = access();
   if (!local.reviewed && !local.pending) {
     local.pending = true;
-    localStorage.setItem(accessKey, JSON.stringify(local));
+    localStorage.setItem(permissionStorageKey, JSON.stringify(local));
   }
   return local.pending;
 }
@@ -44,13 +44,13 @@ export function mountPermissions(container: HTMLElement) {
     const local = access();
     local.choices[input.name as Permission] = input.checked;
     if (!local.pending) local.reviewed = true;
-    localStorage.setItem(accessKey, JSON.stringify(local));
+    localStorage.setItem(permissionStorageKey, JSON.stringify(local));
   });
   review.querySelector('button')!.onclick = () => {
     const local = access();
     local.reviewed = true;
     local.pending = false;
-    localStorage.setItem(accessKey, JSON.stringify(local));
+    localStorage.setItem(permissionStorageKey, JSON.stringify(local));
     refresh();
     inputs[0]!.focus();
   };

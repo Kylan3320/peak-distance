@@ -84,7 +84,6 @@
 .book-review .book-review-actions, .book-review select { align-items: center; min-height: 40px; }
 .firefox-setting .settings-detail p { color: var(--muted); font-size: 14px; line-height: 1.5; }
 .firefox-setting button:disabled { opacity: .45; }
-#receiver-status { margin-inline-start: auto; color: var(--muted); font-size: 13px; }
 .mobile-notebook .notebook-bar .tabs button {
   padding-inline: 8px;
   border-radius: 9px;

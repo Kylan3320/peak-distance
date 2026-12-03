@@ -16,6 +16,7 @@ if (agent) {
     target: 'chrome100', alias: { '@': repo }, external: ['brand/paper-tile.png'], charset: 'utf8',
     loader: {'.jpg':'dataurl'},
     plugins: [{ name: 'agent-demo', setup(builder) {
+      builder.onResolve({ filter: /^\.\/permission-key$/ }, () => ({ path: join(here, 'settings-keys.js') }));
       builder.onResolve({ filter: /^\.\/chat$/ }, ({importer}) =>
         resolve(importer) === join(web, 'main.ts') ? { path: join(here, 'agent-chat.js') } : undefined);
       builder.onLoad({ filter: /[\\/]android[\\/]web[\\/]library\.ts$/ }, async ({path}) => ({

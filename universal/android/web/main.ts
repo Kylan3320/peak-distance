@@ -172,6 +172,7 @@ function openSettings(request?: SettingsTarget): Promise<boolean> {
     if (serviceRow.open) void services.show(request.provider);
     else serviceRow.open = true;
   } else {
+    refreshPermissions();
     accessRow.open = true;
     accessRow.querySelector<HTMLInputElement>(request.permission ? `input[name=${request.permission}]` : 'input')?.focus();
   }
@@ -239,7 +240,7 @@ settings.addEventListener('click', async (e) => {
     return;
   }
   if (b.dataset.vault) {
-    const vaultRow = b.closest<HTMLDetailsElement>('.vault-setting')!;
+    const vaultRow = b.closest<HTMLElement>('.vault-setting')!;
     const kind = vaultRow.dataset.kind as 'learning' | 'usage';
     const status = vaultRow.querySelector<HTMLElement>('.vault-status')!;
     if (vaultRow.getAttribute('aria-busy') === 'true') return;
