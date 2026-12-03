@@ -407,8 +407,8 @@ try {
   // Open the same settings page and packaged entry points that Firefox presents.
   const settingsStyles = await readFile(new URL('../options.css',import.meta.url),'utf8');
   const brandIcon = await readFile(new URL('../../../public/brand/peak-icon.png',import.meta.url));
-  const sharedStyles = (await build({entryPoints:[fileURLToPath(new URL('../../../shared/theme.css',import.meta.url))],
-    bundle:true,write:false,external:['/brand/*']})).outputFiles[0].text;
+  const sharedStyles = (await build({entryPoints:[fileURLToPath(new URL('../options-entry.ts',import.meta.url))],outfile:'options-entry.js',
+    bundle:true,write:false,external:['/brand/*']})).outputFiles.find(f=>f.path.endsWith('.css')).text;
   await page.route('https://settings.example/**', route => {
     const path = new URL(route.request().url()).pathname;
     const scripts = {'/options-entry.js':settings,'/options.js':pairing};
@@ -445,28 +445,64 @@ try {
     };
   });
   await page.goto('https://settings.example/options.html');
-  await page.getByLabel('服务商',{exact:true}).selectOption('openai');
-  await page.getByLabel('访问密钥',{exact:true}).fill('fixture-only');
-  await page.getByText('模型与接口',{exact:true}).click();
-  const model = page.locator('#ai-advanced').getByLabel('使用模型',{exact:true});
+  await page.waitForSelector('#library-signal[data-paired=true]');
+  for (const theme of ['classic','minimal']) {
+    const colors = await page.evaluate(theme => {
+      document.documentElement.dataset.pdTheme = theme;
+      return [getComputedStyle(document.body).backgroundImage, getComputedStyle(document.querySelector('#settings')).backgroundColor,
+        getComputedStyle(document.querySelector('.settings-card')).backgroundColor];
+    }, theme);
+    assert.deepEqual(colors,['none','rgb(246, 246, 247)','rgb(255, 255, 255)']);
+  }
+  await page.locator('#firefox-services > summary').click();
+  await btn('添加服务').click();
+  await page.locator('[data-edit=openai]').click();
+  await page.getByLabel('API Key',{exact:true}).fill('fixture-only');
+  const model = page.getByLabel('模型',{exact:true});
   await model.fill('invalid model');
   await btn('保存').click();
-  await page.getByText('请检查服务商提供的模型 ID。').waitFor();
-  await model.fill('gpt-6.1-sol');
+  await page.getByRole('alert').getByText('请填写有效的模型 ID').waitFor();
+  await btn('选择模型').click();
+  await btn('gpt-6.1-terra').click();
+  await page.getByText('连接选项',{exact:true}).click();
+  await page.getByLabel('推理强度').selectOption('max');
+  await page.getByRole('checkbox',{name:/Fast/}).check();
   await btn('保存').click();
-  await page.getByRole('slider',{name:'推理强度'}).focus();
-  await page.keyboard.press('End');
-  await btn('Fast').click();
-  await page.waitForFunction(()=>config.aiServices?.profiles.openai?.serviceTier==='fast');
+  await page.locator('[data-edit=openai]').waitFor();
   const profile = await page.evaluate(()=>config.aiServices.profiles.openai);
   assert.equal(profile.reasoningEffort,'max');
+  assert.equal(profile.serviceTier,'fast');
   assert.equal(profile.apiKey,'fixture-only');
-  assert.equal(profile.model,'gpt-6.1-sol');
-  await page.locator('#ai-model-entry').click();
-  await page.locator('#ai-model-options button[value="gpt-6.1-terra"]').click();
-  await page.waitForFunction(()=>config.aiServices.profiles.openai.model==='gpt-6.1-terra');
-  assert.equal(await page.locator('.effort-slots span').count(),5);
-  assert.equal(await page.locator('#ai-model-entry').getAttribute('aria-expanded'),'false');
+  assert.equal(profile.model,'gpt-6.1-terra');
+  await btn('添加服务').click();
+  await page.locator('[data-edit=deepseek]').click();
+  assert.equal(await model.inputValue(),'deepseek-flash');
+  await page.getByText('连接选项',{exact:true}).click();
+  assert.equal(await page.getByRole('checkbox',{name:/Fast/}).count(),0);
+  await btn('选择模型').click();
+  assert.equal(await btn('gpt-6.1-terra').isVisible(),false);
+  assert.equal(await page.locator('.service-state').isVisible(),false);
+  await btn('deepseek-flash').click();
+  await model.fill('deepseek-v4-pro');
+  await page.getByLabel('API Key',{exact:true}).fill('second-fixture');
+  await btn('保存').click();
+  await page.locator('[data-edit=deepseek]').click();
+  assert.equal(await model.inputValue(),'deepseek-v4-pro');
+  assert.equal(await page.getByLabel('API Key',{exact:true}).inputValue(),'');
+  assert.equal(await page.evaluate(()=>config.aiServices.active),'openai');
+  await btn('设为默认').click();
+  await page.waitForFunction(()=>config.aiServices.active==='deepseek');
+  assert.deepEqual(await page.evaluate(()=>config.aiServices.profiles.openai),profile);
+  await page.reload();
+  await page.locator('#firefox-services > summary').click();
+  await page.getByRole('button',{name:'DeepSeek 默认'}).click();
+  assert.equal(await model.inputValue(),'deepseek-v4-pro');
+  await page.getByText('连接选项',{exact:true}).click();
+  await page.getByLabel('服务地址').fill('https://new-gateway.example/v1');
+  await btn('保存').click();
+  await page.getByRole('alert').getByText('为这个连接输入新的 API Key。').waitFor();
+  await btn('返回服务列表').click();
+  assert.equal(await page.evaluate(()=>config.aiServices.profiles.deepseek.baseUrl),'https://api.deepseek.com');
   await page.getByRole('radiogroup',{name:'默认字幕翻译'}).getByRole('radio',{name:'AI'}).check();
   await btn('放大字幕').click();
   assert.equal(await page.locator('#caption-size').textContent(),'16');
@@ -485,6 +521,10 @@ try {
   await page.locator('#extra summary').click();
   await fallback.uncheck();
   await page.waitForFunction(()=>config.aiLookupFallback===false);
+  assert.equal(await page.locator('#library').evaluate(el=>el.open),false);
+  assert.equal(await page.locator('#library-signal').getAttribute('aria-label'),'已配对');
+  assert.equal(await page.locator('#sync-brief').textContent(),'1 条失败');
+  await page.locator('#library > summary').click();
   await btn('解除与 Peak Distance 的配对').click();
   assert.equal(await page.locator('#pair-state').textContent(),'解除后将暂停同步');
   await page.locator('#cancel-disconnect').click();

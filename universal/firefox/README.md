@@ -8,7 +8,7 @@
 
 作者首次制作长期安装包时，在 [AMO 开发者凭据页](https://addons.mozilla.org/developers/addon/api/key/) 创建凭据，把 `WEB_EXT_API_KEY` 和 `WEB_EXT_API_SECRET` 配置到 Windows 用户环境变量，然后执行 `.\universal\firefox\sign-unlisted.ps1`。脚本向 Mozilla 提交非公开签名申请和可复现的审核源码，签名 XPI 下载到 `.output/firefox-android/signed/`。复制签名件到手机后，从文件安装一次即可；彻底退出再启动 Firefox，通过扩展列表和「连接学习库」验证安装与配对。
 
-0.13 已通过 Mozilla 非公开签名，可在开发者账号的[版本管理页](https://addons.mozilla.org/en-US/developers/addon/868c7a814ab649429e3e/versions)重新下载。2026-12-03 已在 Android 15 的 Firefox 160.0.1 上从文件安装。彻底停止 Firefox 并重启后，扩展仍为永久安装，扩展设置中的手机学习库显示「已配对」。
+0.13.2 已通过 Mozilla 非公开签名，可在开发者账号的[版本管理页](https://addons.mozilla.org/en-US/developers/addon/868c7a814ab649429e3e/versions)重新下载。2026-12-03 已在 Android 15 的 Firefox 160.0.1 上覆盖安装。扩展管理器确认永久安装，原有默认服务与学习库配对均保留。
 
 **使用本机开发包。** Windows 安装 Node.js、Android SDK Platform Tools，并在仓库根目录安装项目依赖。手机打开 Android 开发者选项中的 USB 调试，在 Firefox「设置 → 高级」打开「通过 USB 远程调试」。连接数据线并确认手机上的电脑授权。在项目根目录运行以下命令。
 
@@ -22,15 +22,15 @@ ADB 未加入 PATH 时，用 `-Adb '完整的 adb.exe 路径'`。连接多台设
 
 安装后直接打开 Firefox 中的文章或视频。点字幕单词或长按网页选词可查词，常规翻译开箱即用。选区和字幕各有独立的翻译模式。
 
-要使用 AI，在 Firefox「扩展 → Peak Distance → 设置」打开「AI 服务」，选择服务商、填写密钥并保存，在「字幕与播放 → 默认译源」选择字幕使用常规或 AI 翻译。选区翻译模式在「更多偏好」中单独选择。「无词典结果时自动使用 AI 查词」默认关闭。启用 AI 时，扩展将请求发往所选服务商，使用保存的密钥认证。引用问答会发送所选材料、问题及所需的最近对话。只在 APK 填过的密钥需在扩展中另填一次。[Firefox 安装时的数据权限说明](https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/)
+要使用 AI，在 Firefox「扩展 → Peak Distance → 设置」展开「AI 服务」。点已连接的服务可编辑，点「添加服务」可填写另一家的密钥和模型。首次保存的服务成为默认，后续可在已连接服务的详情中点「设为默认」。推理强度和 Fast 在支持它们的模型的「连接选项」内设置。在「字幕与播放 → 默认译源」选择字幕使用常规或 AI 翻译。选区翻译模式在「更多偏好」中单独选择。「无词典结果时自动使用 AI 查词」默认关闭。启用 AI 时，扩展将请求发往所选服务商，使用保存的密钥认证。引用问答会发送所选材料、问题及所需的最近对话。只在 APK 填过的密钥需在扩展中另填一次。[Firefox 安装时的数据权限说明](https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/)
 
 ## 把收藏和对话同步到手机学习库
 
 1. 安装同签名的新版 APK。在「设置 → Firefox 扩展 → 连接与配对 → 管理配对」点「复制配对码」，允许学习期间的接收通知。
-2. 在 Firefox 的扩展管理器打开「Peak Distance → 设置」，粘贴配对码，点「连接学习库」。码只在这台手机的两端使用。
+2. 在 Firefox 的扩展管理器打开「Peak Distance → 设置 → 服务与同步 → 手机学习库」，点「配对」、粘贴配对码，再点「连接学习库」。码只在这台手机的两端使用。
 3. 在文章或 X 帖子长按选择单词，点书签。在常规 YouTube 视频中打开学习控件，点字幕单词或选一段提问。书签带小时钟表示等待同步；APK 确认入库后，书签变为实心。
 
-以后可从 APK 点「去 Firefox 学习」开始一段接收会话。也可直接打开 Firefox；未连接时收藏进入扩展待同步队列，恢复连接后自动补送，可在扩展设置点「立即同步」。AI 提问由用户明确发送。通知或 APK 设置中可停止接收；换配对码前，宜先确认待同步数量。
+以后可从 APK 点「去 Firefox 学习」开始一段接收会话。也可直接打开 Firefox；未连接时收藏进入扩展待同步队列，恢复连接后自动补送，可在扩展设置展开「手机学习库」，点「立即同步」。AI 提问由用户明确发送。通知或 APK 设置中可停止接收；换配对码前，宜先确认待同步数量。
 
 ## 构建与检查
 

@@ -1,0 +1,30 @@
+:root { --settings-page: #f6f6f7; }
+.mobile-settings {
+  --pd-surface: #fff;
+  --pd-ink: #28292c;
+  --pd-muted: #66686f;
+  --pd-hover: #f0f0f2;
+  --pd-selected: #ededf0;
+  --hair: #e9e9ec;
+  --pd-line: var(--hair);
+  --pd-texture: none;
+  color: var(--pd-ink);
+  background: var(--settings-page);
+}
+.mobile-settings .settings-group + .settings-group { margin-block-start: 24px; }
+.mobile-settings .settings-group-title {
+  margin: 0 12px 7px;
+  color: var(--pd-muted);
+  font: 550 13px/1.5 var(--pd-font-ui);
+}
+.mobile-settings .settings-card {
+  min-width: 0;
+  margin: 0;
+  padding-inline: 14px;
+  background: var(--pd-surface);
+  border: 1px solid rgba(27, 28, 33, .06);
+  border-radius: 16px;
+}
+.mobile-settings .settings-card > details + details { border-block-start: 1px solid var(--hair); }
+/* The expanded list already identifies the default provider. Keep the row value on the overview. */
+.mobile-settings details[open] > summary .service-state { visibility: hidden; }

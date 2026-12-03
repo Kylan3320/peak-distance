@@ -11,12 +11,12 @@ export const shell = `
     <button data-page="chat">${icon('chat')}<span>对话</span></button>
     <button data-page="firefox">${icon('compass')}<span>去 Firefox 学习</span></button>
   </nav>
-  <dialog id="settings" aria-labelledby="settings-title">
+  <dialog id="settings" class="mobile-settings" aria-labelledby="settings-title">
     <div class="dialog-heading">${btn('settings-close', 'back', '返回学习库')}<h2 id="settings-title">设置</h2></div>
     <div class="settings-body">
       <section class="settings-group" aria-labelledby="preferences-title">
-        <h3 id="preferences-title">学习偏好</h3>
-        <div class="settings-list">
+        <h3 class="settings-group-title" id="preferences-title">学习偏好</h3>
+        <div class="settings-list settings-card">
           <details class="languageSetting" name="settings-disclosure">
             <summary class="settings-row"><span>释义和译文的默认语言</span><span class="languageValue"></span>${icon('chevron')}</summary>
             <div class="languageBody">
@@ -31,8 +31,8 @@ export const shell = `
         </div>
       </section>
       <section class="settings-group pairing-settings" aria-labelledby="firefox-title">
-        <h3 id="firefox-title">Firefox 扩展</h3>
-        <div class="settings-list"><details class="firefox-setting" name="settings-disclosure">
+        <h3 class="settings-group-title" id="firefox-title">Firefox 扩展</h3>
+        <div class="settings-list settings-card"><details class="firefox-setting" name="settings-disclosure">
           <summary class="settings-row"><span>连接与配对</span><span id="receiver-status" role="status"><span class="visually-hidden"></span></span>${icon('chevron')}</summary>
           <div class="settings-detail pair-panel">
             <div id="pair-daily" hidden>
@@ -52,9 +52,9 @@ export const shell = `
         </details></div>
       </section>
       <section class="settings-group service-settings" aria-labelledby="services-title">
-        <h3 id="services-title">服务与数据</h3>
+        <h3 class="settings-group-title" id="services-title">服务与数据</h3>
         <div id="preference-retry" hidden><p role="alert"></p><button type="button">重试应用偏好</button></div>
-        <div class="settings-list">
+        <div class="settings-list settings-card">
           <details name="settings-disclosure">
             <summary class="settings-row" data-film="service">${uiIcon('key')}<span>AI 服务</span><span class="service-state"></span>${icon('chevron')}</summary>
             <div class="settings-detail inset-detail"><div id="settings-connection"></div></div>

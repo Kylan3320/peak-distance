@@ -9,6 +9,7 @@ import { isDisplayLanguage, setDisplayLanguage } from '@/shared/i18n';
 import { TARGET_LANGUAGES } from '@/shared/languages';
 import { uiIcon } from '@/shared/uiControls';
 import './app.css';
+import '@/shared/mobileSettings.css';
 import './chat-surface.css';
 
 declare global {

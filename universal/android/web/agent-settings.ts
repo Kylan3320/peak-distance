@@ -67,7 +67,9 @@ export function announceServices(state: PublicServices) {
 }
 
 const providerOrder: AiProvider[] = ['openai', 'deepseek', 'gemini', 'anthropic', 'glm', 'kimi', 'custom'];
-export function mountServices(container: HTMLElement, call: Call, done: (saved: boolean) => void) {
+type ModelOptionsEditor = (form: HTMLFormElement, current: AiProfile) => () => Pick<AiProfile, 'reasoningEffort' | 'serviceTier'>;
+
+export function mountServices(container: HTMLElement, call: Call, done: (saved: boolean) => void, modelOptions?: ModelOptionsEditor) {
   let generation = 0;
   let editing: AiProvider | undefined;
   let direct = false;
@@ -112,6 +114,7 @@ export function mountServices(container: HTMLElement, call: Call, done: (saved: 
     const input = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
     const key = input('key'), url = input('endpoint');
     const protocol = form.elements.namedItem('protocol') as HTMLSelectElement;
+    const readOptions = modelOptions?.(form, current);
     const alert = form.querySelector<HTMLElement>('[role=alert]')!;
     const connection = () => ({baseUrl: url.value.trim(), protocol: protocol.value as AiProtocol});
     const canReuseKey = () => configured && !needsKey && sameEndpoint(current, connection());
@@ -167,7 +170,7 @@ export function mountServices(container: HTMLElement, call: Call, done: (saved: 
       const same = sameEndpoint(endpoint, current);
       const checked = withModel({
         ...endpoint, model: current.model, apiKey: newKey || 'stored',
-        ...(same && {reasoningEffort: current.reasoningEffort, serviceTier: current.serviceTier}),
+        ...(readOptions ? readOptions() : same && {reasoningEffort: current.reasoningEffort, serviceTier: current.serviceTier}),
       }, input('model').value.trim());
       const error = validateAiProfile(checked);
       if (error) { message(error); return; }

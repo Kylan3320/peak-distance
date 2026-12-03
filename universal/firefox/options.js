@@ -7,7 +7,14 @@ function confirmation(open) {
   find('pair-confirm').inert = !open;
   find('disconnect').setAttribute('aria-expanded',String(open));
   find('pair-state').textContent = open ? '解除后将暂停同步' : paired === null ? '' : paired ? '已配对' : '未配对';
-  find('pair-state').classList.toggle('connected',paired === true && !open);
+}
+
+function libraryError(text) {
+  find('result').textContent = text;
+  find('library-signal').toggleAttribute('data-error',true);
+  find('sync-brief').textContent = '需要处理';
+  find('library-signal').setAttribute('aria-label',text);
+  find('library-signal').title = text;
 }
 
 function showForm(open) {
@@ -27,11 +34,19 @@ async function update(type, value) {
     const request = type === 'discard' ? { type, id: value } : type === 'pair' ? { type, token: value } : { type };
     const reply = await browser.runtime.sendMessage(request);
     if (reply.status !== 'ok') {
-      find('result').textContent = reply.message;
+      libraryError(reply.message);
       return;
     }
     const { pending, failed } = reply.data;
     paired = reply.data.paired;
+    const signal = find('library-signal'), brief = find('sync-brief');
+    if (signal.hasAttribute('data-error')) find('result').textContent = '';
+    signal.removeAttribute('data-error');
+    signal.dataset.paired = String(paired);
+    signal.title = paired ? '已配对' : '未配对';
+    signal.setAttribute('aria-label',signal.title);
+    brief.textContent = failed.length ? failed.length + ' 条失败' : pending ? pending + ' 条待同步' : '';
+    brief.toggleAttribute('data-failed',!!failed.length);
     find('disconnect').hidden = !paired;
     find('connect').hidden = paired;
     if (wasPaired !== paired) {
@@ -50,7 +65,7 @@ async function update(type, value) {
     }));
     if (type !== 'info') find('result').textContent = type === 'sync' && pending ? '请确认 APK 已开启接收。' : '';
   } catch {
-    find('result').textContent = '无法连接扩展后台，请重新打开设置。';
+    libraryError('无法连接扩展后台，请重新打开设置。');
   } finally {
     busy = false;
     for (const button of buttons) button.disabled = false;
@@ -77,6 +92,11 @@ find('cancel-disconnect').onclick = () => {
   find('disconnect').focus({preventScroll:true});
 };
 find('confirm-disconnect').onclick = () => update('disconnect');
+find('library').addEventListener('toggle', () => {
+  if (find('library').open) return;
+  showForm(false);
+  confirmation(false);
+});
 find('library').addEventListener('keydown', e => {
   if (e.key !== 'Escape' || busy) return;
   if (!find('pair-confirm').inert) find('cancel-disconnect').click();

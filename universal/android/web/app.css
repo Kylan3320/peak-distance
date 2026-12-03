@@ -116,24 +116,20 @@ body dialog {
    expands inside that page and shares the same row metrics and typography. */
 #app #settings{
   inset:0;margin:0;width:100%;height:100dvh;max-height:100dvh;max-width:none;
-  box-sizing:border-box;border:0;border-radius:0;box-shadow:none;background:var(--pd-surface);
+  box-sizing:border-box;border:0;border-radius:0;box-shadow:none;background:var(--settings-page);
   opacity:0;transform:translateX(14px);
   transition:opacity .16s,transform .21s var(--ease-out),display .21s allow-discrete,overlay .21s allow-discrete;
 }
 #app #settings[open]{opacity:1;transform:none}
 @starting-style{#app #settings[open]{opacity:.15;transform:translateX(14px)}}
 #app #settings .sheet-grip{display:none}
-#settings .dialog-heading{justify-content:flex-start;gap:5px;min-height:62px;padding:4px 14px;border-bottom:1px solid var(--hair)}
+#settings .dialog-heading{justify-content:flex-start;gap:5px;min-height:62px;padding:4px 14px;border:0;background:var(--settings-page)}
 #settings .dialog-heading h2{font-size:20px;font-weight:600}
 #settings .dialog-heading button{width:44px;height:44px}
 #settings .dialog-heading svg,.languageSetting svg{fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
-#settings .settings-body{padding:18px 20px max(28px,env(safe-area-inset-bottom));scrollbar-width:none}
-#settings .settings-group+.settings-group{margin-top:20px;padding-top:18px;border-top:1px solid var(--hair)}
-#settings .settings-group h3{margin:0 2px 5px;font-size:13px;color:var(--pd-muted);font-weight:600}
-#settings .settings-group:first-child h3{margin-bottom:10px}
-#settings .settings-group:first-child .settings-list{border:1px solid var(--hair);background:color-mix(in srgb,var(--pd-hover) 32%,var(--pd-surface));border-radius:15px;padding-inline:13px}
+#settings .settings-body{padding:10px 16px max(28px,env(safe-area-inset-bottom));scrollbar-width:none}
 #settings .settings-group:first-child .settings-list>.settings-row{border-top:1px solid var(--hair)}
-#settings .settings-list{background:transparent;border-radius:0;overflow:visible}
+#settings .settings-list{overflow:visible}
 #settings .settings-row{padding-inline:2px;min-height:52px;font-size:15px;gap:7px}
 #settings .settings-list>*+*::before{display:none}
 #settings summary .service-state,#settings .languageValue{margin-left:auto;font-size:13px;color:var(--pd-muted);white-space:nowrap}
@@ -192,10 +188,6 @@ body dialog {
 }
 :is(#settings,.mobile-notebook) .settings-switch:checked, #settings [aria-checked=true] > .settings-switch { background: var(--pd-ink); }
 :is(#settings,.mobile-notebook) .settings-switch:checked::before, #settings [aria-checked=true] > .settings-switch::before { transform: translateX(14px); }
-#settings :is(.service-settings,.pairing-settings) .settings-list {
-  background: var(--pd-surface); border: 1px solid var(--hair); border-radius: 16px; padding-inline: 13px;
-}
-#settings .service-settings .settings-list > details + details { border-top: 1px solid var(--hair); }
 #settings .service-settings .settings-row { gap: 11px; }
 #settings .service-settings .settings-row > svg:first-child {
   width: 18px; height: 18px; transform: none; opacity: .8;

@@ -3,14 +3,40 @@
 <title>Firefox 学习设置 · Peak Distance</title>
 <link rel="icon" href="icon.png"><link rel="stylesheet" href="options-entry.css"><link rel="stylesheet" href="options.css">
 <script src="options-entry.js" defer></script><script src="options.js" defer></script></head>
-<body><main>
-<header class="brand"><img src="icon.png" alt="">Peak Distance</header>
+<body><main id="settings" class="mobile-settings">
+<header class="brand"><h1>学习设置</h1></header>
 <div class="settings-page">
-<h1>学习设置</h1>
-<div id="learning-ai"></div>
-<section class="settings-section" aria-labelledby="learning-heading">
-  <h2 id="learning-heading">字幕与播放</h2>
-  <fieldset id="preferences" disabled>
+<section class="settings-section settings-group" aria-labelledby="ai-heading">
+  <h2 class="settings-group-title" id="ai-heading">服务与同步</h2>
+  <div class="settings-card"><details id="firefox-services" name="services">
+    <summary class="service-summary"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="16" cy="8" r="5"/><path d="m12.5 11.5-9 9H2v-4l3-3h3l2-2"/></svg><span>AI 服务</span><small class="service-state"></small><svg class="chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></summary>
+    <div class="service-content"></div>
+  </details>
+  <details id="library" name="services">
+    <summary class="service-summary" aria-describedby="library-signal"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1Zm0 0v14"/></svg><span>手机学习库</span><small id="sync-brief"></small><span id="library-signal" role="status"></span><svg class="chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></summary>
+    <div class="library-detail">
+    <div class="library-row"><span id="pair-state" aria-live="polite"></span>
+    <div class="actions">
+      <div id="pair-rest" inert>
+        <button class="icon" id="disconnect" aria-label="解除与 Peak Distance 的配对" title="解除配对" aria-controls="pair-confirm" aria-expanded="false" hidden><svg viewBox="0 0 24 24"><path d="M7 8H6a4 4 0 0 0 0 8h3m5-8h4a4 4 0 0 1 2.5 7.1M8 12h4m-9-9 18 18"/></svg></button>
+        <button id="connect" aria-controls="pair-form" aria-expanded="false" hidden><svg viewBox="0 0 24 24"><path d="m9 15 6-6m-4-2 2-2a4.25 4.25 0 0 1 6 6l-2 2m-4 4-2 2a4.25 4.25 0 0 1-6-6l2-2"/></svg>配对</button>
+      </div>
+      <div id="pair-confirm" role="group" aria-label="确认解除配对" inert><button id="cancel-disconnect">取消</button><button id="confirm-disconnect">解除配对</button></div>
+    </div>
+  </div>
+  <form id="pair-form" hidden>
+    <label for="token">配对码</label><input id="token" type="password" required autocomplete="off" spellcheck="false" aria-describedby="pair-help">
+    <p id="pair-help">在手机学习库的「设置 → Firefox 扩展」复制配对码。</p><button id="pair" type="submit">连接学习库</button>
+  </form>
+  <section id="outbox" hidden><p id="count"></p><ul id="failures"></ul><button id="sync" type="button">立即同步</button></section>
+  <p id="result" class="settings-status" role="status" aria-live="polite"></p>
+  </div>
+  </details>
+  </div>
+</section>
+<section class="settings-section settings-group" aria-labelledby="learning-heading">
+  <h2 class="settings-group-title" id="learning-heading">字幕与播放</h2>
+  <fieldset id="preferences" class="settings-card" disabled>
     <label class="settings-field"><span>双语字幕</span><input name="translation" type="checkbox"></label>
     <div class="settings-field"><span>字幕字号</span><div class="stepper" role="group" aria-label="字幕字号">
       <button id="smaller" type="button" aria-label="缩小字幕">−</button><output id="caption-size" aria-label="字幕字号"></output><button id="larger" type="button" aria-label="放大字幕">＋</button>
@@ -36,25 +62,5 @@
     </details>
   </fieldset>
   <p id="preference-result" class="settings-status" role="status"></p>
-</section>
-<section id="library" class="settings-section" aria-labelledby="library-heading">
-  <h2 id="library-heading">手机学习库</h2>
-  <div class="library-row" role="group" aria-label="Peak Distance 配对">
-    <span class="library-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1Zm0 0v14"/></svg></span>
-    <div class="identity"><span>Peak Distance</span><small id="pair-state" aria-live="polite"></small></div>
-    <div class="actions">
-      <div id="pair-rest" inert>
-        <button class="icon" id="disconnect" aria-label="解除与 Peak Distance 的配对" title="解除配对" aria-controls="pair-confirm" aria-expanded="false" hidden><svg viewBox="0 0 24 24"><path d="M7 8H6a4 4 0 0 0 0 8h3m5-8h4a4 4 0 0 1 2.5 7.1M8 12h4m-9-9 18 18"/></svg></button>
-        <button id="connect" aria-controls="pair-form" aria-expanded="false" hidden><svg viewBox="0 0 24 24"><path d="m9 15 6-6m-4-2 2-2a4.25 4.25 0 0 1 6 6l-2 2m-4 4-2 2a4.25 4.25 0 0 1-6-6l2-2"/></svg>配对</button>
-      </div>
-      <div id="pair-confirm" role="group" aria-label="确认解除配对" inert><button id="cancel-disconnect">取消</button><button id="confirm-disconnect">解除配对</button></div>
-    </div>
-  </div>
-  <form id="pair-form" hidden>
-    <label for="token">配对码</label><input id="token" type="password" required autocomplete="off" spellcheck="false" aria-describedby="pair-help">
-    <p id="pair-help">在手机学习库的「设置 → Firefox 扩展」复制配对码。</p><button id="pair" type="submit">连接学习库</button>
-  </form>
-  <section id="outbox" hidden><p id="count"></p><ul id="failures"></ul><button id="sync" type="button">立即同步</button></section>
-  <p id="result" class="settings-status" role="status" aria-live="polite"></p>
 </section>
 </div></main></body></html>

@@ -14,6 +14,9 @@ async function settings(url) {
     await page.goto(new URL(url, output).href);
     const frame = page.frameLocator('iframe');
     const row = selector => frame.locator(selector);
+    const surfaces = await row('#settings').evaluate(el => [getComputedStyle(el).backgroundColor,
+      ...Array.from(el.querySelectorAll('.settings-list'), group => getComputedStyle(group).backgroundColor)]);
+    assert.deepEqual(surfaces,['rgb(246, 246, 247)', ...Array(3).fill('rgb(255, 255, 255)')]);
     const language = row('.languageSetting summary');
     await language.hover();
     await page.mouse.down();
