@@ -1,0 +1,16 @@
+:root, :host {
+  --pd-panel-radius: 16px;
+  --pd-control-radius: 10px;
+  --pd-segment-inset: 3px;
+  --pd-segment-radius: calc(var(--pd-control-radius) - var(--pd-segment-inset));
+}
+
+.stepper, .choices, .source-choices {
+  box-sizing: border-box;
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  inline-size: 112px;
+  block-size: 36px;
+  padding: var(--pd-segment-inset);
+  border-radius: var(--pd-control-radius);
+}

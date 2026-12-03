@@ -1,5 +1,6 @@
 import mobilePalette from '../../../shared/mobilePalette.css' with { type: 'text' };
 import disclosures from '../disclosures.css' with { type: 'text' };
+import controlFrames from '../controlFrames.css' with { type: 'text' };
 import { icon } from '../../android/web/icons';
 import { animateBookmark, readingIcon, readingIconStyles } from '../../../shared/readingIcons';
 
@@ -61,6 +62,7 @@ export function paintBookmark(button: HTMLButtonElement, state: BookmarkState, l
 export const css = `
 ${readingIconStyles}
 ${disclosures}
+${controlFrames}
 ${mobilePalette}
 .pill{width:max-content;max-width:calc(100vw - 8px)}
 .bookmark-announcer{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -78,18 +80,18 @@ ${mobilePalette}
 }
 .sheet.mobile-transcript { color: var(--ink); }
 *{box-sizing:border-box} [hidden]{display:none!important}
-button,textarea{font:inherit;color:inherit}button{background:transparent;border:0;border-radius:9px;cursor:pointer;min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;touch-action:manipulation;padding:7px}
+button,textarea{font:inherit;color:inherit}button{background:transparent;border:0;border-radius:var(--pd-control-radius);cursor:pointer;min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;touch-action:manipulation;padding:7px}
 button svg{width:19px;height:19px}button:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px} button:active,button[aria-pressed=true]{background:var(--wash);color:var(--accent)} button:disabled{opacity:.55}.mark[aria-pressed=true] svg{fill:currentColor}
 .sheet,.pill{pointer-events:auto;position:fixed;background:var(--paper);border:1px solid var(--line);box-shadow:0 5px 22px #13271e24}
-.sheet{inset:auto max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) auto;width:min(420px,calc(100% - 16px));border-radius:16px;padding:12px 16px;overflow:auto;max-height:min(66dvh,650px);overscroll-behavior:contain}
+.sheet{inset:auto max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) auto;width:min(420px,calc(100% - 16px));border-radius:var(--pd-panel-radius);padding:12px 16px;overflow:auto;max-height:min(66dvh,650px);overscroll-behavior:contain}
 .sheet{z-index:3}.word{display:inline;padding:0;min-height:0;min-width:0;border-radius:3px;line-height:inherit;font:inherit;vertical-align:baseline}.word:active{background:var(--wash);color:var(--accent)}
-.tools,.heading,.pill,.range{display:flex;align-items:center;gap:2px}.heading h2,.heading strong{flex:1;min-width:0;margin:0;overflow-wrap:anywhere}.heading h2{font-size:22px}.range{border-top:1px solid var(--line);font-size:13px}.range span{flex:1}.tools{flex-wrap:wrap}.tools .spacer{flex:1}.pill{border-radius:12px;padding:2px;z-index:2}
+.tools,.heading,.pill,.range{display:flex;align-items:center;gap:2px}.heading h2,.heading strong{flex:1;min-width:0;margin:0;overflow-wrap:anywhere}.heading h2{font-size:22px}.range{border-top:1px solid var(--line);font-size:13px}.range span{flex:1}.tools{flex-wrap:wrap}.tools .spacer{flex:1}.pill{border-radius:var(--pd-control-radius);padding:2px;z-index:2}
 .caption .word:active{color:#fff;background:#ffffff40}.caption .subline{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.caption .subline.expanded{-webkit-line-clamp:unset}
-p{margin:8px 0;overflow-wrap:anywhere}.muted,small,.subline,summary{color:var(--muted)}.notice{color:var(--accent);font-size:13px;white-space:pre-wrap}.notice:empty{display:none}blockquote{margin:10px 0;padding:0 10px;border-inline-start:2px solid var(--line);overflow-wrap:anywhere;white-space:pre-wrap}details{margin-top:8px}summary{cursor:pointer;padding:8px 0}.meaning{font-size:17px}.chat-log{max-height:25dvh;overflow:auto;white-space:pre-wrap}.chat-log p{margin:10px 0}.question{background:var(--wash);padding:6px 10px;border-radius:9px}.answer{white-space:pre-wrap}.compose{display:flex;align-items:flex-end;border:1px solid var(--line);border-radius:12px;background:var(--paper);padding:3px}.compose textarea{flex:1;min-width:0;resize:vertical;min-height:44px;max-height:20dvh;background:none;border:0;padding:8px;caret-color:var(--accent)}.compose button{color:var(--paper);background:var(--accent);border-radius:50%}
+p{margin:8px 0;overflow-wrap:anywhere}.muted,small,.subline,summary{color:var(--muted)}.notice{color:var(--accent);font-size:13px;white-space:pre-wrap}.notice:empty{display:none}blockquote{margin:10px 0;padding:0 10px;border-inline-start:2px solid var(--line);overflow-wrap:anywhere;white-space:pre-wrap}details{margin-top:8px}summary{cursor:pointer;padding:8px 0}.meaning{font-size:17px}.chat-log{max-height:25dvh;overflow:auto;white-space:pre-wrap}.chat-log p{margin:10px 0}.question{background:var(--wash);padding:6px 10px;border-radius:9px}.answer{white-space:pre-wrap}.compose{display:flex;align-items:flex-end;border:1px solid var(--line);border-radius:var(--pd-control-radius);background:var(--paper);padding:3px}.compose textarea{flex:1;min-width:0;resize:vertical;min-height:44px;max-height:20dvh;background:none;border:0;padding:8px;caret-color:var(--accent)}.compose button{color:var(--paper);background:var(--accent);border-radius:50%}
 .mark[data-bookmark] svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .mark[data-bookmark]:disabled{opacity:1;cursor:default}
 .mark[data-bookmark=saved],.mark[data-bookmark=pending]{background:transparent;color:var(--accent)}
-.tools select{font:inherit;font-size:14px;min-height:44px;max-width:100%;padding:4px 8px;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:9px}
+.tools select{font:inherit;font-size:14px;min-height:44px;max-width:100%;padding:4px 8px;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:var(--pd-control-radius)}
 @media(prefers-reduced-motion:no-preference){
   .mark:active svg,.mark[data-bookmark=saving] svg{transform:scale(.86)}
   .mark[data-bookmark=pending] svg{animation:pd-pending-in 150ms ease-out}
@@ -104,7 +106,7 @@ p{margin:8px 0;overflow-wrap:anywhere}.muted,small,.subline,summary{color:var(--
 .watch-chrome .launcher[aria-pressed=true] .caption-glyph{stroke:#28292c}
 .watch-chrome .type-button{font:17px/1 Georgia,serif}
 .watch-chrome.idle:not(:has(:focus-visible)){opacity:0}.watch-chrome.idle:not(:has(:focus-visible)) button{pointer-events:none}
-.size-tray{position:absolute;right:0;top:calc(100% + 4px);pointer-events:auto;background:#27282bf5;border-radius:13px;display:grid;grid-template-columns:44px auto 44px;align-items:center;text-align:center}
+.size-tray{position:absolute;right:0;top:calc(100% + 4px);pointer-events:auto;background:#27282bf5;border-radius:var(--pd-control-radius);display:grid;grid-template-columns:44px auto 44px;align-items:center;text-align:center}
 .size-tray output{min-width:24px;font-size:13px;font-variant-numeric:tabular-nums}
 .size-tray,.source-choices{opacity:1;visibility:visible}
 .size-tray[inert],.source-choices[inert]{opacity:0;transform:scale(.94);visibility:hidden;pointer-events:none}

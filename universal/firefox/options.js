@@ -6,7 +6,6 @@ function confirmation(open) {
   find('pair-rest').inert = open || paired === null;
   find('pair-confirm').inert = !open;
   find('disconnect').setAttribute('aria-expanded',String(open));
-  find('pair-state').textContent = open ? '解除后将暂停同步' : paired === null ? '' : paired ? '已配对' : '未配对';
 }
 
 function libraryError(text) {
@@ -28,7 +27,7 @@ async function update(type, value) {
   if (busy) return;
   busy = true;
   const wasPaired = paired;
-  const buttons = find('library').querySelectorAll('button');
+  const buttons = find('library').parentElement.querySelectorAll('button');
   for (const button of buttons) button.disabled = true;
   try {
     const request = type === 'discard' ? { type, id: value } : type === 'pair' ? { type, token: value } : { type };
@@ -109,7 +108,7 @@ find('library').addEventListener('toggle', () => {
   showForm(false);
   confirmation(false);
 });
-find('library').addEventListener('keydown', e => {
+find('library').parentElement.addEventListener('keydown', e => {
   if (e.key !== 'Escape' || busy) return;
   if (!find('pair-confirm').inert) find('cancel-disconnect').click();
   else if (!find('pair-entry').inert) {

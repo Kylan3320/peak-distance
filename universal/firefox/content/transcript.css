@@ -11,20 +11,20 @@
   color: var(--ink);
   background: var(--paper);
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: var(--pd-panel-radius);
   overflow: hidden;
 }
 .transcript-head, .status-row { display: flex; align-items: center; }
 .transcript-head { min-height: 52px; padding: 0 5px 0 16px; gap: 4px; }
 .transcript-head strong { flex: 1; font-size: 16px; font-weight: 650; }
-.transcript-head button { border-radius: 12px; color: var(--muted); }
+.transcript-head button { border-radius: var(--pd-control-radius); color: var(--muted); }
 .transcript-head > button:last-child svg { transform: rotate(180deg); }
 .source-trigger { gap: 5px; padding-inline: 9px; font-size: 13px; }
 .source-trigger svg { width: 16px; height: 16px; }
 .source-picker { position: relative; }
 .source-trigger[inert] { opacity: 0; }
-.source-choices { position: absolute; inset-inline-end: 0; top: 50%; translate: 0 -50%; display: flex; align-items: center; padding: 2px; background: var(--wash); border-radius: 12px; transform-origin: right center; }
-.source-choices button { min-height: 36px; font-size: 13px; border-radius: 10px; }
+.source-choices { position: absolute; inset-inline-end: 0; top: 50%; translate: 0 -50%; background: var(--wash); transform-origin: right center; }
+.source-choices button { min-height: 0; padding: 0; font-size: 13px; border-radius: var(--pd-segment-radius); }
 .source-choices button[aria-pressed=true] { color: var(--ink); background: var(--paper); box-shadow: 0 1px 3px #0002; }
 .status-row .notice { flex: 1; margin-inline: 16px; }
 .transcript .range { padding-inline: 12px; }

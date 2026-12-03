@@ -1,6 +1,8 @@
 import '../../shared/theme.css';
 import '../../shared/mobileSettings.css';
 import './disclosures.css';
+import './controlFrames.css';
+import { icon } from '../android/web/icons';
 import { mountFirefoxServices } from './service-settings';
 import { TARGET_LANGUAGES, langDisplayName } from '../../shared/languages';
 import { preferences, type Preferences } from './content/context';
@@ -8,6 +10,7 @@ import { preferences, type Preferences } from './content/context';
 function get<T extends HTMLElement>(id: string) {
   return document.getElementById(id) as T;
 }
+get('disconnect').innerHTML = icon('unlink');
 mountFirefoxServices(get<HTMLDetailsElement>('firefox-services'));
 
 const fields = get<HTMLFieldSetElement>('preferences');

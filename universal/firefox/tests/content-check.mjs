@@ -559,7 +559,11 @@ async function checkSettings({page, btn}) {
   await page.getByRole('radiogroup',{name:'默认字幕翻译'}).getByRole('radio',{name:'AI'}).check();
   await btn('放大字幕').click();
   assert.equal(await page.locator('#caption-size').textContent(),'16');
+  const frames = await page.locator('#preferences > .settings-field :is(.stepper,.choices)').evaluateAll(nodes =>
+    nodes.map(n => [n.offsetWidth,n.offsetHeight,n.getBoundingClientRect().right,getComputedStyle(n).borderRadius]));
+  assert.deepEqual(frames[0],frames[1]);
   await page.locator('#extra summary').click();
+  assert.equal(await page.locator('#extra summary:hover').evaluate(n=>getComputedStyle(n).backgroundColor),'rgba(0, 0, 0, 0)');
   await page.getByLabel('理解语言').selectOption('fr');
   await page.getByLabel('逐句暂停',{exact:true}).check();
   await page.waitForFunction(()=>prefs.translationMode==='ai' && prefs.targetLang==='fr' && prefs.autoPause);
@@ -578,24 +582,26 @@ async function checkSettings({page, btn}) {
   assert.equal(await page.locator('#library-signal').getAttribute('aria-label'),'已配对');
   assert.equal(await page.locator('#sync-brief').textContent(),'1 条未保存');
   await page.locator('#library > summary').click();
+  await btn('解除与 Peak Distance 的配对').locator('svg').waitFor();
   await btn('解除与 Peak Distance 的配对').click();
-  assert.equal(await page.locator('#pair-state').textContent(),'解除后将暂停同步');
+  await page.getByText('解除后将暂停同步',{exact:true}).waitFor();
   await page.locator('#cancel-disconnect').click();
   assert.equal(await page.evaluate(()=>libraryOps.includes('disconnect')),false);
   await btn('解除与 Peak Distance 的配对').click();
   await page.locator('#confirm-disconnect').click();
-  await page.getByText('未配对',{exact:true}).waitFor();
+  await page.locator('#library-signal[aria-label="未配对"]').waitFor();
   await btn('配对').click();
   await page.getByLabel('配对码',{exact:true}).fill('old');
   await btn('连接学习库').click();
   await page.getByText('配对码已失效').waitFor();
   await page.getByLabel('配对码',{exact:true}).fill('p'.repeat(43));
   await btn('连接学习库').click();
-  await page.getByText('已配对',{exact:true}).waitFor();
+  await page.locator('#library-signal[aria-label="已配对"]').waitFor();
   assert.equal(await page.locator('#token').inputValue(),'');
   await btn('立即同步').click();
   assert.equal(await btn('移除记录 actual').isVisible(),false);
   await page.locator('#queue-issues > summary').click();
   await btn('移除记录 actual').click();
   assert.equal(await page.locator('#outbox').isHidden(),true);
+  assert.equal(await page.locator('#library').evaluate(n=>n.offsetHeight),await page.locator('#library > summary').evaluate(n=>n.offsetHeight));
 }
